@@ -12,6 +12,8 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -731,6 +733,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (!mounted) {
       return;
     }
+    // GPS off but permission given: fall back to approximate
+    // internet (IP) location so Detect still fills everything.
+    // City-level accuracy; the user confirms it themselves.
+    if (location == null ||
+        location.error == 'location_off' ||
+        location.error == 'unavailable') {
+      final bool filled = await _fillFromInternetLocation();
+      if (!mounted) {
+        return;
+      }
+      if (filled) {
+        setState(() => _locating = false);
+        return;
+      }
+    }
     final String? detectError = location == null
         ? 'Location could not be found. Turn on Location (GPS) in '
               'phone settings, wait a few seconds, then tap Detect again.'
@@ -851,6 +868,59 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     });
     if (failure != null) {
       _showError(failure);
+    }
+  }
+
+  /// Approximate location from the internet connection (IP), used
+  /// only when phone GPS/Location is off. Fills city, coordinates
+  /// and timezone; confirmation stays with the user.
+  Future<bool> _fillFromInternetLocation() async {
+    try {
+      final HttpClient client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 6);
+      final HttpClientRequest request = await client.getUrl(
+        Uri.parse('https://ipapi.co/json/'),
+      );
+      final HttpClientResponse response = await request.close().timeout(
+        const Duration(seconds: 6),
+      );
+      if (response.statusCode != 200) {
+        client.close(force: true);
+        return false;
+      }
+      final String body = await response.transform(utf8.decoder).join();
+      client.close(force: true);
+      final Object? decoded = jsonDecode(body);
+      if (decoded is! Map<String, Object?>) {
+        return false;
+      }
+      final Object? lat = decoded['latitude'];
+      final Object? lng = decoded['longitude'];
+      if (lat is! num || lng is! num) {
+        return false;
+      }
+      setState(() {
+        _locationDetected = true;
+        _latitudeController.text = lat.toDouble().toStringAsFixed(4);
+        _longitudeController.text = lng.toDouble().toStringAsFixed(4);
+        final Object? city = decoded['city'];
+        if (city is String && city.isNotEmpty) {
+          _cityController.text = city;
+        }
+        final Object? zone = decoded['timezone'];
+        if (zone is String && zone.contains('/')) {
+          _timezoneController.text = zone;
+        }
+        _offsetController.text = DateTime.now().timeZoneOffset.inMinutes
+            .toString();
+        _locationNote =
+            'GPS is off, so this is your approximate location from '
+            'the internet. Check it, then tap Confirm below. '
+            'For exact location, turn on GPS and Detect again.';
+      });
+      return true;
+    } on Object {
+      return false;
     }
   }
 
