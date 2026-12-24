@@ -91,7 +91,8 @@ void main() {
         ServerTimeAttestation(
           serverUtc: DateTime.utc(2026, 12, 24, 12),
           monotonicMillisAtReceipt: 100000,
-          ),
+          timezoneOffsetMinutes: 360,
+        ),
         deviceNow: DateTime.utc(2026, 12, 24, 12),
         monotonicMillis: 100000,
       );
@@ -107,7 +108,8 @@ void main() {
         ServerTimeAttestation(
           serverUtc: DateTime.utc(2026, 12, 24, 12),
           monotonicMillisAtReceipt: 0,
-          ),
+          timezoneOffsetMinutes: 360,
+        ),
         // Device clock set 6 hours ahead to escape a lock.
         deviceNow: DateTime.utc(2026, 12, 24, 18),
         monotonicMillis: 0,
