@@ -7,10 +7,12 @@
 /// apply the moment permissions land.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../data/contract_store.dart';
 import '../foundation/constants.dart';
+import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 
@@ -19,11 +21,13 @@ class _PermissionStep {
   const _PermissionStep({
     required this.label,
     required this.why,
+    required this.icon,
     required this.granted,
     required this.request,
   });
 
   final String label;
+  final CustomIconName icon;
   final String why;
   final bool Function(BlockerStatus status) granted;
   final Future<void> Function(BlockerPlatform platform) request;
@@ -59,56 +63,65 @@ class _PermissionSetupState extends State<PermissionSetup>
   String? _error;
   bool _busy = false;
 
+  /// Labels currently being rechecked after the user returns from
+  /// settings: that card spins ("Checking…") for a moment, then
+  /// shows the real result (Nur).
+  final Set<String> _checking = <String>{};
+
   static final List<_PermissionStep> _steps = <_PermissionStep>[
     _PermissionStep(
       label: 'Accessibility blocker',
-      why: 'Sees the foreground app and shows the lock screen during '
-          'anchors, deep work, and after gaming caps.',
+      icon: CustomIconName.eye,
+      why: 'Shows the lock screen over blocked apps in locked time.',
       granted: (BlockerStatus s) => s.accessibilityEnabled,
       request: (BlockerPlatform p) => p.requestAccessibility(),
     ),
     _PermissionStep(
       label: 'Notification access',
-      why: 'Silences non-whitelisted notifications during locked '
-          'windows. Emergency, alarm, and OTP categories always pass.',
+      icon: CustomIconName.bellOff,
+      why: 'Silences notifications in locked time. Emergency and bank codes always pass.',
       granted: (BlockerStatus s) => s.notificationAccessEnabled,
       request: (BlockerPlatform p) => p.requestNotificationAccess(),
     ),
     _PermissionStep(
       label: 'Usage access',
-      why: 'Measures exact foreground time so gaming caps are honest.',
+      icon: CustomIconName.chart,
+      why: 'Counts gaming time, so your gaming limit is honest.',
       granted: (BlockerStatus s) => s.usageAccessEnabled,
       request: (BlockerPlatform p) => p.requestUsageAccess(),
     ),
     _PermissionStep(
       label: 'Overlay permission',
-      why: 'Draws the calm lock screen over blocked apps.',
+      icon: CustomIconName.layers,
+      why: 'Draws the lock screen over blocked apps.',
       granted: (BlockerStatus s) => s.overlayEnabled,
       request: (BlockerPlatform p) => p.requestOverlay(),
     ),
     _PermissionStep(
       label: 'Device admin (uninstall guard)',
-      why: 'Deters impulsive uninstalls: the app must be deactivated '
-          'as admin before it can be removed. Emergency use is never '
-          'affected.',
+      icon: CustomIconName.shield,
+      why: 'Stops quick uninstall. Emergency use is never affected.',
       granted: (BlockerStatus s) => s.deviceAdminEnabled,
       request: (BlockerPlatform p) => p.requestDeviceAdmin(),
     ),
     _PermissionStep(
       label: 'Exact alarms',
-      why: 'Fires lock-window boundaries on time, even in doze.',
+      icon: CustomIconName.alarm,
+      why: 'Starts and ends lock time exactly on time.',
       granted: (BlockerStatus s) => s.exactAlarmEnabled,
       request: (BlockerPlatform p) => p.requestExactAlarm(),
     ),
     _PermissionStep(
       label: 'Notifications',
-      why: 'Lets the app warn before a lock window starts.',
+      icon: CustomIconName.bell,
+      why: 'Warns you before lock time starts.',
       granted: (BlockerStatus s) => s.notificationsEnabled,
       request: (BlockerPlatform p) => p.requestNotifications(),
     ),
     _PermissionStep(
       label: 'Battery exemption',
-      why: 'Keeps enforcement alive across reboots and battery saving.',
+      icon: CustomIconName.battery,
+      why: 'Keeps the lock alive after restart and battery saving.',
       granted: (BlockerStatus s) => s.batteryExempt,
       request: (BlockerPlatform p) => p.requestBatteryExemption(),
     ),
@@ -130,30 +143,45 @@ class _PermissionSetupState extends State<PermissionSetup>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _refresh();
+      _refresh(fromResume: true);
     }
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refresh({bool fromResume = false}) async {
     try {
       final BlockerStatus status = await widget.platform.getStatus();
       if (!mounted) {
         return;
       }
+      if (fromResume && _checking.isNotEmpty) {
+        // The tapped section spins a moment while we check, then
+        // flips to the real result.
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        if (!mounted) {
+          return;
+        }
+      }
       setState(() {
         _status = status;
         _error = null;
+        _checking.clear();
       });
     } on ContractStoreException catch (error) {
       if (!mounted) {
         return;
       }
-      setState(() => _error = error.message);
+      setState(() {
+        _error = error.message;
+        _checking.clear();
+      });
     }
   }
 
   Future<void> _request(_PermissionStep step) async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _checking.add(step.label);
+    });
     try {
       await step.request(widget.platform);
     } on ContractStoreException catch (error) {
@@ -220,76 +248,184 @@ class _PermissionSetupState extends State<PermissionSetup>
     }
   }
 
+  Widget _permissionCard(_PermissionStep step, BlockerStatus status) {
+    final bool granted = step.granted(status);
+    final bool checking = _checking.contains(step.label);
+    return AppCard(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: AppColors.surfaceRaised,
+              borderRadius: BorderRadius.circular(AppRadii.md),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Center(child: CustomIcon(step.icon, size: 22)),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  step.label,
+                  style: AppType.body.copyWith(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(step.why, style: AppType.caption),
+                const SizedBox(height: AppSpacing.md),
+                if (checking)
+                  const Row(
+                    children: <Widget>[
+                      SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.4,
+                          color: AppColors.accent,
+                        ),
+                      ),
+                      SizedBox(width: AppSpacing.sm),
+                      Text('Checking…', style: AppType.bodySecondary),
+                    ],
+                  )
+                else if (granted)
+                  TweenAnimationBuilder<double>(
+                    tween: Tween<double>(begin: 0.6, end: 1),
+                    duration: const Duration(milliseconds: 350),
+                    curve: Curves.easeOutBack,
+                    builder: (BuildContext context, double scale, Widget? child) =>
+                        Transform.scale(
+                      scale: scale,
+                      alignment: Alignment.centerLeft,
+                      child: child,
+                    ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: AppSpacing.sm,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.success,
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            Icons.check,
+                            size: 16,
+                            color: AppColors.onAccent,
+                          ),
+                          SizedBox(width: AppSpacing.xs),
+                          Text(
+                            'Accepted',
+                            style: TextStyle(
+                              color: AppColors.onAccent,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else
+                  FilledButton(
+                    onPressed: _busy ? null : () => _request(step),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.danger,
+                      foregroundColor: AppColors.onAccent,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.xl,
+                        vertical: AppSpacing.md,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                      ),
+                    ),
+                    child: const Text(
+                      'Permission',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final BlockerStatus? status = _status;
+    final int accepted = status == null
+        ? 0
+        : _steps.where((_PermissionStep step) => step.granted(status)).length;
+    final bool isIos = defaultTargetPlatform == TargetPlatform.iOS;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         const Text(
-          'Grant each permission in system settings, then return here. '
-          'Status rechecks automatically.',
+          'Tap the red Permission button, allow it in settings, '
+          'then come back here.',
           style: AppType.bodySecondary,
         ),
         if (_error != null) ...<Widget>[
           const SizedBox(height: AppSpacing.md),
           ErrorBanner(_error!),
         ],
-        const SizedBox(height: AppSpacing.md),
+        const SizedBox(height: AppSpacing.lg),
         if (status == null)
           const Center(
             child: CircularProgressIndicator(color: AppColors.accent),
           )
-        else
-          for (final _PermissionStep step in _steps)
-            AppCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  RuleRow(
-                    label: step.label,
-                    value: step.granted(status) ? 'Granted' : 'Not granted',
-                    valueColor: step.granted(status)
+        else ...<Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                  child: LinearProgressIndicator(
+                    value: _steps.isEmpty ? 0 : accepted / _steps.length,
+                    minHeight: 8,
+                    backgroundColor: AppColors.surfaceRaised,
+                    color: accepted == _steps.length
                         ? AppColors.success
-                        : AppColors.danger,
-                    trailing: Icon(
-                      step.granted(status)
-                          ? Icons.check_circle_outline
-                          : Icons.error_outline,
-                      color: step.granted(status)
-                          ? AppColors.success
-                          : AppColors.danger,
-                      size: AppSpacing.xl,
-                    ),
+                        : AppColors.accent,
                   ),
-                  Text(step.why, style: AppType.caption),
-                  if (!step.granted(status)) ...<Widget>[
-                    const SizedBox(height: AppSpacing.sm),
-                    SecondaryButton(
-                      label: 'Open settings: ${step.label}',
-                      onPressed: _busy ? null : () => _request(step),
-                    ),
-                  ],
-                ],
+                ),
               ),
-            ),
-        const SizedBox(height: AppSpacing.md),
-        // iOS Screen Time selection: blocked/gaming apps are chosen
-        // in Apple's FamilyActivityPicker, not by package name.
-        // Android returns false (graceful no-op) — there, onboarding
-        // package selection is the mechanism. While signed, native
-        // unions previously locked tokens back in (OS-03).
-        SecondaryButton(
-          label: 'Choose blocked apps (iOS Screen Time)',
-          onPressed: _busy
-              ? null
-              : () => _presentPicker('blocked'),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        SecondaryButton(
-          label: 'Choose gaming apps (iOS Screen Time)',
-          onPressed: _busy ? null : () => _presentPicker('gaming'),
-        ),
+              const SizedBox(width: AppSpacing.md),
+              Text(
+                '$accepted of ${_steps.length} accepted',
+                style: AppType.body.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          for (final _PermissionStep step in _steps)
+            _permissionCard(step, status),
+        ],
+        if (isIos) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          // iOS Screen Time selection only; never shown on Android.
+          SecondaryButton(
+            label: 'Choose blocked apps (iOS Screen Time)',
+            onPressed: _busy ? null : () => _presentPicker('blocked'),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          SecondaryButton(
+            label: 'Choose gaming apps (iOS Screen Time)',
+            onPressed: _busy ? null : () => _presentPicker('gaming'),
+          ),
+        ],
         const SizedBox(height: AppSpacing.md),
         const Text(whitelistSummary, style: AppType.bodySecondary),
         if (widget.onFinish != null) ...<Widget>[
@@ -299,10 +435,14 @@ class _PermissionSetupState extends State<PermissionSetup>
             busy: _busy,
             onPressed: widget.onFinish,
           ),
-          const SizedBox(height: AppSpacing.md),
-          SecondaryButton(
-            label: 'Skip for now',
-            onPressed: _busy ? null : _skipWithWarning,
+          Center(
+            child: TextButton(
+              onPressed: _busy ? null : _skipWithWarning,
+              child: const Text(
+                'Skip for now',
+                style: AppType.bodySecondary,
+              ),
+            ),
           ),
         ],
       ],

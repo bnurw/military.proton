@@ -239,7 +239,7 @@ abstract final class BuildConfig {
 }
 
 /// The exact phrase the user types to sign the agreement.
-const String signingPhrase = 'SIGN';
+const String signingPhrase = 'MILITARY';
 
 /// Phrase typed to confirm account deletion (FA-10).
 const String deleteAccountPhrase = 'DELETE';

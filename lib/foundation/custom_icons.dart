@@ -55,6 +55,24 @@ enum CustomIconName {
 
   /// Streak flame (agreement).
   flame,
+
+  /// Accessibility blocker (permission).
+  eye,
+
+  /// Notification access / notifications (permission).
+  bell,
+
+  /// Usage access (permission).
+  chart,
+
+  /// Overlay permission.
+  layers,
+
+  /// Exact alarms (permission).
+  alarm,
+
+  /// Battery exemption (permission).
+  battery,
 }
 
 /// One custom icon, drawn by hand with paths.
@@ -291,6 +309,72 @@ class _CustomIconPainter extends CustomPainter {
             ..lineTo(15.4, 8.6)
             ..lineTo(15.4, 13.6),
         );
+      case CustomIconName.eye:
+        path(
+          Path()
+            ..moveTo(2.8, 12)
+            ..cubicTo(6, 6.8, 9.4, 4.8, 12, 4.8)
+            ..cubicTo(14.6, 4.8, 18, 6.8, 21.2, 12)
+            ..cubicTo(18, 17.2, 14.6, 19.2, 12, 19.2)
+            ..cubicTo(9.4, 19.2, 6, 17.2, 2.8, 12)
+            ..close(),
+        );
+        circle(12, 12, 3.2);
+        dot(12, 12, 1.1);
+      case CustomIconName.bell:
+        path(
+          Path()
+            ..moveTo(6, 16.5)
+            ..lineTo(18, 16.5)
+            ..cubicTo(16.8, 14.8, 16.4, 13.4, 16.4, 11)
+            ..arcToPoint(
+              const Offset(7.6, 11),
+              radius: const Radius.circular(4.4),
+            )
+            ..cubicTo(7.6, 13.4, 7.2, 14.8, 6, 16.5)
+            ..close(),
+        );
+        line(10.2, 19.6, 13.8, 19.6);
+        dot(12, 4.6, 1.1);
+      case CustomIconName.chart:
+        line(4.5, 4, 4.5, 19.5);
+        line(4.5, 19.5, 20, 19.5);
+        line(8.5, 16.5, 8.5, 12);
+        line(12.5, 16.5, 12.5, 8.5);
+        line(16.5, 16.5, 16.5, 6);
+      case CustomIconName.layers:
+        path(
+          Path()
+            ..moveTo(12, 3.8)
+            ..lineTo(20.5, 8.2)
+            ..lineTo(12, 12.6)
+            ..lineTo(3.5, 8.2)
+            ..close(),
+        );
+        path(
+          Path()
+            ..moveTo(4.8, 12.4)
+            ..lineTo(12, 16.2)
+            ..lineTo(19.2, 12.4),
+        );
+        path(
+          Path()
+            ..moveTo(4.8, 16.2)
+            ..lineTo(12, 20)
+            ..lineTo(19.2, 16.2),
+        );
+      case CustomIconName.alarm:
+        circle(12, 13.4, 6.8);
+        line(12, 10, 12, 13.4);
+        line(12, 13.4, 14.8, 15);
+        line(5.4, 4.6, 8, 7.2);
+        line(18.6, 4.6, 16, 7.2);
+      case CustomIconName.battery:
+        rrect(3, 8, 16, 8.5, 2.5);
+        line(21.4, 11, 21.4, 13.5);
+        line(7, 11, 7, 13.5);
+        line(10.4, 11, 10.4, 13.5);
+        line(13.8, 11, 13.8, 13.5);
       case CustomIconName.flame:
         path(
           Path()

@@ -1761,8 +1761,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         child: Column(
           children: <Widget>[
-            const Text(
-              'Type SIGN to sign',
+            Text(
+              'Type $signingPhrase to sign',
               style: AppType.caption,
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -1771,17 +1771,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               textAlign: TextAlign.center,
               textCapitalization: TextCapitalization.characters,
               style: AppType.title.copyWith(
-                fontSize: 28,
-                letterSpacing: 10,
+                fontSize: 24,
+                letterSpacing: 6,
                 color: _signPhraseOk
                     ? AppColors.success
                     : AppColors.textPrimary,
               ),
               decoration: InputDecoration(
-                hintText: 'SIGN',
+                hintText: signingPhrase,
                 hintStyle: AppType.title.copyWith(
-                  fontSize: 28,
-                  letterSpacing: 10,
+                  fontSize: 24,
+                  letterSpacing: 6,
                   color: AppColors.textMuted,
                 ),
                 border: InputBorder.none,
@@ -1842,7 +1842,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       const Text('Permission setup', style: AppType.title),
       const SizedBox(height: AppSpacing.sm),
       const Text(
-        'Contract signed. Now arm the enforcement layer.',
+        'Contract signed. Now give these permissions so the lock can work.',
         style: AppType.bodySecondary,
       ),
       const SizedBox(height: AppSpacing.lg),

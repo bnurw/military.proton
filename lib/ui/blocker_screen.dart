@@ -100,7 +100,7 @@ class _BlockerScreenState extends State<BlockerScreen>
   Widget _statusRow(String label, bool granted) {
     return RuleRow(
       label: label,
-      value: granted ? 'Granted' : 'Not granted',
+      value: granted ? 'Accepted' : 'Permission needed',
       valueColor: granted ? AppColors.success : AppColors.danger,
       trailing: Icon(
         granted ? Icons.check_circle_outline : Icons.error_outline,
