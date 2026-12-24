@@ -19,6 +19,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/services.dart'
+    show TextInputFormatter, TextEditingValue;
 
 import '../data/contract_store.dart';
 import '../domain/anchors.dart';
@@ -2568,24 +2570,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         'or uninstalling removes the contract.',
         style: AppType.caption,
       ),
-      const SizedBox(height: AppSpacing.md),
-      Material(
-        color: Colors.transparent,
-        child: CheckboxListTile(
-          title: const Text('I accept this agreement', style: AppType.body),
-          value: _agreementAccepted,
-          activeColor: AppColors.accent,
-          checkColor: AppColors.onAccent,
-          contentPadding: EdgeInsets.zero,
-          onChanged: (bool? value) {
-            setState(() => _agreementAccepted = value ?? false);
-          },
-        ),
-      ),
+      const SizedBox(height: AppSpacing.lg),
+      // Ghost-letter signing (Nur): light grey MILITARY sits in the
+      // box; each correct letter typed turns dark exactly on its
+      // ghost. Wrong letters never fill. Uppercase enforced.
       Container(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.lg,
+        ),
         decoration: BoxDecoration(
-          color: AppColors.surfaceRaised,
+          color: AppColors.surface,
           borderRadius: BorderRadius.circular(AppRadii.lg),
           border: Border.all(
             color: _signPhraseOk ? AppColors.success : AppColors.border,
@@ -2594,36 +2589,97 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         child: Column(
           children: <Widget>[
-            const Text('Type $signingPhrase to sign', style: AppType.caption),
-            const SizedBox(height: AppSpacing.sm),
-            TextField(
-              controller: _signingController,
-              textAlign: TextAlign.center,
-              textCapitalization: TextCapitalization.characters,
-              style: AppType.title.copyWith(
-                fontSize: 24,
-                letterSpacing: 6,
-                color: _signPhraseOk
-                    ? AppColors.success
-                    : AppColors.textPrimary,
-              ),
-              decoration: InputDecoration(
-                hintText: signingPhrase,
-                hintStyle: AppType.title.copyWith(
-                  fontSize: 24,
-                  letterSpacing: 6,
-                  color: AppColors.textMuted,
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                const Text('Type MILITARY to sign', style: AppType.caption),
+                if (_signPhraseOk) ...<Widget>[
+                  const SizedBox(width: AppSpacing.sm),
+                  const Icon(
+                    Icons.check_circle,
+                    size: 18,
+                    color: AppColors.success,
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Stack(
+              children: <Widget>[
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: <Widget>[
+                    for (int i = 0; i < signingPhrase.length; i++)
+                      _ghostLetter(i),
+                  ],
                 ),
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                filled: false,
-                suffixIcon: _signPhraseOk
-                    ? const Icon(Icons.check_circle, color: AppColors.success)
-                    : null,
-              ),
+                Positioned.fill(
+                  child: Opacity(
+                    opacity: 0,
+                    child: TextField(
+                      controller: _signingController,
+                      textCapitalization: TextCapitalization.characters,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      showCursor: false,
+                      enableInteractiveSelection: false,
+                      inputFormatters: <TextInputFormatter>[
+                        _SigningPhraseFormatter(),
+                      ],
+                      decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        filled: false,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
+        ),
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      // Accept row at the very bottom, above Sign (Nur).
+      InkWell(
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        onTap: () => setState(() => _agreementAccepted = !_agreementAccepted),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+          child: Row(
+            children: <Widget>[
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: _agreementAccepted
+                      ? AppColors.accent
+                      : AppColors.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: _agreementAccepted
+                        ? AppColors.accent
+                        : AppColors.textMuted,
+                    width: 1.6,
+                  ),
+                ),
+                child: _agreementAccepted
+                    ? const Icon(
+                        Icons.check,
+                        size: 18,
+                        color: AppColors.onAccent,
+                      )
+                    : null,
+              ),
+              const SizedBox(width: AppSpacing.md),
+              const Expanded(
+                child: Text(
+                  'I accept this agreement',
+                  style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       const SizedBox(height: AppSpacing.lg),
@@ -2656,6 +2712,43 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
       ),
     ];
+  }
+
+  /// One ghost letter cell: light grey until typed, then dark and
+  /// bold exactly on its ghost; green when the word is complete.
+  Widget _ghostLetter(int index) {
+    final String typed = _signingController.text.toUpperCase();
+    final bool filled = index < typed.length;
+    final bool isNext = index == typed.length;
+    return Container(
+      width: 34,
+      height: 48,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: filled ? AppColors.surfaceRaised : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: _signPhraseOk
+              ? AppColors.success
+              : isNext
+              ? AppColors.accent
+              : AppColors.border,
+          width: isNext || _signPhraseOk ? 1.6 : 1,
+        ),
+      ),
+      child: Text(
+        signingPhrase[index],
+        style: TextStyle(
+          fontSize: 24,
+          fontWeight: filled ? FontWeight.w800 : FontWeight.w600,
+          color: _signPhraseOk
+              ? AppColors.success
+              : filled
+              ? AppColors.textPrimary
+              : AppColors.textMuted.withValues(alpha: 0.45),
+        ),
+      ),
+    );
   }
 
   List<Widget> _stepFour() {
@@ -2888,4 +2981,25 @@ class _RingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RingPainter oldDelegate) => oldDelegate.color != color;
+}
+
+/// Signing input guard: uppercase only, and only the correct next
+/// letters of MILITARY ever fill (wrong letter = nothing happens).
+/// Backspace removes the last letter as usual.
+class _SigningPhraseFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final String upper = newValue.text.toUpperCase();
+    if (upper.length > signingPhrase.length ||
+        !signingPhrase.startsWith(upper)) {
+      return oldValue;
+    }
+    return TextEditingValue(
+      text: upper,
+      selection: TextSelection.collapsed(offset: upper.length),
+    );
+  }
 }
