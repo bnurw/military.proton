@@ -306,7 +306,7 @@ class SecondaryButton extends StatelessWidget {
 }
 
 /// The one text field, with label, hint, and optional helper text.
-class AppTextField extends StatelessWidget {
+class AppTextField extends StatefulWidget {
   /// Creates a text field bound to [controller].
   const AppTextField({
     required this.controller,
@@ -345,21 +345,62 @@ class AppTextField extends StatelessWidget {
   final bool obscureText;
 
   @override
+  State<AppTextField> createState() => _AppTextFieldState();
+}
+
+class _AppTextFieldState extends State<AppTextField> {
+  final FocusNode _focusNode = FocusNode();
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(() {
+      if (mounted && _focused != _focusNode.hasFocus) {
+        setState(() => _focused = _focusNode.hasFocus);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    // Compact at rest (Nur); while writing, multi-line fields grow
+    // a little so 2-3 lines stay visible. Inner text is smaller.
+    final bool multiLine = widget.maxLines > 1;
+    final int minLines = multiLine ? (_focused ? 3 : 1) : 1;
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
-      child: TextField(
-        controller: controller,
-        maxLines: maxLines,
-        keyboardType: keyboardType,
-        obscureText: obscureText,
-        onChanged: onChanged,
-        style: AppType.body,
-        decoration: InputDecoration(
-          labelText: label,
-          hintText: hint,
-          helperText: helperText,
-          helperStyle: AppType.caption,
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeInOut,
+        alignment: Alignment.topCenter,
+        child: TextField(
+          controller: widget.controller,
+          focusNode: _focusNode,
+          minLines: minLines,
+          maxLines: widget.maxLines,
+          keyboardType: widget.keyboardType,
+          obscureText: widget.obscureText,
+          onChanged: widget.onChanged,
+          style: AppType.body.copyWith(fontSize: 14.5, height: 1.35),
+          decoration: InputDecoration(
+            labelText: widget.label,
+            hintText: widget.hint,
+            hintStyle: AppType.bodySecondary.copyWith(fontSize: 14.5),
+            helperText: widget.helperText,
+            helperStyle: AppType.caption,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 12,
+            ),
+          ),
         ),
       ),
     );
