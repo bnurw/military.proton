@@ -27,8 +27,9 @@ void _tallSurface(WidgetTester tester) {
 }
 
 void main() {
-  testWidgets('FA-11 onboarding has no Dhaka defaults and gates step 1',
-      (WidgetTester tester) async {
+  testWidgets('FA-11 onboarding has no Dhaka defaults and gates step 1', (
+    WidgetTester tester,
+  ) async {
     _tallSurface(tester);
     await tester.pumpWidget(
       _host(
@@ -36,7 +37,8 @@ void main() {
           onSign: (DisciplineContract contract) async => null,
           platform: BlockerPlatform(),
           backend: SupabaseRpcClient(baseUrl: '', anonKey: ''),
-          onRestore: (DisciplineContract contract, String session) async => null,
+          onRestore: (DisciplineContract contract, String session) async =>
+              null,
           onFinished: () {},
         ),
       ),
@@ -47,13 +49,15 @@ void main() {
     await tester.ensureVisible(find.text('Continue'));
     await tester.tap(find.text('Continue'));
     await tester.pump();
-    expect(find.textContaining('real city coordinates'), findsOneWidget);
+    // Error pill shows on the list and on the location page it opens.
+    expect(find.textContaining('real city coordinates'), findsWidgets);
     // Top error banner auto-dismisses; let its timer fire.
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('locked settings: no weaken controls, deletion present',
-      (WidgetTester tester) async {
+  testWidgets('locked settings: no weaken controls, deletion present', (
+    WidgetTester tester,
+  ) async {
     _tallSurface(tester);
     await tester.pumpWidget(
       _host(
@@ -73,13 +77,15 @@ void main() {
     expect(find.textContaining('Type DELETE'), findsWidgets);
   });
 
-  testWidgets('restore gate has no onboarding escape',
-      (WidgetTester tester) async {
+  testWidgets('restore gate has no onboarding escape', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(
       _host(
         LoginScreen(
           backend: SupabaseRpcClient(baseUrl: '', anonKey: ''),
-          onRestore: (DisciplineContract contract, String session) async => null,
+          onRestore: (DisciplineContract contract, String session) async =>
+              null,
           restoreGate: true,
         ),
       ),
@@ -88,8 +94,9 @@ void main() {
     expect(find.textContaining('Create account'), findsNothing);
   });
 
-  testWidgets('today Done buttons exist but completion is gated',
-      (WidgetTester tester) async {
+  testWidgets('today Done buttons exist but completion is gated', (
+    WidgetTester tester,
+  ) async {
     int completions = 0;
     await tester.pumpWidget(
       _host(

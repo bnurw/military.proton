@@ -238,24 +238,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   String? _error;
   Timer? _errorTimer;
 
-  // Section keys so a validation error can scroll the user straight
-  // to the part that is not filled yet (Nur).
-  final GlobalKey _locationKey = GlobalKey();
-
-  void _scrollToSection(GlobalKey key) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final BuildContext? target = key.currentContext;
-      if (target != null) {
-        Scrollable.ensureVisible(
-          target,
-          duration: const Duration(milliseconds: 450),
-          curve: Curves.easeInOut,
-          alignment: 0.05,
-        );
-      }
-    });
-  }
-
   /// Shows [message] as a floating banner at the TOP of the page,
   /// animated in, auto-dismissing after a few seconds (Nur: errors
   /// buried at the bottom are never seen).
@@ -285,7 +267,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _revision.value++;
   }
 
-  /// Every Step 2 change goes through here so the list page and an
+  /// Every Step 1/2 change goes through here so the list page and an
   /// open section page rebuild together with the same state.
   void _mutate(VoidCallback change) {
     setState(change);
@@ -945,7 +927,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Future<void> _detectLocation() async {
-    setState(() {
+    _mutate(() {
       _locating = true;
       _locationNote = null;
     });
@@ -972,7 +954,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         return;
       }
       if (filled) {
-        setState(() => _locating = false);
+        _mutate(() => _locating = false);
         return;
       }
     }
@@ -994,7 +976,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         'wait a few seconds, then tap Detect my location again.'
                   : null,
           };
-    setState(() {
+    _mutate(() {
       _locating = false;
       if (detectError != null) {
         _locationNote = detectError;
@@ -1053,7 +1035,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   void _onSigningTextChanged() {
     if (mounted) {
-      setState(() {});
+      _mutate(() {});
     }
   }
 
@@ -1070,7 +1052,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       _showErrors(errors);
       return;
     }
-    setState(() {
+    _mutate(() {
       _signing = true;
       _clearError();
     });
@@ -1087,7 +1069,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (!mounted) {
       return;
     }
-    setState(() {
+    _mutate(() {
       _signing = false;
       if (failure == null) {
         _clearError();
@@ -1128,7 +1110,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       if (lat is! num || lng is! num) {
         return false;
       }
-      setState(() {
+      _mutate(() {
         _locationDetected = true;
         _latitudeController.text = lat.toDouble().toStringAsFixed(4);
         _longitudeController.text = lng.toDouble().toStringAsFixed(4);
@@ -1182,10 +1164,29 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (errors.isNotEmpty) {
       _showErrors(errors);
       // Take the user to the first part that is not filled yet:
-      // Step 1 scrolls to location; Step 2 opens that section's
-      // own page, where the same one error pill shows on top.
+      // open that section's own page, where the same one error
+      // pill shows on top.
       if (_step == 1) {
-        _scrollToSection(_locationKey);
+        final String first = errors.first;
+        final bool confirmProblem =
+            first.contains('Confirm') &&
+            _timezoneController.text.trim().isNotEmpty;
+        unawaited(
+          confirmProblem
+              ? _openSection(
+                  icon: CustomIconName.shieldPlain,
+                  title: 'Confirm this is really yours',
+                  subtitle: 'Your prayer and lock times come from this place.',
+                  content: _confirmSection,
+                )
+              : _openSection(
+                  icon: CustomIconName.locationPin,
+                  title: 'Location & timezone',
+                  subtitle: 'Detect fills this for you. It locks at signing.',
+                  locked: true,
+                  content: _locationSection,
+                ),
+        );
       } else if (_step == 2) {
         final String first = errors.first;
         if (first.contains('goal')) {
@@ -1304,12 +1305,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
+  /// Step 1 list page (Nur): same clean settings-style rows as
+  /// Step 2 — symbol, title, current-value subtitle, chevron.
+  /// Every section's controls live inside its own page.
   List<Widget> _stepOne() {
-    final List<String> previewErrors = <String>[];
-    final DisciplineContract? preview = _buildContract(previewErrors);
-    final AnchorSchedule? previewSchedule = preview == null
-        ? null
-        : scheduleFor(preview, DateTime.now());
+    final String city = _cityController.text.trim();
+    final String timezone = _timezoneController.text.trim();
+    final AnchorSchedule? previewSchedule = _previewSchedule();
+    final String anchorSubtitle =
+        previewSchedule == null || previewSchedule.anchors.isEmpty
+        ? 'Detect location first'
+        : '${previewSchedule.anchors.first.name} '
+              '${previewSchedule.anchors.first.timeLabel}';
     return <Widget>[
       const Text('90 days. One direction.', style: AppType.title),
       const SizedBox(height: AppSpacing.sm),
@@ -1318,12 +1325,144 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         'stricter — never weaker — until the 90 days end.',
         style: AppType.bodySecondary,
       ),
-      const SectionHeader(
-        'Faith / spiritual mode',
-        number: 1,
+      const SizedBox(height: AppSpacing.lg),
+      SettingsRow(
         icon: CustomIconName.spark,
-        subtitle: 'Your prayer times follow this.',
+        title: 'Faith / spiritual mode',
+        subtitle: _faithMode.label,
+        onTap: () => _openSection(
+          icon: CustomIconName.spark,
+          title: 'Faith / spiritual mode',
+          subtitle: 'Your prayer times follow this.',
+          content: _faithSection,
+        ),
       ),
+      if (_faithMode == FaithMode.islam)
+        SettingsRow(
+          icon: CustomIconName.calculator,
+          title: 'Calculation method',
+          locked: true,
+          subtitle:
+              '${_islamicMethod.label}'
+              '${_hanafiAsr ? ' · Hanafi Asr' : ''}',
+          onTap: () => _openSection(
+            icon: CustomIconName.calculator,
+            title: 'Calculation method',
+            subtitle: 'How prayer times are calculated.',
+            locked: true,
+            content: _calculationSection,
+          ),
+        ),
+      SettingsRow(
+        icon: CustomIconName.calendar,
+        title: 'Seasonal observance',
+        subtitle: _seasonalObservance ? 'On' : 'Off',
+        onTap: () => _openSection(
+          icon: CustomIconName.calendar,
+          title: 'Seasonal observance',
+          subtitle: 'Ramadan, Lent, Ekadashi and special days — one switch.',
+          content: _seasonalSection,
+        ),
+      ),
+      SettingsRow(
+        icon: CustomIconName.locationPin,
+        title: 'Location & timezone',
+        locked: true,
+        subtitle: city.isEmpty && timezone.isEmpty
+            ? 'Not detected yet'
+            : <String>[
+                if (city.isNotEmpty) city,
+                if (timezone.isNotEmpty) timezone,
+              ].join(' · '),
+        onTap: () => _openSection(
+          icon: CustomIconName.locationPin,
+          title: 'Location & timezone',
+          subtitle: 'Detect fills this for you. It locks at signing.',
+          locked: true,
+          content: _locationSection,
+        ),
+      ),
+      SettingsRow(
+        icon: CustomIconName.shieldPlain,
+        title: 'Confirm this is really yours',
+        subtitle: _timezoneConfirmed ? 'Confirmed' : 'Not confirmed',
+        onTap: () => _openSection(
+          icon: CustomIconName.shieldPlain,
+          title: 'Confirm this is really yours',
+          subtitle: 'Your prayer and lock times come from this place.',
+          content: _confirmSection,
+        ),
+      ),
+      SettingsRow(
+        icon: CustomIconName.clock,
+        title: "Today's anchors",
+        subtitle: anchorSubtitle,
+        last: true,
+        onTap: () => _openSection(
+          icon: CustomIconName.clock,
+          title: "Today's anchors (preview)",
+          subtitle: 'Your fixed times for today.',
+          content: _anchorsSection,
+        ),
+      ),
+    ];
+  }
+
+  /// Anchor preview from the Step 1 values alone: location must be
+  /// real; goal/deep-work placeholders never leave this preview.
+  AnchorSchedule? _previewSchedule() {
+    final double? latitude = double.tryParse(_latitudeController.text.trim());
+    final double? longitude = double.tryParse(_longitudeController.text.trim());
+    final int? offset = int.tryParse(_offsetController.text.trim());
+    final String timezone = _timezoneController.text.trim();
+    if (latitude == null ||
+        latitude < -90 ||
+        latitude > 90 ||
+        longitude == null ||
+        longitude < -180 ||
+        longitude > 180 ||
+        (latitude == 0 && longitude == 0) ||
+        offset == null ||
+        offset < -720 ||
+        offset > 840 ||
+        !timezone.contains('/')) {
+      return null;
+    }
+    final DateTime now = DateTime.now();
+    try {
+      final DisciplineContract preview = DisciplineContract(
+        id: 'preview',
+        faithMode: _faithMode,
+        goal: 'Preview',
+        startDate: DateTime.utc(now.year, now.month, now.day),
+        blockedApps: const <String>[],
+        gamingLimitMinutes: 0,
+        gamingApps: const <String>[],
+        whitelistApps: const <String>[],
+        gamingWeeklyLimitMinutes: 0,
+        blockShortVideo: false,
+        notificationBlockWindows: const <BlockWindow>[],
+        deepWorkBlocks: <DeepWorkBlock>[
+          DeepWorkBlock(startMinute: 9 * 60, durationMinutes: 60),
+        ],
+        strictness: 3,
+        emergencyContacts: const <String>[],
+        timezoneId: timezone,
+        timezoneOffsetMinutes: offset,
+        latitude: latitude,
+        longitude: longitude,
+        seasonalObservance: _seasonalObservance,
+        islamicMethod: _islamicMethod,
+        asrShadowFactor: _hanafiAsr ? 2 : 1,
+      );
+      return scheduleFor(preview, now);
+    } on Object {
+      return null;
+    }
+  }
+
+  List<Widget> _faithSection() {
+    return <Widget>[
       AppCard(
         child: FixedSelectGrid(
           labels: <String>[
@@ -1333,76 +1472,69 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             for (final FaithMode mode in FaithMode.values) _faithMode == mode,
           ],
           onTap: (int index) {
-            setState(() => _faithMode = FaithMode.values[index]);
+            _mutate(() => _faithMode = FaithMode.values[index]);
           },
         ),
       ),
-      if (_faithMode == FaithMode.islam) ...<Widget>[
-        const SectionHeader(
-          'Calculation method',
-          locked: true,
-          icon: CustomIconName.calculator,
-          subtitle: 'How prayer times are calculated.',
+    ];
+  }
+
+  List<Widget> _calculationSection() {
+    return <Widget>[
+      AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            FixedSelectGrid(
+              labels: <String>[
+                for (final IslamicCalculationMethod method
+                    in IslamicCalculationMethod.values)
+                  method.label,
+              ],
+              selected: <bool>[
+                for (final IslamicCalculationMethod method
+                    in IslamicCalculationMethod.values)
+                  _islamicMethod == method,
+              ],
+              onTap: (int index) {
+                _mutate(
+                  () => _islamicMethod = IslamicCalculationMethod.values[index],
+                );
+              },
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            ToggleRow(
+              label: 'Hanafi Asr time',
+              icon: CustomIconName.clock,
+              subtitle:
+                  'On = Asr a little later (Hanafi). Off = Asr earlier. '
+                  'This locks at signing.',
+              value: _hanafiAsr,
+              onChanged: (bool value) => _mutate(() => _hanafiAsr = value),
+            ),
+          ],
         ),
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              FixedSelectGrid(
-                labels: <String>[
-                  for (final IslamicCalculationMethod method
-                      in IslamicCalculationMethod.values)
-                    method.label,
-                ],
-                selected: <bool>[
-                  for (final IslamicCalculationMethod method
-                      in IslamicCalculationMethod.values)
-                    _islamicMethod == method,
-                ],
-                onTap: (int index) {
-                  setState(
-                    () =>
-                        _islamicMethod = IslamicCalculationMethod.values[index],
-                  );
-                },
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              ToggleRow(
-                label: 'Hanafi Asr time',
-                icon: CustomIconName.clock,
-                subtitle:
-                    'On = Asr a little later (Hanafi). Off = Asr earlier. '
-                    'This locks at signing.',
-                value: _hanafiAsr,
-                onChanged: (bool value) => setState(() => _hanafiAsr = value),
-              ),
-            ],
-          ),
-        ),
-      ],
-      const SectionHeader(
-        'Seasonal observance',
-        icon: CustomIconName.calendar,
-        subtitle: 'Ramadan, Lent, Ekadashi and special days — one switch.',
       ),
+    ];
+  }
+
+  List<Widget> _seasonalSection() {
+    return <Widget>[
       AppCard(
         child: ToggleRow(
           label: 'Seasonal fasting & special days',
           subtitle: 'You can turn this on later. Once on, it never turns off.',
           value: _seasonalObservance,
           onChanged: (bool value) {
-            setState(() => _seasonalObservance = value);
+            _mutate(() => _seasonalObservance = value);
           },
         ),
       ),
-      SectionHeader(
-        'Location & timezone',
-        locked: true,
-        key: _locationKey,
-        number: 2,
-        icon: CustomIconName.locationPin,
-        subtitle: 'Detect fills this for you. It locks at signing.',
-      ),
+    ];
+  }
+
+  List<Widget> _locationSection() {
+    return <Widget>[
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1468,11 +1600,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         ),
       ),
-      const SizedBox(height: AppSpacing.xl),
+    ];
+  }
+
+  List<Widget> _confirmSection() {
+    return <Widget>[
       AppCard(
         child: InkWell(
           borderRadius: BorderRadius.circular(AppRadii.lg),
-          onTap: () => setState(() => _timezoneConfirmed = !_timezoneConfirmed),
+          onTap: () => _mutate(() => _timezoneConfirmed = !_timezoneConfirmed),
           child: Row(
             children: <Widget>[
               // Shield button: plain grey shield; tap -> blue + tick.
@@ -1532,21 +1668,29 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ),
         ),
       ),
-      if (previewSchedule != null) ...<Widget>[
-        const SectionHeader(
-          "Today's anchors (preview)",
-          icon: CustomIconName.clock,
-          subtitle: 'Your fixed times for today.',
+    ];
+  }
+
+  List<Widget> _anchorsSection() {
+    final AnchorSchedule? previewSchedule = _previewSchedule();
+    if (previewSchedule == null) {
+      return const <Widget>[
+        Text(
+          'Detect your location first. Your fixed times for today '
+          'will show here.',
+          style: AppType.bodySecondary,
         ),
-        AppCard(
-          child: Column(
-            children: <Widget>[
-              for (final Anchor anchor in previewSchedule.anchors)
-                RuleRow(label: anchor.name, value: anchor.timeLabel),
-            ],
-          ),
+      ];
+    }
+    return <Widget>[
+      AppCard(
+        child: Column(
+          children: <Widget>[
+            for (final Anchor anchor in previewSchedule.anchors)
+              RuleRow(label: anchor.name, value: anchor.timeLabel),
+          ],
         ),
-      ],
+      ),
     ];
   }
 
@@ -1680,7 +1824,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     ];
   }
 
-  /// Opens one Step 2 section as its own page: back arrow, symbol +
+  /// Opens one Step 1/2 section as its own page: back arrow, symbol +
   /// title, the section's explanation and controls, Done button.
   /// State stays in this screen; [_revision] keeps page and list
   /// showing the same values, and the error pill works here too.
