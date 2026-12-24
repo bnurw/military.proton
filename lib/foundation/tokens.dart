@@ -116,6 +116,22 @@ abstract final class AppType {
     color: AppColors.textMuted,
   );
 
+  /// Bold section title (numbered/icon headers, Nur: main headings
+  /// must be bold and eye-catching).
+  static const TextStyle sectionTitle = TextStyle(
+    fontSize: 18,
+    fontWeight: FontWeight.w700,
+    height: 1.25,
+    color: AppColors.textPrimary,
+  );
+
+  /// One-line plain explanation under a section title.
+  static const TextStyle sectionSubtitle = TextStyle(
+    fontSize: 13,
+    height: 1.4,
+    color: AppColors.textSecondary,
+  );
+
   /// Primary body text.
   static const TextStyle body = TextStyle(
     fontSize: 16,

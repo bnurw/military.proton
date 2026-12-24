@@ -12,23 +12,99 @@ import '../domain/contract.dart';
 import '../domain/progress.dart';
 import 'tokens.dart';
 
-/// Uppercase section header with consistent spacing.
+/// Section header. Plain form: small uppercase label (other screens).
+/// With [number]/[icon]/[subtitle]: bold title with a black number
+/// circle and/or icon tile and a one-line plain explanation, so each
+/// section is obvious at a glance (Nur).
 class SectionHeader extends StatelessWidget {
   /// Creates a section header.
-  const SectionHeader(this.text, {super.key});
+  const SectionHeader(
+    this.text, {
+    super.key,
+    this.number,
+    this.icon,
+    this.subtitle,
+  });
 
-  /// Header text (rendered uppercase).
+  /// Header text. Uppercase only in the plain form.
   final String text;
+
+  /// Optional step number shown in a black circle.
+  final int? number;
+
+  /// Optional icon shown in a light rounded tile.
+  final IconData? icon;
+
+  /// Optional one-line plain-English explanation.
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
+    if (number == null && icon == null && subtitle == null) {
+      return Padding(
+        padding: const EdgeInsets.only(
+          top: AppSpacing.xl,
+          bottom: AppSpacing.md,
+          left: AppSpacing.xs,
+        ),
+        child: Text(text.toUpperCase(), style: AppType.sectionHeader),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(
         top: AppSpacing.xl,
         bottom: AppSpacing.md,
-        left: AppSpacing.xs,
       ),
-      child: Text(text.toUpperCase(), style: AppType.sectionHeader),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          if (number != null)
+            Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                color: AppColors.accent,
+                shape: BoxShape.circle,
+              ),
+              child: Text(
+                '$number',
+                style: const TextStyle(
+                  color: AppColors.onAccent,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          if (icon != null) ...<Widget>[
+            if (number != null) const SizedBox(width: AppSpacing.sm),
+            Container(
+              width: 40,
+              height: 40,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.surfaceRaised,
+                borderRadius: BorderRadius.circular(AppRadii.md),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Icon(icon, size: 21, color: AppColors.textPrimary),
+            ),
+          ],
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(text, style: AppType.sectionTitle),
+                if (subtitle != null) ...<Widget>[
+                  const SizedBox(height: 2),
+                  Text(subtitle!, style: AppType.sectionSubtitle),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -679,7 +755,23 @@ class FixedSelectGrid extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(
                             horizontal: AppSpacing.sm,
                           ),
-                          child: Text(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              // Fixed check space: selected shows a
+                              // white tick, layout never shifts.
+                              SizedBox(
+                                width: 20,
+                                child: selected[i]
+                                    ? const Icon(
+                                        Icons.check,
+                                        size: 18,
+                                        color: AppColors.onAccent,
+                                      )
+                                    : null,
+                              ),
+                              Flexible(
+                                child: Text(
                             labels[i],
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -688,7 +780,10 @@ class FixedSelectGrid extends StatelessWidget {
                               color: selected[i]
                                   ? AppColors.onAccent
                                   : AppColors.textPrimary,
-                            ),
+                                ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),

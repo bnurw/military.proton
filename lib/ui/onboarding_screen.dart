@@ -966,7 +966,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         'stricter — never weaker — until the 90 days end.',
         style: AppType.bodySecondary,
       ),
-      const SectionHeader('Faith / spiritual mode'),
+      const SectionHeader('Faith / spiritual mode', number: 1, icon: Icons.auto_awesome, subtitle: 'Your prayer times follow this.'),
       AppCard(
         child: FixedSelectGrid(
           labels: <String>[
@@ -982,7 +982,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
       ),
       if (_faithMode == FaithMode.islam) ...<Widget>[
-        const SectionHeader('Calculation method (locked)'),
+        const SectionHeader('Calculation method (locked)', icon: Icons.calculate, subtitle: 'How prayer times are calculated.'),
         AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1025,7 +1025,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ),
         ),
       ] else ...<Widget>[
-        const SectionHeader('Seasonal observance'),
+        const SectionHeader('Seasonal observance', icon: Icons.calendar_month, subtitle: 'Ramadan, Lent and special days.'),
         AppCard(
           child: ToggleRow(
             label: _faithMode.seasonalLabel,
@@ -1037,7 +1037,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ),
         ),
       ],
-      SectionHeader('Location & timezone (locked)', key: _locationKey),
+      SectionHeader('Location & timezone (locked)', key: _locationKey, number: 2, icon: Icons.location_on, subtitle: 'Detect fills this for you. It locks at signing.'),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1120,7 +1120,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
       ),
       if (previewSchedule != null) ...<Widget>[
-        const SectionHeader("Today's anchors (preview)"),
+        const SectionHeader("Today's anchors (preview)", icon: Icons.schedule, subtitle: 'Your fixed times for today.'),
         AppCard(
           child: Column(
             children: <Widget>[
@@ -1154,7 +1154,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         'stricter for 90 days.',
         style: AppType.bodySecondary,
       ),
-      SectionHeader('Your 90-day goal', key: _goalKey),
+      SectionHeader('Your 90-day goal', key: _goalKey, number: 1, icon: Icons.flag, subtitle: 'What you will achieve in 90 days.'),
       AppCard(
         child: AppTextField(
           controller: _goalController,
@@ -1163,7 +1163,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           maxLines: 2,
         ),
       ),
-      const SectionHeader('Block social / short-form apps'),
+      const SectionHeader('Block social / short-form apps', number: 2, icon: Icons.lock, subtitle: 'These apps stay blocked in locked time.'),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1250,7 +1250,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         ),
       ),
-      const SectionHeader('Gaming caps'),
+      const SectionHeader('Gaming caps', number: 3, icon: Icons.sports_esports, subtitle: 'How much gaming is allowed.'),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1301,7 +1301,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         ),
       ),
-      const SectionHeader('Always-allowed apps (signing only)'),
+      const SectionHeader('Always-allowed apps (signing only)', number: 4, icon: Icons.verified_user, subtitle: 'These always stay open. Locked at signing.'),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1330,7 +1330,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         ),
       ),
-      const SectionHeader('Notification block windows'),
+      const SectionHeader('Notification block windows', number: 5, icon: Icons.notifications_off, subtitle: 'Notifications stay silent in this time.'),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1368,7 +1368,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         ),
       ),
-      SectionHeader('Deep work blocks', key: _deepWorkKey),
+      SectionHeader('Deep work blocks', key: _deepWorkKey, number: 6, icon: Icons.timer, subtitle: 'Your focused work time. Add at least one.'),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1424,7 +1424,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         ),
       ),
-      const SectionHeader('Strictness'),
+      const SectionHeader('Strictness', number: 7, icon: Icons.shield, subtitle: 'How hard the lock will be. 5 is the hardest.'),
       AppCard(
         child: FixedSelectGrid(
           columns: 3,
@@ -1440,7 +1440,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           },
         ),
       ),
-      SectionHeader('Emergency contacts (max 2)', key: _contactsKey),
+      SectionHeader('Emergency contacts (max 2)', key: _contactsKey, number: 8, icon: Icons.phone, subtitle: 'Two different people who can always reach you.'),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
