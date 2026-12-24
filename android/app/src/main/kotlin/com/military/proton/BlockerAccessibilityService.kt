@@ -16,6 +16,8 @@ import android.view.accessibility.AccessibilityEvent
  *  4. Gaming package at 100% of daily or weekly cap -> shield for the
  *     remainder of the day/week.
  *  5. Short-video surface (Reels/Shorts registry) when blockShortVideo.
+ *  6. Feed scrolling in Facebook/Instagram (entry allowed so
+ *     Messenger is reachable; scrolls shield) when blockShortVideo.
  *
  * Settings is NOT whitelisted: during locked windows it is shielded
  * like every other app, so permissions cannot be revoked mid-lock
@@ -112,7 +114,8 @@ class BlockerAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+            event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+            event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED
         ) return
         val pkg = event.packageName?.toString().orEmpty()
         if (pkg.isBlank() || pkg == packageName) return
@@ -161,6 +164,19 @@ class BlockerAccessibilityService : AccessibilityService() {
             return
         }
 
+        // Feed-scroll guard (Nur): entry/taps allowed so Messenger
+        // is reachable inside Facebook; scrolling the feed shields.
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED &&
+            !customLock && policy.activeLockedWindow(this) == null
+        ) {
+            if (policy.blockShortVideo &&
+                FeedScrollGuard.recordScroll(pkg, System.currentTimeMillis())
+            ) {
+                ShieldLauncher.launch(this, pkg, FeedScrollGuard.reasonFor(pkg))
+            }
+            return
+        }
+
         val locked = policy.activeLockedWindow(this)
         val reason: String = when {
             customLock ->
@@ -169,7 +185,8 @@ class BlockerAccessibilityService : AccessibilityService() {
             locked != null ->
                 "${locked.label.ifBlank { "Locked window" }} is active. " +
                     "Only emergency and whitelisted apps are available."
-            pkg in policy.blockedPackages && policy.inBlockWindow(this) != null ->
+            pkg in policy.blockedPackages && policy.inBlockWindow(this) != null &&
+                !(policy.blockShortVideo && pkg in FeedScrollGuard.feedPackages) ->
                 "This app is inside a locked block window."
             pkg in policy.gamingPackages && gamingCaps(policy, pkg).exceeded -> {
                 val caps = gamingCaps(policy, pkg)

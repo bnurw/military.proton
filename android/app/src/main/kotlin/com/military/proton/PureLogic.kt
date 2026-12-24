@@ -221,6 +221,61 @@ object ShortVideoRegistry {
     }
 }
 
+/**
+ * Feed-scroll guard (Nur): Facebook must stay enterable so the user
+ * can reach Messenger (which has no Reels), but feed scrolling is
+ * the addiction loop. Entry and taps are allowed; repeated scroll
+ * events in a feed app shield with "open Messenger directly".
+ * Messenger packages are never feed-blocked (only shielded if the
+ * user put them in the blocked list themselves).
+ * Limit: TYPE_VIEW_SCROLLED is OEM/app dependent — some builds
+ * throttle or never emit it (notificationTimeout also coalesces),
+ * and a slow single-scroll read can stay under the threshold.
+ */
+object FeedScrollGuard {
+    val feedPackages: Set<String> = setOf(
+        "com.facebook.katana",
+        "com.facebook.lite",
+        "com.instagram.android",
+        "com.instagram.lite",
+        // YouTube home-feed scrolling is the same loop (Nur);
+        // entry grace, scroll-kick, Shorts surface still shields.
+        "com.google.android.youtube",
+        "com.google.android.apps.youtube.mango",
+    )
+    val messengerPackages: Set<String> = setOf(
+        "com.facebook.orca",
+        "com.facebook.mlite",
+    )
+    const val SCROLL_LIMIT: Int = 3
+    const val WINDOW_MS: Long = 10_000L
+    fun reasonFor(packageName: String): String =
+        if (packageName.startsWith("com.facebook.")) {
+            "Feed scrolling is blocked. Go back and open Messenger directly."
+        } else {
+            "Feed scrolling is blocked by your contract."
+        }
+
+    private val scrollTimes = mutableMapOf<String, MutableList<Long>>()
+
+    /** True when this scroll crosses the limit and must shield. */
+    fun recordScroll(packageName: String, nowMs: Long): Boolean {
+        if (packageName !in feedPackages) return false
+        val times = scrollTimes.getOrPut(packageName) { mutableListOf() }
+        times.removeAll { nowMs - it > WINDOW_MS }
+        times.add(nowMs)
+        if (times.size >= SCROLL_LIMIT) {
+            times.clear()
+            return true
+        }
+        return false
+    }
+
+    fun reset(packageName: String) {
+        scrollTimes.remove(packageName)
+    }
+}
+
 /** Tamper event kinds synced to daily_logs.bypass_attempts via Dart. */
 object TamperKind {
     const val CLOCK_TAMPER = "clock_tamper"

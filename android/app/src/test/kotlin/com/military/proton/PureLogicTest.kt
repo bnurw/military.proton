@@ -12,6 +12,23 @@ import java.util.TimeZone
 class PureLogicTest {
 
     @Test
+    fun feedScrollGuardLimitsAndMessengerExempt() {
+        FeedScrollGuard.reset("com.facebook.lite")
+        assertFalse(FeedScrollGuard.recordScroll("com.facebook.lite", 0))
+        assertFalse(FeedScrollGuard.recordScroll("com.facebook.lite", 1000))
+        assertTrue(FeedScrollGuard.recordScroll("com.facebook.lite", 2000))
+        // Messenger never feed-blocked.
+        repeat(5) {
+            assertFalse(FeedScrollGuard.recordScroll("com.facebook.orca", it * 100L))
+        }
+        // Old scrolls fall out of the window.
+        FeedScrollGuard.reset("com.instagram.android")
+        assertFalse(FeedScrollGuard.recordScroll("com.instagram.android", 0))
+        assertFalse(FeedScrollGuard.recordScroll("com.instagram.android", 20000))
+        assertFalse(FeedScrollGuard.recordScroll("com.instagram.android", 21000))
+    }
+
+    @Test
     fun windowContainmentNormalOvernightFullDay() {
         assertTrue(windowContains(600, 660, 600))
         assertTrue(windowContains(600, 660, 659))

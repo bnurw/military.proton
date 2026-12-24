@@ -2303,11 +2303,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         onChanged: (String _) => _blockSelectionTouched = true,
       ),
       ToggleRow(
-        label: 'Block short video (Reels / Shorts)',
+        label: 'Block Reels, Shorts and feed scrolling',
         icon: CustomIconName.lock,
         offIcon: CustomIconName.lockOpen,
         subtitle:
-            'Stops Reels and Shorts inside apps. '
+            'You can enter Facebook to reach Messenger, but Reels, '
+            'YouTube feed scrolling, '
+            'Shorts and feed scrolling are blocked. '
             'You can turn this on later. Once on, it never turns off.',
         value: _blockShortVideo,
         onChanged: (bool value) {
