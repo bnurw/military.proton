@@ -196,7 +196,7 @@ void main() {
           faithMode: FaithMode.christian,
           seasonalObservance: true,
         ),
-        DateTime.utc(2026, 3, 1),
+        DateTime.utc(2026, 3),
       );
       // Dawn/dusk prayer is clock-locked 06:00 / 18:00 (backend rule).
       expect(schedule.byId('morning_prayer')!.minuteOfDay, 6 * 60);
