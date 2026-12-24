@@ -224,13 +224,8 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    final Finder button =
-        find.text('Choose blocked apps (iOS Screen Time)');
-    await tester.ensureVisible(button);
-    await tester.pump();
-    await tester.tap(button);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.textContaining('iOS-only'), findsOneWidget);
+    // iOS Screen Time controls never show on Android (owner rule).
+    expect(find.text('Choose blocked apps (iOS Screen Time)'), findsNothing);
+    expect(find.text('Choose gaming apps (iOS Screen Time)'), findsNothing);
   });
 }
