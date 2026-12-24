@@ -1057,15 +1057,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
               const SizedBox(height: AppSpacing.sm),
               ToggleRow(
-                label: 'Hanafi Asr (shadow factor 2)',
-                subtitle: 'Off = majority Asr (shadow factor 1). Locked.',
+                label: 'Hanafi Asr time',
+                subtitle: 'On = Asr a little later (Hanafi). Off = Asr earlier. ' 'This locks at signing.',
                 value: _hanafiAsr,
                 onChanged: (bool value) =>
                     setState(() => _hanafiAsr = value),
               ),
               ToggleRow(
                 label: _faithMode.seasonalLabel,
-                subtitle: 'Can be switched on later. Never off.',
+                subtitle: 'You can turn this on later. Once on, it never turns off.',
                 value: _seasonalObservance,
                 onChanged: (bool value) {
                   setState(() => _seasonalObservance = value);
@@ -1079,7 +1079,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         AppCard(
           child: ToggleRow(
             label: _faithMode.seasonalLabel,
-            subtitle: 'Can be switched on later. Never off.',
+            subtitle: 'You can turn this on later. Once on, it never turns off.',
             value: _seasonalObservance,
             onChanged: (bool value) {
               setState(() => _seasonalObservance = value);
@@ -1106,20 +1106,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               controller: _cityController,
               label: 'Your city',
               hint: 'Dhaka',
-              helperText: 'Filled automatically when you detect location.',
+              helperText: 'Detect fills this. You can also write it yourself.',
             ),
             AppTextField(
               controller: _timezoneController,
               label: 'IANA timezone',
               hint: 'Asia/Dhaka (Bangladesh)',
-              helperText: 'Format: Region/City. Detect fills this for you.',
+              helperText: 'Detect fills this. For Bangladesh it is Asia/Dhaka.',
             ),
             const SizedBox(height: AppSpacing.sm),
             AppTextField(
               controller: _offsetController,
               label: 'UTC offset in minutes',
               hint: '360',
-              helperText: 'Prefilled from this phone. 60 minutes = 1 hour.',
+              helperText: 'Filled from this phone. Bangladesh is 360.',
               keyboardType: TextInputType.number,
             ),
             Row(
@@ -1295,7 +1295,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             _advancedPackageField(
               controller: _blockedAppsController,
               hint: 'com.facebook.katana',
-              helperText: 'More can be added after signing. None removed.',
+              helperText: 'After signing you can add more. You cannot remove any.',
             ),
             ToggleRow(
               label: 'Block short video (Reels / Shorts)',
@@ -1325,7 +1325,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             _advancedPackageField(
               controller: _gamingAppsController,
               hint: 'com.dts.freefireth',
-              helperText: 'Caps apply to their combined foreground time.',
+              helperText: 'All games together share this time limit.',
             ),
             const SizedBox(height: AppSpacing.sm),
             ValueSliderRow(
@@ -1384,7 +1384,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             _advancedPackageField(
               controller: _whitelistAppsController,
               hint: 'com.bKash.customerapp',
-              helperText: 'Chosen only now and locked at signing.',
+              helperText: 'Choose now. This locks at signing and cannot change.',
             ),
           ],
         ),
