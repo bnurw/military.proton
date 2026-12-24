@@ -311,19 +311,13 @@ class TimePickerRow extends StatelessWidget {
   final ValueChanged<int> onChanged;
 
   Future<void> _pick(BuildContext context) async {
-    final int minute = normaliseMinute(minuteOfDay);
-    final TimeOfDay? picked = await showTimePicker(
+    final int? picked = await showDialog<int>(
       context: context,
-      initialTime: TimeOfDay(hour: minute ~/ 60, minute: minute % 60),
-      builder: (BuildContext context, Widget? child) {
-        return MediaQuery(
-          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
-          child: child ?? const SizedBox.shrink(),
-        );
-      },
+      builder: (BuildContext context) =>
+          _CompactTimeDialog(initialMinute: normaliseMinute(minuteOfDay)),
     );
     if (picked != null) {
-      onChanged(picked.hour * 60 + picked.minute);
+      onChanged(picked);
     }
   }
 
@@ -337,7 +331,7 @@ class TimePickerRow extends StatelessWidget {
         child: Row(
           children: <Widget>[
             Expanded(child: Text(label, style: AppType.bodySecondary)),
-            Text(formatMinute(minuteOfDay), style: AppType.time),
+            Text(formatMinute12(minuteOfDay), style: AppType.time),
             const SizedBox(width: AppSpacing.sm),
             const Icon(
               Icons.schedule,
@@ -347,6 +341,130 @@ class TimePickerRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+/// "3:00 PM" style label for a minute of day (users read 12-hour).
+String formatMinute12(int minuteOfDay) {
+  final int minute = normaliseMinute(minuteOfDay);
+  final int hour24 = minute ~/ 60;
+  final int hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
+  final String mm = (minute % 60).toString().padLeft(2, '0');
+  return '$hour12:$mm ${hour24 < 12 ? 'AM' : 'PM'}';
+}
+
+/// Small time picker (Nur): no giant dial, no "Select time" header,
+/// no huge numbers. Three short wheels — hour, minute, AM/PM — with
+/// a modest preview and Cancel / Set.
+class _CompactTimeDialog extends StatefulWidget {
+  const _CompactTimeDialog({required this.initialMinute});
+
+  final int initialMinute;
+
+  @override
+  State<_CompactTimeDialog> createState() => _CompactTimeDialogState();
+}
+
+class _CompactTimeDialogState extends State<_CompactTimeDialog> {
+  late int _hour12;
+  late int _minute;
+  late bool _pm;
+
+  @override
+  void initState() {
+    super.initState();
+    final int hour24 = widget.initialMinute ~/ 60;
+    _hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
+    _minute = widget.initialMinute % 60;
+    _pm = hour24 >= 12;
+  }
+
+  int get _minuteOfDay {
+    final int hour24 = (_hour12 % 12) + (_pm ? 12 : 0);
+    return hour24 * 60 + _minute;
+  }
+
+  Widget _wheel({
+    required int count,
+    required int initialIndex,
+    required String Function(int index) label,
+    required ValueChanged<int> onChanged,
+  }) {
+    return SizedBox(
+      width: 64,
+      height: 132,
+      child: ListWheelScrollView.useDelegate(
+        controller: FixedExtentScrollController(initialItem: initialIndex),
+        itemExtent: 44,
+        physics: const FixedExtentScrollPhysics(),
+        onSelectedItemChanged: onChanged,
+        childDelegate: ListWheelChildBuilderDelegate(
+          childCount: count,
+          builder: (BuildContext context, int index) => Center(
+            child: Text(label(index), style: AppType.title),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(formatMinute12(_minuteOfDay), style: AppType.title),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              _wheel(
+                count: 12,
+                initialIndex: _hour12 - 1,
+                label: (int i) => '${i + 1}',
+                onChanged: (int i) => setState(() => _hour12 = i + 1),
+              ),
+              const Text(':', style: AppType.title),
+              _wheel(
+                count: 12,
+                initialIndex: _minute ~/ 5,
+                label: (int i) => (i * 5).toString().padLeft(2, '0'),
+                onChanged: (int i) => setState(() => _minute = i * 5),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  for (final bool pm in <bool>[false, true])
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: ChoiceChip(
+                        label: Text(pm ? 'PM' : 'AM'),
+                        selected: _pm == pm,
+                        showCheckmark: false,
+                        onSelected: (_) => setState(() => _pm = pm),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_minuteOfDay),
+          child: const Text('Set'),
+        ),
+      ],
     );
   }
 }
