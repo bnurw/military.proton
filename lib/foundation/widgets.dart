@@ -144,6 +144,11 @@ class AppCard extends StatelessWidget {
 
 /// One label/value rule row, used for contract rules, blocker status,
 /// anchor rows, and review summaries everywhere.
+///
+/// Label sits small on top-left, value below it full-width and
+/// left-aligned (Nur: a right-aligned narrow value column left half
+/// the card empty and broke long text mid-word). A hairline divider
+/// separates rows.
 class RuleRow extends StatelessWidget {
   /// Creates a rule row.
   const RuleRow({
@@ -154,40 +159,49 @@ class RuleRow extends StatelessWidget {
     this.trailing,
   });
 
-  /// Left-hand label.
+  /// Small label above the value.
   final String label;
 
-  /// Right-hand value text.
+  /// Value text, full width below the label.
   final String value;
 
   /// Optional value color (defaults to primary text).
   final Color? valueColor;
 
-  /// Optional trailing widget after the value (e.g. a status icon).
+  /// Optional trailing widget beside the value (e.g. a status icon).
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      child: Row(
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+      decoration: const BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: AppColors.border, width: 0.7),
+        ),
+      ),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Expanded(child: Text(label, style: AppType.bodySecondary)),
-          const SizedBox(width: AppSpacing.lg),
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              style: valueColor == null
-                  ? AppType.body
-                  : AppType.body.copyWith(color: valueColor),
-            ),
+          Text(label, style: AppType.caption),
+          const SizedBox(height: 3),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  value,
+                  style: valueColor == null
+                      ? AppType.body
+                      : AppType.body.copyWith(color: valueColor),
+                ),
+              ),
+              if (trailing != null) ...<Widget>[
+                const SizedBox(width: AppSpacing.sm),
+                trailing!,
+              ],
+            ],
           ),
-          if (trailing != null) ...<Widget>[
-            const SizedBox(width: AppSpacing.sm),
-            trailing!,
-          ],
         ],
       ),
     );
@@ -318,6 +332,7 @@ class AppTextField extends StatefulWidget {
     this.keyboardType,
     this.onChanged,
     this.obscureText = false,
+    this.maxLength,
   });
 
   /// Text controller owned by the caller.
@@ -343,6 +358,10 @@ class AppTextField extends StatefulWidget {
 
   /// Whether to obscure input (passwords).
   final bool obscureText;
+
+  /// Hard character limit, enforced while typing/pasting. The
+  /// counter stays hidden.
+  final int? maxLength;
 
   @override
   State<AppTextField> createState() => _AppTextFieldState();
@@ -387,6 +406,7 @@ class _AppTextFieldState extends State<AppTextField> {
           maxLines: widget.maxLines,
           keyboardType: widget.keyboardType,
           obscureText: widget.obscureText,
+          maxLength: widget.maxLength,
           onChanged: widget.onChanged,
           style: AppType.body.copyWith(fontSize: 14.5, height: 1.35),
           decoration: InputDecoration(
@@ -395,6 +415,7 @@ class _AppTextFieldState extends State<AppTextField> {
             hintStyle: AppType.bodySecondary.copyWith(fontSize: 14.5),
             helperText: widget.helperText,
             helperStyle: AppType.caption,
+            counterText: '',
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 14,

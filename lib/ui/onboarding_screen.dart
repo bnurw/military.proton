@@ -332,7 +332,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         return app.label;
       }
     }
-    return packageName;
+    // Unknown package: show a readable name, never the raw package.
+    final String last = packageName.split('.').last;
+    if (last.isEmpty) {
+      return packageName;
+    }
+    return last[0].toUpperCase() + last.substring(1);
+  }
+
+  /// Comma list of app NAMES for the agreement summary.
+  String _appNames(Set<String> packages) {
+    if (packages.isEmpty) {
+      return 'None';
+    }
+    final List<String> names = packages.map(_labelForPackage).toList()
+      ..sort();
+    return names.join(', ');
   }
 
   Future<void> _loadInstalledApps() async {
@@ -629,6 +644,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final int? offset = int.tryParse(_offsetController.text.trim());
     if (_goalController.text.trim().isEmpty) {
       errors.add('Set your 90-day goal.');
+    } else if (_goalController.text.trim().length > 120) {
+      errors.add('Goal is too long. Write it in one short line.');
     }
     if (latitude == null || latitude < -90 || latitude > 90) {
       errors.add('Latitude must be a number in -90..90.');
@@ -1162,6 +1179,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           label: 'Goal',
           hint: 'Pray on time, study 4 hours daily, no games',
           maxLines: 2,
+          maxLength: 120,
         ),
       ),
       const SectionHeader('Block social / short-form apps', number: 2, icon: CustomIconName.lock, subtitle: 'These apps stay blocked in locked time.'),
@@ -1441,7 +1459,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             for (int i = 0; i < _deepWorkBlocks.length; i++)
               RuleRow(
                 label: _deepWorkBlocks[i].label,
-                value: '${formatMinute(_deepWorkBlocks[i].startMinute)} · '
+                value: '${formatMinute12(_deepWorkBlocks[i].startMinute)} · '
                     '${_deepWorkBlocks[i].durationMinutes} min',
                 trailing: IconButton(
                   icon: const Icon(Icons.close, color: AppColors.textMuted),
@@ -1494,6 +1512,28 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     ];
   }
 
+  /// Notification windows with exact duplicates removed, for the
+  /// summary display only (contract data unchanged).
+  List<BlockWindow> _dedupedWindows(DisciplineContract contract) {
+    final Set<String> seen = <String>{};
+    return <BlockWindow>[
+      for (final BlockWindow w in contract.notificationBlockWindows)
+        if (seen.add('${w.startMinute}-${w.endMinute}-${w.label}')) w,
+    ];
+  }
+
+  String _windowLabel12(BlockWindow window) {
+    final int hours = window.durationMinutes ~/ 60;
+    final int minutes = window.durationMinutes % 60;
+    final String duration =
+        minutes == 0 ? '${hours}h' : '${hours}h ${minutes}m';
+    final String range = '${formatMinute12(window.startMinute)} – '
+        '${formatMinute12(window.endMinute)}';
+    return window.label.isEmpty
+        ? '$range ($duration)'
+        : '${window.label}: $range ($duration)';
+  }
+
   List<Widget> _stepThree() {
     final List<String> errors = <String>[];
     final DisciplineContract? contract = _buildContract(errors);
@@ -1533,15 +1573,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
               RuleRow(
                 label: 'Blocked apps',
-                value: contract.blockedApps.isEmpty
-                    ? 'None'
-                    : (contract.blockedApps.toList()..sort()).join('\n'),
+                value: _appNames(contract.blockedApps),
               ),
               RuleRow(
                 label: 'Gaming apps',
-                value: contract.gamingApps.isEmpty
-                    ? 'None'
-                    : (contract.gamingApps.toList()..sort()).join('\n'),
+                value: _appNames(contract.gamingApps),
+              ),
+              RuleRow(
+                label: 'Always-allowed apps',
+                value: _appNames(contract.whitelistApps),
               ),
               RuleRow(
                 label: 'Gaming caps',
@@ -1552,16 +1592,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 label: 'Short-video block',
                 value: contract.blockShortVideo ? 'On' : 'Off',
               ),
-              for (final BlockWindow window
-                  in contract.notificationBlockWindows)
+              for (final BlockWindow window in _dedupedWindows(contract))
                 RuleRow(
                   label: 'Notifications blocked',
-                  value: blockWindowLabel(window),
+                  value: _windowLabel12(window),
                 ),
               for (final DeepWorkBlock block in contract.deepWorkBlocks)
                 RuleRow(
                   label: block.label,
-                  value: '${formatMinute(block.startMinute)} · '
+                  value: '${formatMinute12(block.startMinute)} · '
                       '${block.durationMinutes} min',
                 ),
               RuleRow(
