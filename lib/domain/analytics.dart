@@ -184,3 +184,109 @@ WeeklyScorecard deriveWeeklyScorecard({
     hasData: elapsed > 0 || weekBypass > 0 || missedAnchorMinutes.isNotEmpty,
   );
 }
+
+/// One recorded day of per-app usage minutes (Nur: graph shows as
+/// many days as record exists). Recorded locally each day Analytics
+/// loads usage; never invented for days before recording started.
+class UsageHistoryDay {
+  /// Creates a history day. [date] is contract-local `yyyy-mm-dd`.
+  const UsageHistoryDay({required this.date, required this.minutesByPackage});
+
+  /// Decodes one stored day; null when malformed.
+  static UsageHistoryDay? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final Object? date = raw['date'];
+    final Object? minutes = raw['minutes'];
+    if (date is! String || minutes is! Map) return null;
+    return UsageHistoryDay(
+      date: date,
+      minutesByPackage: <String, int>{
+        for (final MapEntry<Object?, Object?> e in minutes.entries)
+          if (e.value is num) '${e.key}': (e.value as num).toInt(),
+      },
+    );
+  }
+
+  /// Contract-local date, `yyyy-mm-dd`.
+  final String date;
+
+  /// Foreground minutes that day, by package name.
+  final Map<String, int> minutesByPackage;
+
+  /// Total screen minutes recorded that day.
+  int get totalMinutes =>
+      minutesByPackage.values.fold(0, (int sum, int m) => sum + m);
+
+  /// JSON shape stored in the encrypted usage-history blob.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'date': date,
+    'minutes': minutesByPackage,
+  };
+}
+
+/// `yyyy-mm-dd` for [date] (contract-local fields as given).
+String usageHistoryDateKey(DateTime date) =>
+    '${date.year.toString().padLeft(4, '0')}-'
+    '${date.month.toString().padLeft(2, '0')}-'
+    '${date.day.toString().padLeft(2, '0')}';
+
+/// Merges today's snapshot into [history]: today's entry is replaced
+/// with the latest reading, older days untouched, newest [keepDays]
+/// kept (90 = the contract). Sorted oldest first.
+List<UsageHistoryDay> mergeUsageSnapshot(
+  List<UsageHistoryDay> history,
+  DateTime today,
+  List<UsageEntry> entries, {
+  int keepDays = 90,
+}) {
+  final String key = usageHistoryDateKey(today);
+  final List<UsageHistoryDay> merged = <UsageHistoryDay>[
+    for (final UsageHistoryDay day in history)
+      if (day.date != key) day,
+    UsageHistoryDay(
+      date: key,
+      minutesByPackage: <String, int>{
+        for (final UsageEntry entry in entries)
+          if (entry.packageName.isNotEmpty)
+            entry.packageName: entry.minutesToday,
+      },
+    ),
+  ]..sort((UsageHistoryDay a, UsageHistoryDay b) => a.date.compareTo(b.date));
+  if (merged.length > keepDays) {
+    return merged.sublist(merged.length - keepDays);
+  }
+  return merged;
+}
+
+/// One bar of a range graph: a calendar day and its minutes.
+/// [minutes] null = no record that day (honest empty bar).
+typedef UsageDayBar = ({DateTime date, int? minutes});
+
+/// Last [rangeDays] calendar days ending [today], oldest first.
+/// [packageName] null = total screen time; otherwise that app only.
+List<UsageDayBar> usageRangeSeries(
+  List<UsageHistoryDay> history,
+  DateTime today,
+  int rangeDays, {
+  String? packageName,
+}) {
+  final Map<String, UsageHistoryDay> byDate = <String, UsageHistoryDay>{
+    for (final UsageHistoryDay day in history) day.date: day,
+  };
+  final DateTime end = DateTime(today.year, today.month, today.day);
+  return <UsageDayBar>[
+    for (int back = rangeDays - 1; back >= 0; back--)
+      () {
+        final DateTime date = end.subtract(Duration(days: back));
+        final UsageHistoryDay? day = byDate[usageHistoryDateKey(date)];
+        return (
+          date: date,
+          minutes: day == null
+              ? null
+              : packageName == null
+              ? day.totalMinutes
+              : day.minutesByPackage[packageName] ?? 0,
+        );
+      }(),
+  ];
+}

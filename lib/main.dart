@@ -658,6 +658,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     if (_backend.isConfigured) {
       unawaited(
         _platform.getUsageBreakdown().then((List<UsageEntry> entries) {
+          unawaited(_store.recordUsageSnapshot(entries, _today));
           return _backend.queueDailyMetrics(
             contractId: contract.id,
             deepWorkMinutes: deepWorkMinutes,
@@ -931,6 +932,8 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         contract: contract,
         platform: _platform,
         scorecard: _scorecard(contract),
+        store: _store,
+        today: _today,
       ),
       ContractScreen(
         contract: contract,

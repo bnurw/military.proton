@@ -108,6 +108,14 @@ abstract final class PolicyMethod {
   /// Load the offline sync queue JSON, or null.
   static const String loadSyncQueue = 'loadSyncQueue';
 
+  /// Persist daily usage-history JSON (encrypted native blob).
+  /// Per-day per-app minutes, max 90 days; feeds the Analytics
+  /// 1D/7D/30D/50D graph. Recorded only, never invented.
+  static const String saveUsageHistory = 'saveUsageHistory';
+
+  /// Load daily usage-history JSON, or null.
+  static const String loadUsageHistory = 'loadUsageHistory';
+
   /// Persist the device fingerprint id (BE-03 counterpart).
   static const String saveDeviceId = 'saveDeviceId';
 
@@ -218,24 +226,27 @@ abstract final class BuildConfig {
   static const String supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 
   /// Supabase anon/publishable key.
-  static const String supabaseAnonKey =
-      String.fromEnvironment('SUPABASE_ANON_KEY');
+  static const String supabaseAnonKey = String.fromEnvironment(
+    'SUPABASE_ANON_KEY',
+  );
 
   /// Optional user access token (JWT) for authenticated API calls.
-  static const String supabaseAccessToken =
-      String.fromEnvironment('SUPABASE_ACCESS_TOKEN');
+  static const String supabaseAccessToken = String.fromEnvironment(
+    'SUPABASE_ACCESS_TOKEN',
+  );
 
   /// HMAC secret for verifying server-time attestations, when provisioned
   /// at build time. Tamper-evidence only; Postgres re-derives server
   /// time for every state-changing call regardless.
-  static const String timeAttestationSecret =
-      String.fromEnvironment('RATCHET90_TIME_ATTESTATION_SECRET');
+  static const String timeAttestationSecret = String.fromEnvironment(
+    'RATCHET90_TIME_ATTESTATION_SECRET',
+  );
 
   /// Optional crash-report endpoint. Empty disables crash POSTs; the
   /// structured audit log still records locally.
-  static const String crashReportUrl =
-      String.fromEnvironment('CRASH_REPORT_URL');
-
+  static const String crashReportUrl = String.fromEnvironment(
+    'CRASH_REPORT_URL',
+  );
 }
 
 /// The exact phrase the user types to sign the agreement.

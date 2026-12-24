@@ -234,6 +234,59 @@ class ContractStore {
     }
   }
 
+  List<UsageHistoryDay> _usageHistoryFallback = const <UsageHistoryDay>[];
+
+  /// Loads daily usage history (encrypted native blob); empty when
+  /// none/corrupt. Recording starts the first day Analytics loads.
+  Future<List<UsageHistoryDay>> loadUsageHistory() async {
+    try {
+      final String? stored = await _invoke<String>(
+        PolicyMethod.loadUsageHistory,
+      );
+      if (stored == null || stored.isEmpty) return _usageHistoryFallback;
+      final Object? decoded = jsonDecode(stored);
+      if (decoded is List<Object?>) {
+        final List<UsageHistoryDay> days = <UsageHistoryDay>[
+          for (final Object? raw in decoded)
+            if (UsageHistoryDay.fromJson(raw) case final UsageHistoryDay day)
+              day,
+        ];
+        _usageHistoryFallback = days;
+        return days;
+      }
+      return _usageHistoryFallback;
+    } on ContractStoreException {
+      return _usageHistoryFallback;
+    } on FormatException {
+      return _usageHistoryFallback;
+    }
+  }
+
+  /// Records today's usage snapshot (overwrites today's entry with
+  /// the latest reading, keeps max 90 days) and returns the full
+  /// history for the graph.
+  Future<List<UsageHistoryDay>> recordUsageSnapshot(
+    List<UsageEntry> entries,
+    DateTime today,
+  ) async {
+    final List<UsageHistoryDay> merged = mergeUsageSnapshot(
+      await loadUsageHistory(),
+      today,
+      entries,
+    );
+    _usageHistoryFallback = merged;
+    try {
+      await _invoke<void>(PolicyMethod.saveUsageHistory, <String, Object?>{
+        'json': jsonEncode(
+          merged.map((UsageHistoryDay day) => day.toJson()).toList(),
+        ),
+      });
+    } on ContractStoreException {
+      // Memory fallback kept above; history then dies with process.
+    }
+    return merged;
+  }
+
   /// Returns the persisted device fingerprint, generating and
   /// persisting one on first use (BE-03 counterpart). Stable across
   /// restarts; a reinstall mints a new id, which the backend sees as

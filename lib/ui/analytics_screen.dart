@@ -1,6 +1,8 @@
 /// Gaming & Screen Analytics: usage graph, per-app usage with real
-/// app names/icons, cap meters, weekly scorecard. Only today/week
-/// totals exist per app; graphs show exactly those, nothing invented.
+/// app names/icons, cap meters, weekly scorecard. Daily usage is
+/// recorded locally (encrypted, max 90 days); the graph shows as
+/// many days as record exists — 1D/7D/30D/50D (Nur). Days before
+/// recording started are honest empty bars, never invented.
 library;
 
 import 'dart:convert';
@@ -23,6 +25,8 @@ class AnalyticsScreen extends StatefulWidget {
     required this.contract,
     required this.platform,
     required this.scorecard,
+    required this.store,
+    required this.today,
     super.key,
   });
 
@@ -35,12 +39,20 @@ class AnalyticsScreen extends StatefulWidget {
   /// Weekly scorecard derived by the app root from recorded data.
   final WeeklyScorecard scorecard;
 
+  /// Encrypted local store for the daily usage history.
+  final ContractStore store;
+
+  /// Contract-local today (history date key).
+  final DateTime today;
+
   @override
   State<AnalyticsScreen> createState() => _AnalyticsScreenState();
 }
 
 class _AnalyticsScreenState extends State<AnalyticsScreen> {
   List<UsageEntry>? _entries;
+  List<UsageHistoryDay> _history = const <UsageHistoryDay>[];
+  int _rangeDays = 1;
   Map<String, InstalledApp> _installed = const <String, InstalledApp>{};
   final Map<String, Uint8List?> _iconCache = <String, Uint8List?>{};
 
@@ -53,9 +65,14 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Future<void> _load() async {
     final List<UsageEntry> entries = await widget.platform.getUsageBreakdown();
     final List<InstalledApp> apps = await widget.platform.getInstalledApps();
+    // Record today's snapshot (overwrites today, keeps 90 days).
+    final List<UsageHistoryDay> history = entries.isEmpty
+        ? await widget.store.loadUsageHistory()
+        : await widget.store.recordUsageSnapshot(entries, widget.today);
     if (!mounted) return;
     setState(() {
       _entries = entries;
+      _history = history;
       _installed = <String, InstalledApp>{
         for (final InstalledApp app in apps) app.packageName: app,
       };
@@ -114,6 +131,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           name: _nameFor(entry.packageName),
           icon: _appIcon(entry.packageName, 56),
           isBlocked: widget.contract.blockedApps.contains(entry.packageName),
+          history: _history,
+          today: widget.today,
         ),
       ),
     );
@@ -155,12 +174,26 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             ),
           )
         else ...<Widget>[
-          const SectionHeader('Top apps today'),
-          _UsageBarChart(
-            entries: sorted.take(7).toList(),
-            nameFor: _nameFor,
-            onTap: _openApp,
+          SectionHeader(
+            _rangeDays == 1 ? 'Top apps today' : 'Screen time per day',
           ),
+          _RangeChips(
+            rangeDays: _rangeDays,
+            onChanged: (int days) => setState(() => _rangeDays = days),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          if (_rangeDays == 1)
+            _UsageBarChart(
+              entries: sorted.take(7).toList(),
+              nameFor: _nameFor,
+              onTap: _openApp,
+            )
+          else
+            _DailyBarChart(
+              bars: usageRangeSeries(_history, widget.today, _rangeDays),
+              recordedDays: _history.length,
+              rangeDays: _rangeDays,
+            ),
           const SectionHeader('Per-app usage'),
           for (final UsageEntry entry in sorted)
             InkWell(
@@ -252,6 +285,146 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           ),
         ],
         const SizedBox(height: AppSpacing.huge),
+      ],
+    );
+  }
+}
+
+/// Range selector on top of the graph (Nur): 1D / 7D / 30D / 50D.
+/// Selected = dark fill, white label, no tick.
+class _RangeChips extends StatelessWidget {
+  const _RangeChips({required this.rangeDays, required this.onChanged});
+
+  final int rangeDays;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: <Widget>[
+        for (final int days in const <int>[1, 7, 30, 50]) ...<Widget>[
+          InkWell(
+            onTap: () => onChanged(days),
+            borderRadius: BorderRadius.circular(AppRadii.pill),
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.sm,
+              ),
+              decoration: BoxDecoration(
+                color: rangeDays == days
+                    ? AppColors.selectedFill
+                    : AppColors.surface,
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+                border: Border.all(
+                  color: rangeDays == days
+                      ? AppColors.selectedFill
+                      : AppColors.border,
+                ),
+              ),
+              child: Text(
+                '${days}D',
+                style: AppType.body.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: rangeDays == days
+                      ? AppColors.onAccent
+                      : AppColors.textPrimary,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+        ],
+      ],
+    );
+  }
+}
+
+/// Bars per day from recorded history. No record = short grey bar.
+class _DailyBarChart extends StatelessWidget {
+  const _DailyBarChart({
+    required this.bars,
+    required this.recordedDays,
+    required this.rangeDays,
+  });
+
+  final List<UsageDayBar> bars;
+  final int recordedDays;
+  final int rangeDays;
+
+  @override
+  Widget build(BuildContext context) {
+    final int maxMinutes = bars.fold<int>(
+      1,
+      (int m, UsageDayBar b) => math.max(m, b.minutes ?? 0),
+    );
+    final int labelEvery = rangeDays <= 7 ? 1 : (rangeDays <= 30 ? 5 : 10);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        SizedBox(
+          height: 170,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: <Widget>[
+              for (int i = 0; i < bars.length; i++)
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: <Widget>[
+                      if (rangeDays <= 7 && bars[i].minutes != null)
+                        Text(
+                          formatDurationMinutes(bars[i].minutes!),
+                          style: AppType.caption.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Container(
+                        width: rangeDays <= 7 ? 26 : 8,
+                        height: bars[i].minutes == null
+                            ? 6
+                            : math
+                                  .max(4, 120 * bars[i].minutes! / maxMinutes)
+                                  .toDouble(),
+                        decoration: BoxDecoration(
+                          color: bars[i].minutes == null
+                              ? AppColors.surfaceRaised
+                              : i == bars.length - 1
+                              ? AppColors.acceptedBlue
+                              : AppColors.selectedFill,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(6),
+                          ),
+                          border: bars[i].minutes == null
+                              ? Border.all(color: AppColors.border)
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        i % labelEvery == 0 || i == bars.length - 1
+                            ? '${bars[i].date.day}/${bars[i].date.month}'
+                            : '',
+                        style: AppType.caption,
+                        maxLines: 1,
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (recordedDays < rangeDays) ...<Widget>[
+          const SizedBox(height: AppSpacing.sm),
+          const Text(
+            'Recording starts today — graph fills as days pass. '
+            'Grey bars are days with no record.',
+            style: AppType.caption,
+          ),
+        ],
       ],
     );
   }
@@ -362,22 +535,37 @@ class _UsageBarChart extends StatelessWidget {
   }
 }
 
-/// One app's own page: icon, name, today/week graph, status.
-class _AppUsagePage extends StatelessWidget {
+/// One app's own page: icon, name, range graph, status.
+class _AppUsagePage extends StatefulWidget {
   const _AppUsagePage({
     required this.entry,
     required this.name,
     required this.icon,
     required this.isBlocked,
+    required this.history,
+    required this.today,
   });
 
   final UsageEntry entry;
   final String name;
   final Widget icon;
   final bool isBlocked;
+  final List<UsageHistoryDay> history;
+  final DateTime today;
+
+  @override
+  State<_AppUsagePage> createState() => _AppUsagePageState();
+}
+
+class _AppUsagePageState extends State<_AppUsagePage> {
+  int _rangeDays = 7;
 
   @override
   Widget build(BuildContext context) {
+    final UsageEntry entry = widget.entry;
+    final String name = widget.name;
+    final Widget icon = widget.icon;
+    final bool isBlocked = widget.isBlocked;
     final int weekAverage = (entry.minutesWeek / 7).round();
     final int maxValue = math.max(
       1,
@@ -448,30 +636,41 @@ class _AppUsagePage extends StatelessWidget {
               ],
             ),
             const SectionHeader('Graph'),
-            _GraphBar(
-              label: 'Today',
-              minutes: entry.minutesToday,
-              fraction: entry.minutesToday / maxValue,
-              color: AppColors.selectedFill,
-            ),
-            _GraphBar(
-              label: 'Daily average this week',
-              minutes: weekAverage,
-              fraction: weekAverage / maxValue,
-              color: AppColors.acceptedBlue,
-            ),
-            _GraphBar(
-              label: 'This week total',
-              minutes: entry.minutesWeek,
-              fraction: entry.minutesWeek / maxValue,
-              color: AppColors.acceptedBlue,
+            _RangeChips(
+              rangeDays: _rangeDays,
+              onChanged: (int days) => setState(() => _rangeDays = days),
             ),
             const SizedBox(height: AppSpacing.md),
-            const Text(
-              'Only today and week totals are recorded, so the graph '
-              'shows exactly those. Nothing is invented.',
-              style: AppType.caption,
-            ),
+            if (_rangeDays == 1) ...<Widget>[
+              _GraphBar(
+                label: 'Today',
+                minutes: entry.minutesToday,
+                fraction: entry.minutesToday / maxValue,
+                color: AppColors.selectedFill,
+              ),
+              _GraphBar(
+                label: 'Daily average this week',
+                minutes: weekAverage,
+                fraction: weekAverage / maxValue,
+                color: AppColors.acceptedBlue,
+              ),
+              _GraphBar(
+                label: 'This week total',
+                minutes: entry.minutesWeek,
+                fraction: entry.minutesWeek / maxValue,
+                color: AppColors.acceptedBlue,
+              ),
+            ] else
+              _DailyBarChart(
+                bars: usageRangeSeries(
+                  widget.history,
+                  widget.today,
+                  _rangeDays,
+                  packageName: entry.packageName,
+                ),
+                recordedDays: widget.history.length,
+                rangeDays: _rangeDays,
+              ),
           ],
         ),
       ),
