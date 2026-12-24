@@ -290,78 +290,60 @@ class _PermissionSetupState extends State<PermissionSetup>
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
+                // Icon only (Nur): red circle = tap for permission,
+                // spinning = checking, green check = accepted.
+                // Long press shows the word.
                 if (checking)
-                  const Row(
-                    children: <Widget>[
-                      SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.4,
-                          color: AppColors.accent,
-                        ),
+                  const Tooltip(
+                    message: 'Checking…',
+                    triggerMode: TooltipTriggerMode.longPress,
+                    child: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 3,
+                        color: AppColors.accent,
                       ),
-                      SizedBox(width: AppSpacing.sm),
-                      Text('Checking…', style: AppType.bodySecondary),
-                    ],
+                    ),
                   )
                 else if (granted)
                   TweenAnimationBuilder<double>(
                     tween: Tween<double>(begin: 0.6, end: 1),
                     duration: const Duration(milliseconds: 350),
                     curve: Curves.easeOutBack,
-                    builder: (BuildContext context, double scale, Widget? child) =>
-                        Transform.scale(
-                      scale: scale,
-                      alignment: Alignment.centerLeft,
-                      child: child,
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.md,
-                        vertical: AppSpacing.sm,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.success,
-                        borderRadius: BorderRadius.circular(AppRadii.pill),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Icon(
-                            Icons.check,
-                            size: 16,
-                            color: AppColors.onAccent,
-                          ),
-                          SizedBox(width: AppSpacing.xs),
-                          Text(
-                            'Accepted',
-                            style: TextStyle(
-                              color: AppColors.onAccent,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
+                    builder:
+                        (BuildContext context, double scale, Widget? child) =>
+                            Transform.scale(scale: scale, child: child),
+                    child: const Tooltip(
+                      message: 'Accepted',
+                      triggerMode: TooltipTriggerMode.longPress,
+                      child: CircleAvatar(
+                        radius: 24,
+                        backgroundColor: AppColors.success,
+                        child: Icon(
+                          Icons.check,
+                          size: 24,
+                          color: AppColors.onAccent,
+                        ),
                       ),
                     ),
                   )
                 else
-                  FilledButton(
-                    onPressed: _busy ? null : () => _request(step),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.danger,
-                      foregroundColor: AppColors.onAccent,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.xl,
-                        vertical: AppSpacing.md,
+                  Tooltip(
+                    message: 'Permission',
+                    triggerMode: TooltipTriggerMode.longPress,
+                    child: InkWell(
+                      onTap: _busy ? null : () => _request(step),
+                      customBorder: const CircleBorder(),
+                      child: const CircleAvatar(
+                        radius: 24,
+                        backgroundColor: AppColors.danger,
+                        child: CustomIcon(
+                          CustomIconName.lock,
+                          size: 22,
+                          color: AppColors.onAccent,
+                        ),
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(AppRadii.pill),
-                      ),
-                    ),
-                    child: const Text(
-                      'Permission',
-                      style: TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
               ],
