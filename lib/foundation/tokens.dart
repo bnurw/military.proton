@@ -182,7 +182,6 @@ abstract final class AppType {
 /// The one app theme, built entirely from the tokens above.
 ThemeData buildAppTheme() {
   const ColorScheme scheme = ColorScheme.light(
-    primary: AppColors.accent,
     onPrimary: AppColors.onAccent,
     error: AppColors.danger,
   );

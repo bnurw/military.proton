@@ -84,7 +84,6 @@ class SectionHeader extends StatelessWidget {
               child: CustomIcon(
                 icon!,
                 size: 26,
-                color: AppColors.textPrimary,
               ),
             ),
           ],
@@ -298,8 +297,7 @@ class SecondaryButton extends StatelessWidget {
                 height: AppSpacing.lg,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: AppColors.textPrimary,
-                ),
+                  ),
               ),
               const SizedBox(width: AppSpacing.md),
             ],

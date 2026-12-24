@@ -15,6 +15,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../data/contract_store.dart';
 import '../domain/anchors.dart';
@@ -1793,7 +1794,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         child: Column(
           children: <Widget>[
-            Text(
+            const Text(
               'Type $signingPhrase to sign',
               style: AppType.caption,
             ),

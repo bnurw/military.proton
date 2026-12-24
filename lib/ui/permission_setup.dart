@@ -347,7 +347,6 @@ class _PermissionSetupState extends State<PermissionSetup>
                         backgroundColor: AppColors.danger,
                         child: CustomIcon(
                           CustomIconName.lock,
-                          size: 22,
                           color: AppColors.onAccent,
                         ),
                       ),
