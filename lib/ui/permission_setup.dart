@@ -167,7 +167,7 @@ class _PermissionSetupState extends State<PermissionSetup>
       label: 'Device admin (uninstall guard)',
       icon: CustomIconName.shield,
       diagram: _DiagramKind.deviceAdmin,
-      why: 'Stops the app being uninstalled in a weak moment. Emergency use is never affected.',
+      why: 'While this is on, the app cannot be uninstalled. Turning it off is a deliberate trip to Settings, not a weak-moment tap. Emergency use is never affected.',
       granted: (BlockerStatus s) => s.deviceAdminEnabled,
       request: (BlockerPlatform p) => p.requestDeviceAdmin(),
       steps: <String>[

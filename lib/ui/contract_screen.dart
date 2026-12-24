@@ -13,6 +13,9 @@
 /// section a rule belongs to and how it can be tightened.
 library;
 
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../data/contract_store.dart';
@@ -66,9 +69,10 @@ class _ContractScreenState extends State<ContractScreen> {
   /// disable while a tightening is being saved.
   final ValueNotifier<bool> _busy = ValueNotifier<bool>(false);
 
-  /// Installed package names; null until known.
-  final ValueNotifier<Set<String>?> _installedPackages =
-      ValueNotifier<Set<String>?>(null);
+  /// Installed apps by package (real label + icon); null until
+  /// known, so rows show no not-installed warning either way.
+  final ValueNotifier<Map<String, InstalledApp>?> _installedApps =
+      ValueNotifier<Map<String, InstalledApp>?>(null);
 
   @override
   void initState() {
@@ -88,7 +92,7 @@ class _ContractScreenState extends State<ContractScreen> {
   void dispose() {
     _liveContract.dispose();
     _busy.dispose();
-    _installedPackages.dispose();
+    _installedApps.dispose();
     super.dispose();
   }
 
@@ -98,8 +102,8 @@ class _ContractScreenState extends State<ContractScreen> {
     try {
       final List<InstalledApp> apps = await platform.getInstalledApps();
       if (!mounted || apps.isEmpty) return;
-      _installedPackages.value = <String>{
-        for (final InstalledApp app in apps) app.packageName,
+      _installedApps.value = <String, InstalledApp>{
+        for (final InstalledApp app in apps) app.packageName: app,
       };
     } on ContractStoreException {
       // Unknown stays unknown: no warning shown.
@@ -108,10 +112,11 @@ class _ContractScreenState extends State<ContractScreen> {
 
   DisciplineContract get _contract => widget.contract;
 
-  /// Readable app name for a package: never the raw package name on
-  /// screen. This screen receives no installed-apps list, so the
-  /// name is derived from the last meaningful package segment.
+  /// Real installed label when known; otherwise a readable name
+  /// derived from the package. Never the raw package on screen.
   String _appDisplayName(String packageName) {
+    final String? label = _installedApps.value?[packageName]?.label;
+    if (label != null && label.trim().isNotEmpty) return label.trim();
     final List<String> segments = packageName
         .split('.')
         .where((String part) => part.isNotEmpty)
@@ -707,7 +712,7 @@ class _ContractScreenState extends State<ContractScreen> {
             animation: Listenable.merge(<Listenable>[
               _liveContract,
               _busy,
-              _installedPackages,
+              _installedApps,
             ]),
             builder: (BuildContext context, Widget? _) {
               return DetailPage(
@@ -736,6 +741,57 @@ class _ContractScreenState extends State<ContractScreen> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
       child: Text(text, style: AppType.bodySecondary),
+    );
+  }
+
+  /// App row with the real phone icon and label (Nur); letter
+  /// circle fallback when the app is not installed / no icon.
+  Widget _appRow(String label, String packageName, {String? note}) {
+    final String name = _appDisplayName(packageName);
+    final String? iconBase64 = _installedApps.value?[packageName]?.iconBase64;
+    Uint8List? bytes;
+    if (iconBase64 != null && iconBase64.isNotEmpty) {
+      try {
+        bytes = base64Decode(iconBase64);
+      } on FormatException {
+        bytes = null;
+      }
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.border, width: 0.7)),
+      ),
+      child: Row(
+        children: <Widget>[
+          if (bytes != null)
+            Image.memory(bytes, width: 36, height: 36)
+          else
+            Container(
+              width: 36,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                color: AppColors.surfaceRaised,
+                shape: BoxShape.circle,
+              ),
+              child: Text(
+                name.isEmpty ? '?' : name[0].toUpperCase(),
+                style: AppType.sectionTitle,
+              ),
+            ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(name, style: AppType.body),
+                Text(note ?? label, style: AppType.bodySecondary),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -949,15 +1005,16 @@ class _ContractScreenState extends State<ContractScreen> {
     bool busy,
   ) {
     final List<String> sortedApps = _sortedApps(contract.blockedApps);
-    final Set<String>? installed = _installedPackages.value;
+    final Map<String, InstalledApp>? installed = _installedApps.value;
     return <Widget>[
       if (sortedApps.isEmpty) _emptyLine('No apps blocked.'),
       for (final String app in sortedApps)
-        RuleRow(
-          label: 'Blocked app',
-          value: installed != null && !installed.contains(app)
-              ? '${_appDisplayName(app)}, not installed on this phone'
-              : _appDisplayName(app),
+        _appRow(
+          'Blocked app',
+          app,
+          note: installed != null && !installed.containsKey(app)
+              ? 'Not installed on this phone'
+              : null,
         ),
       const SizedBox(height: AppSpacing.lg),
       PrimaryButton(
@@ -1000,8 +1057,7 @@ class _ContractScreenState extends State<ContractScreen> {
         value: formatDurationMinutes(contract.gamingWeeklyLimitMinutes),
       ),
       if (sortedGamingApps.isEmpty) _emptyLine('No gaming apps categorised.'),
-      for (final String app in sortedGamingApps)
-        RuleRow(label: 'Gaming app', value: _appDisplayName(app)),
+      for (final String app in sortedGamingApps) _appRow('Gaming app', app),
       const SizedBox(height: AppSpacing.lg),
       PrimaryButton(
         label: 'Add gaming app',

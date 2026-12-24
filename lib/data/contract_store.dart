@@ -870,6 +870,15 @@ class BlockerPlatform {
     return _invoke<void>(PolicyMethod.requestDeviceAdmin);
   }
 
+  /// Shortcut id tapped on the launcher icon, if any (once).
+  Future<String?> consumePendingShortcut() async {
+    try {
+      return await _invoke<String>(PolicyMethod.consumePendingShortcut);
+    } on ContractStoreException {
+      return null;
+    }
+  }
+
   /// Opens battery-optimisation exemption settings.
   Future<void> requestBatteryExemption() {
     return _invoke<void>(PolicyMethod.requestBatteryExemption);

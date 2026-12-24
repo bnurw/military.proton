@@ -31,6 +31,8 @@
 /// offset locked at signing), never to a guessed zone.
 library;
 
+import 'iana_zones.dart';
+
 /// One zone's standard/DST offsets and transition rule family.
 class _ZoneRule {
   const _ZoneRule({
@@ -144,6 +146,11 @@ List<String> get knownZoneIds {
 /// caller's fixed fallback offset in [offsetMinutesFor].
 bool isKnownZone(String zoneId) => _zones.containsKey(zoneId.trim());
 
+/// Whether [zoneId] is a real IANA zone name (full tzdata list),
+/// even when this engine has no DST rule for it. Onboarding
+/// rejects invented names like Mars/Olympus.
+bool isValidIanaZone(String zoneId) => ianaZoneNames.contains(zoneId.trim());
+
 /// UTC offset, in minutes, of [zoneId] at the UTC instant
 /// [utcInstant]. For an unknown zone, returns
 /// [fallbackOffsetMinutes] (the offset locked at signing) unchanged.
@@ -164,9 +171,7 @@ int offsetMinutesFor(
     _RuleFamily.sydney => _sydneyDaylight(rule, utc),
     _RuleFamily.auckland => _aucklandDaylight(rule, utc),
   };
-  return daylight
-      ? rule.daylightOffsetMinutes
-      : rule.standardOffsetMinutes;
+  return daylight ? rule.daylightOffsetMinutes : rule.standardOffsetMinutes;
 }
 
 /// Offset in force for a contract-local calendar [date] in [zoneId],
@@ -221,10 +226,8 @@ bool _northAmericaDaylight(_ZoneRule rule, DateTime utc) {
 }
 
 bool _europeDaylight(DateTime utc) {
-  final DateTime start =
-      DateTime.utc(utc.year, 3, _lastSunday(utc.year, 3), 1);
-  final DateTime end =
-      DateTime.utc(utc.year, 10, _lastSunday(utc.year, 10), 1);
+  final DateTime start = DateTime.utc(utc.year, 3, _lastSunday(utc.year, 3), 1);
+  final DateTime end = DateTime.utc(utc.year, 10, _lastSunday(utc.year, 10), 1);
   return !utc.isBefore(start) && utc.isBefore(end);
 }
 

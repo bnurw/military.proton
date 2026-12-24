@@ -45,6 +45,19 @@ import java.util.TimeZone
  */
 class MainActivity : FlutterActivity() {
 
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        AppShortcuts.capture(intent)
+        AppShortcuts.publish(this)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        AppShortcuts.capture(intent)
+        AppShortcuts.publish(this)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         TamperQueue.checkForceStop(this)
@@ -105,6 +118,8 @@ class MainActivity : FlutterActivity() {
                             )
                         }
                     }
+                    "consumePendingShortcut" ->
+                        result.success(AppShortcuts.consumePending())
                     "getStatus" -> result.success(status())
                     "requestAccessibility" -> {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))

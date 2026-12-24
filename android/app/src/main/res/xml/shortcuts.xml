@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press app icon (Nur): motivational lines, max 4. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="today"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_today"
+        android:shortcutShortLabel="@string/shortcut_today_short"
+        android:shortcutLongLabel="@string/shortcut_today_long"
+        android:shortcutDisabledMessage="@string/shortcut_disabled">
+        <intent
+            android:action="com.military.proton.action.SHORTCUT"
+            android:targetPackage="com.military.proton"
+            android:targetClass="com.military.proton.MainActivity">
+            <extra android:name="shortcut_id" android:value="today" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="next_lock"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_lock"
+        android:shortcutShortLabel="@string/shortcut_next_lock_short"
+        android:shortcutLongLabel="@string/shortcut_next_lock_long"
+        android:shortcutDisabledMessage="@string/shortcut_disabled">
+        <intent
+            android:action="com.military.proton.action.SHORTCUT"
+            android:targetPackage="com.military.proton"
+            android:targetClass="com.military.proton.MainActivity">
+            <extra android:name="shortcut_id" android:value="next_lock" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="do_not_uninstall"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_shield"
+        android:shortcutShortLabel="@string/shortcut_stay_short"
+        android:shortcutLongLabel="@string/shortcut_stay_long"
+        android:shortcutDisabledMessage="@string/shortcut_disabled">
+        <intent
+            android:action="com.military.proton.action.SHORTCUT"
+            android:targetPackage="com.military.proton"
+            android:targetClass="com.military.proton.MainActivity">
+            <extra android:name="shortcut_id" android:value="motivation" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="this_may_help"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_help"
+        android:shortcutShortLabel="@string/shortcut_help_short"
+        android:shortcutLongLabel="@string/shortcut_help_long"
+        android:shortcutDisabledMessage="@string/shortcut_disabled">
+        <intent
+            android:action="com.military.proton.action.SHORTCUT"
+            android:targetPackage="com.military.proton"
+            android:targetClass="com.military.proton.MainActivity">
+            <extra android:name="shortcut_id" android:value="motivation" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

@@ -38,6 +38,7 @@ import 'foundation/widgets.dart';
 import 'ui/blocker_screen.dart';
 import 'ui/contract_screen.dart';
 import 'ui/lock_overlay_screen.dart';
+import 'ui/motivation_screen.dart';
 import 'ui/login_screen.dart';
 import 'ui/onboarding_screen.dart';
 import 'ui/progress_screen.dart';
@@ -145,7 +146,27 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     }
   }
 
+  /// Long-press launcher shortcut (Nur): Today / Next lock land
+  /// on Today (next lock is first there); the motivational lines
+  /// open the stay-strong page.
+  Future<void> _handleShortcut() async {
+    final String? id = await _platform.consumePendingShortcut();
+    if (id == null || !mounted) {
+      return;
+    }
+    if (id == 'motivation') {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (BuildContext context) => const MotivationScreen(),
+        ),
+      );
+    } else {
+      setState(() => _tab = 0);
+    }
+  }
+
   Future<void> _onResume() async {
+    await _handleShortcut();
     await _refreshEmergencyKeys();
     await _ensureSession();
     await _syncTamperEvents();
@@ -386,6 +407,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
       _contract = contract;
       _loading = false;
     });
+    await _handleShortcut();
     if (contract != null) {
       try {
         await _platform.syncPolicy(contract);

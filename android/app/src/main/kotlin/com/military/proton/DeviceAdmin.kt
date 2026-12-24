@@ -30,7 +30,7 @@ class MilitaryProtonDeviceAdmin : DeviceAdminReceiver() {
 
     override fun onDisableRequested(context: Context, intent: Intent): CharSequence =
         "Deactivating removes the uninstall guard on your signed 90-day " +
-            "contract. The contract itself stays active on the server."
+            "contract. Your contract and locks stay on this phone."
 }
 
 object DeviceAdminHelper {

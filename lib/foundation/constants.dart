@@ -150,6 +150,10 @@ abstract final class PolicyMethod {
   /// Open the system device-admin activation screen (uninstall guard).
   static const String requestDeviceAdmin = 'requestDeviceAdmin';
 
+  /// Long-press shortcut tapped before Dart was ready; returns
+  /// 'today' | 'next_lock' | 'motivation' | null, consumed once.
+  static const String consumePendingShortcut = 'consumePendingShortcut';
+
   /// Open battery-optimisation exemption settings.
   static const String requestBatteryExemption = 'requestBatteryExemption';
 

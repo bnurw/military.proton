@@ -2,4 +2,13 @@
 <resources>
     <string name="app_name">Military Proton</string>
     <string name="accessibility_description">Military Proton watches which app comes to the foreground so it can enforce the block windows and gaming limits in your signed 90-day contract. It detects short-video screens (Reels/Shorts) from window signals only and does not read your screen text or messages.</string>
+    <string name="shortcut_today_short">Today</string>
+    <string name="shortcut_today_long">Today, your next lock first</string>
+    <string name="shortcut_next_lock_short">Next lock</string>
+    <string name="shortcut_next_lock_long">Next lock, see when it comes</string>
+    <string name="shortcut_stay_short">Do not uninstall</string>
+    <string name="shortcut_stay_long">Do not uninstall. This pain is temporary.</string>
+    <string name="shortcut_help_short">This may help you</string>
+    <string name="shortcut_help_long">This app may help you. The result will be good.</string>
+    <string name="shortcut_disabled">Open Military Proton first</string>
 </resources>

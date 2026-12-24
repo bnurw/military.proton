@@ -25,6 +25,7 @@ import 'package:flutter/services.dart'
 import '../data/contract_store.dart';
 import '../domain/anchors.dart';
 import '../domain/contract.dart';
+import '../domain/timezone.dart';
 import '../foundation/constants.dart';
 import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
@@ -885,8 +886,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
     if (_timezoneController.text.trim().isEmpty) {
       errors.add('Enter timezone: Asia/Dhaka.');
-    } else if (!_timezoneController.text.trim().contains('/')) {
-      errors.add('Write timezone like Asia/Dhaka.');
+    } else if (!isValidIanaZone(_timezoneController.text)) {
+      errors.add('That timezone is not real. Write like Asia/Dhaka.');
     }
     if (!_timezoneConfirmed) {
       errors.add('Tap Confirm — this is your place.');
@@ -1176,8 +1177,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       }
       if (_timezoneController.text.trim().isEmpty || !_timezoneConfirmed) {
         errors.add('Enter timezone, then tap Confirm.');
-      } else if (!_timezoneController.text.trim().contains('/')) {
-        errors.add('Write timezone like Asia/Dhaka.');
+      } else if (!isValidIanaZone(_timezoneController.text)) {
+        errors.add('That timezone is not real. Write like Asia/Dhaka.');
       }
     }
     if (_step == 2) {
