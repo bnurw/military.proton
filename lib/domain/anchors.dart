@@ -186,6 +186,15 @@ class IslamicParameters {
     this.asrShadowFactor = 1,
   });
 
+  /// Parameters from the locked contract rules — the single source.
+  factory IslamicParameters.fromContract(DisciplineContract contract) {
+    return IslamicParameters(
+      fajrAngleDegrees: contract.islamicMethod.fajrAngleDegrees,
+      ishaAngleDegrees: contract.islamicMethod.ishaAngleDegrees,
+      asrShadowFactor: contract.asrShadowFactor,
+    );
+  }
+
   /// Solar depression angle for Fajr, degrees below horizon.
   final double fajrAngleDegrees;
 
@@ -195,14 +204,6 @@ class IslamicParameters {
   /// Asr shadow factor: 1 (majority) or 2 (Hanafi).
   final int asrShadowFactor;
 
-  /// Parameters from the locked contract rules — the single source.
-  factory IslamicParameters.fromContract(DisciplineContract contract) {
-    return IslamicParameters(
-      fajrAngleDegrees: contract.islamicMethod.fajrAngleDegrees,
-      ishaAngleDegrees: contract.islamicMethod.ishaAngleDegrees,
-      asrShadowFactor: contract.asrShadowFactor,
-    );
-  }
 }
 
 double _degToRad(double degrees) => degrees * math.pi / 180;
@@ -217,7 +218,7 @@ double _normaliseDegrees(double degrees) {
 }
 
 int _dayOfYear(DateTime date) {
-  final DateTime start = DateTime.utc(date.year, 1, 1);
+  final DateTime start = DateTime.utc(date.year);
   final DateTime day = DateTime.utc(date.year, date.month, date.day);
   return day.difference(start).inDays + 1;
 }
