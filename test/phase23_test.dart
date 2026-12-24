@@ -66,7 +66,7 @@ void main() {
       expect(cells[60].phase, 3);
       final List<PhaseProgress> phases = phaseProgress(cells);
       expect(phases[0].completedDays, 8);
-      expect(phases[0].elapsedDays, 9);
+      expect(phases[0].elapsedDays, 10); // day 10 is today
       expect(phases[1].completedDays, 0);
     });
 

@@ -33,7 +33,7 @@
     <application
         android:label="Military Proton"
         android:name="${applicationName}"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:supportsRtl="true">
 
