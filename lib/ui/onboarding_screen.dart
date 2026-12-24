@@ -1080,6 +1080,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final String? failure = await showDialog<String?>(
       context: context,
       barrierDismissible: false,
+      barrierColor: AppColors.background,
       builder: (BuildContext context) =>
           _LockingOverlay(signFuture: widget.onSign(contract)),
     );
@@ -2796,10 +2797,10 @@ class _LockingOverlay extends StatefulWidget {
 class _LockingOverlayState extends State<_LockingOverlay>
     with SingleTickerProviderStateMixin {
   static const List<String> _steps = <String>[
-    'Saving your contract',
-    'Locking blocked apps',
-    'Setting notification windows',
-    'Starting Day 1 of 90',
+    'Saving contract',
+    'Locking apps',
+    'Notification windows',
+    'Day 1 of 90',
   ];
 
   late final AnimationController _ring;
@@ -2863,9 +2864,9 @@ class _LockingOverlayState extends State<_LockingOverlay>
     final bool allDone = _futureDone && _failure == null;
     return PopScope(
       canPop: false,
-      child: Dialog.fullscreen(
+      child: Scaffold(
         backgroundColor: AppColors.background,
-        child: Center(
+        body: Center(
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.xl),
             child: Column(
@@ -2914,51 +2915,58 @@ class _LockingOverlayState extends State<_LockingOverlay>
                 const SizedBox(height: AppSpacing.xl),
                 const Text('Locking your contract', style: AppType.title),
                 const SizedBox(height: AppSpacing.lg),
-                for (int i = 0; i < _steps.length; i++)
-                  AnimatedOpacity(
-                    duration: const Duration(milliseconds: 300),
-                    opacity: i <= _step ? 1 : 0.25,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: i < _step || allDone
-                                ? const Icon(
-                                    Icons.check_circle,
-                                    size: 20,
-                                    color: AppColors.success,
-                                  )
-                                : i == _step
-                                ? const CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: AppColors.accent,
-                                  )
-                                : const Icon(
-                                    Icons.circle_outlined,
-                                    size: 18,
-                                    color: AppColors.textMuted,
+                SizedBox(
+                  width: 240,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      for (int i = 0; i < _steps.length; i++)
+                        AnimatedOpacity(
+                          duration: const Duration(milliseconds: 300),
+                          opacity: i <= _step ? 1 : 0.25,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 5),
+                            child: Row(
+                              children: <Widget>[
+                                SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: i < _step || allDone
+                                      ? const Icon(
+                                          Icons.check_circle,
+                                          size: 20,
+                                          color: AppColors.success,
+                                        )
+                                      : i == _step
+                                      ? const CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: AppColors.accent,
+                                        )
+                                      : const Icon(
+                                          Icons.circle_outlined,
+                                          size: 18,
+                                          color: AppColors.textMuted,
+                                        ),
+                                ),
+                                const SizedBox(width: AppSpacing.sm),
+                                Text(
+                                  _steps[i],
+                                  style: AppType.body.copyWith(
+                                    color: i <= _step
+                                        ? AppColors.textPrimary
+                                        : AppColors.textMuted,
+                                    fontWeight: i == _step
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
                                   ),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Text(
-                            _steps[i],
-                            style: AppType.body.copyWith(
-                              color: i <= _step
-                                  ? AppColors.textPrimary
-                                  : AppColors.textMuted,
-                              fontWeight: i == _step
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
+                                ),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
-                    ),
+                        ),
+                    ],
                   ),
+                ),
               ],
             ),
           ),
