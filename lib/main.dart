@@ -21,7 +21,6 @@ import 'data/policy_adapter.dart';
 import 'domain/analytics.dart';
 import 'domain/anchors.dart';
 import 'domain/contract.dart';
-import 'domain/deep_work.dart';
 import 'domain/ratchet.dart';
 import 'domain/streak.dart';
 import 'domain/time_guard.dart';
