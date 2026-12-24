@@ -1,6 +1,8 @@
 package com.military.proton
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
@@ -121,6 +123,12 @@ class BlockerAccessibilityService : AccessibilityService() {
         // blocks it properly when pinning is accepted/provisioned.
         // GLOBAL_ACTION_BACK collapses the shade on most OEM builds.
         if (pkg == "com.android.systemui") {
+            // Never BACK on the keyguard: it cancels the unlock /
+            // pin prompt and traps emergency access (Nur). Shade
+            // closing only applies once the phone is unlocked.
+            val km = getSystemService(Context.KEYGUARD_SERVICE)
+                as? KeyguardManager
+            if (km?.isKeyguardLocked == true) return
             val shadePolicy = PolicyStore.load(this)
             if (shadePolicy != null && shadePolicy.signed &&
                 (shadePolicy.activeLockedWindow(this) != null ||

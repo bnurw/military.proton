@@ -8,6 +8,9 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.app.KeyguardManager
+import android.os.Build
+import android.view.WindowManager
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -26,8 +29,34 @@ import android.widget.TextView
  */
 class ShieldActivity : Activity() {
 
+    private var pinAttempted = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Emergency access must survive screen-off (Nur): show over
+        // the keyguard, wake the screen, keep it on while shielded,
+        // and ask Android to dismiss a non-secure keyguard.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
+        @Suppress("DEPRECATION")
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD,
+        )
+        try {
+            val km = getSystemService(Context.KEYGUARD_SERVICE)
+                as KeyguardManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                km.isKeyguardLocked && !km.isKeyguardSecure
+            ) {
+                km.requestDismissKeyguard(this, null)
+            }
+        } catch (_: Exception) {
+        }
         val policy = PolicyStore.load(this)
         val blockedPkg = intent.getStringExtra(EXTRA_BLOCKED_PACKAGE).orEmpty()
         val reason = intent.getStringExtra(EXTRA_REASON).orEmpty()
@@ -103,11 +132,6 @@ class ShieldActivity : Activity() {
                 16f, "#5C5C58",
             )
         )
-        root.addView(Button(this).apply {
-            text = "Return"
-            textSize = 16f
-            setOnClickListener { goHome() }
-        })
         // Emergency contacts first, then dialer (always whitelisted).
         policy?.emergencyContacts?.forEach { contact ->
             root.addView(Button(this).apply {
@@ -120,6 +144,11 @@ class ShieldActivity : Activity() {
             text = "Emergency call"
             textSize = 16f
             setOnClickListener { openDialer(null) }
+        })
+        root.addView(Button(this).apply {
+            text = "Return"
+            textSize = 16f
+            setOnClickListener { goHome() }
         })
         setContentView(root)
     }
@@ -134,7 +163,12 @@ class ShieldActivity : Activity() {
             // limit) and accessibility re-shields blocked apps.
             val am = getSystemService(Context.ACTIVITY_SERVICE)
                 as ActivityManager
-            if (am.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_NONE) {
+            val km = getSystemService(Context.KEYGUARD_SERVICE)
+                as KeyguardManager
+            if (!pinAttempted && !km.isKeyguardLocked &&
+                am.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_NONE
+            ) {
+                pinAttempted = true
                 startLockTask()
             }
         } catch (_: Exception) {
