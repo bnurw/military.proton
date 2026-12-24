@@ -1346,39 +1346,53 @@ class CapMeter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final double fraction = capMinutes <= 0
-        ? (usedMinutes > 0 ? 1 : 0)
-        : (usedMinutes / capMinutes).clamp(0, 1).toDouble();
     final bool overCap = capMinutes <= 0
         ? usedMinutes > 0
         : usedMinutes >= capMinutes;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
+    // Smooth count-up + bar fill when data arrives (Nur): no sudden jump.
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: usedMinutes.toDouble()),
+      duration: const Duration(milliseconds: 900),
+      curve: Curves.easeOutCubic,
+      builder: (BuildContext context, double animated, Widget? child) {
+        final int shown = animated.round();
+        final double fraction = capMinutes <= 0
+            ? (animated > 0 ? 1 : 0)
+            : (animated / capMinutes).clamp(0, 1).toDouble();
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Expanded(child: Text(label, style: AppType.bodySecondary)),
-              Text(
-                capMinutes <= 0
-                    ? '$usedMinutes min · blocked'
-                    : '$usedMinutes / $capMinutes min',
-                style: AppType.body.copyWith(
-                  color: overCap ? AppColors.danger : AppColors.textPrimary,
+              Row(
+                children: <Widget>[
+                  Expanded(child: Text(label, style: AppType.bodySecondary)),
+                  Text(
+                    capMinutes <= 0
+                        ? '${formatDurationMinutes(shown)} · blocked'
+                        : '${formatDurationMinutes(shown)} / '
+                              '${formatDurationMinutes(capMinutes)}',
+                    style: AppType.body.copyWith(
+                      color: overCap ? AppColors.danger : AppColors.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+                child: LinearProgressIndicator(
+                  value: fraction,
+                  minHeight: 6,
+                  backgroundColor: AppColors.surfaceRaised,
+                  color: overCap ? AppColors.danger : AppColors.accent,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.sm),
-          LinearProgressIndicator(
-            value: fraction,
-            minHeight: 4,
-            backgroundColor: AppColors.surfaceRaised,
-            color: overCap ? AppColors.danger : AppColors.accent,
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
