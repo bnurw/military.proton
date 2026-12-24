@@ -210,7 +210,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   bool _locating = false;
   String? _error;
   Timer? _errorTimer;
-  final List<String> _errorQueue = <String>[];
 
   // Section keys so a validation error can scroll the user straight
   // to the part that is not filled yet (Nur).
@@ -236,43 +235,26 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   /// Shows [message] as a floating banner at the TOP of the page,
   /// animated in, auto-dismissing after a few seconds (Nur: errors
   /// buried at the bottom are never seen).
-  /// One error at a time: first message shows, then the next
-  /// (Nur: never a bag of errors together).
+  /// One error only: show the first problem and take the user to
+  /// it. They fix it, tap Continue again, then the next problem
+  /// shows (Nur). Never a bag, never auto-sequence.
   void _showError(String message) => _showErrors(<String>[message]);
 
   void _showErrors(List<String> messages) {
-    _errorQueue
-      ..clear()
-      ..addAll(messages);
-    _showNextError();
-  }
-
-  void _showNextError() {
     _errorTimer?.cancel();
-    if (_errorQueue.isEmpty) {
-      if (mounted) {
-        setState(() => _error = null);
-      }
+    if (messages.isEmpty) {
       return;
     }
-    setState(() => _error = _errorQueue.removeAt(0));
-    _errorTimer = Timer(const Duration(milliseconds: 3000), () {
-      if (!mounted) {
-        return;
-      }
-      if (_errorQueue.isEmpty) {
+    setState(() => _error = messages.first);
+    _errorTimer = Timer(const Duration(milliseconds: 4500), () {
+      if (mounted) {
         setState(() => _error = null);
-      } else {
-        // Brief gap so the change is visible, then the next one.
-        setState(() => _error = null);
-        _errorTimer = Timer(const Duration(milliseconds: 350), _showNextError);
       }
     });
   }
 
   void _clearError() {
     _errorTimer?.cancel();
-    _errorQueue.clear();
     _error = null;
   }
 
