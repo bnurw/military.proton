@@ -719,6 +719,8 @@ class ToggleRow extends StatelessWidget {
     required this.onChanged,
     super.key,
     this.subtitle,
+    this.icon,
+    this.offIcon,
   });
 
   /// Row label.
@@ -726,6 +728,13 @@ class ToggleRow extends StatelessWidget {
 
   /// Optional explanation under the label.
   final String? subtitle;
+
+  /// Symbol shown at the left when on (Nur: symbol first, so people
+  /// understand without reading). Black tile when on, grey when off.
+  final CustomIconName? icon;
+
+  /// Symbol when off, e.g. open lock. Defaults to [icon].
+  final CustomIconName? offIcon;
 
   /// Current value.
   final bool value;
@@ -739,13 +748,50 @@ class ToggleRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Row(
         children: <Widget>[
+          if (icon != null) ...<Widget>[
+            Tooltip(
+              message: label,
+              triggerMode: TooltipTriggerMode.longPress,
+              child: Container(
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: value ? AppColors.accent : AppColors.surfaceRaised,
+                  borderRadius: BorderRadius.circular(AppRadii.md),
+                  border: Border.all(
+                    color: value ? AppColors.accent : AppColors.border,
+                  ),
+                ),
+                child: CustomIcon(
+                  value ? icon! : (offIcon ?? icon!),
+                  size: 22,
+                  color: value
+                      ? AppColors.onAccent
+                      : AppColors.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+          ],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text(label, style: AppType.body),
-                if (subtitle != null)
-                  Text(subtitle!, style: AppType.caption),
+                Text(
+                  label,
+                  style: AppType.body.copyWith(fontWeight: FontWeight.w700),
+                ),
+                if (subtitle != null) ...<Widget>[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle!,
+                    style: AppType.bodySecondary.copyWith(
+                      fontSize: 13.5,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

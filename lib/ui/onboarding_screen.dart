@@ -1058,6 +1058,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               const SizedBox(height: AppSpacing.sm),
               ToggleRow(
                 label: 'Hanafi Asr time',
+                icon: CustomIconName.clock,
                 subtitle: 'On = Asr a little later (Hanafi). Off = Asr earlier. ' 'This locks at signing.',
                 value: _hanafiAsr,
                 onChanged: (bool value) =>
@@ -1065,6 +1066,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
               ToggleRow(
                 label: _faithMode.seasonalLabel,
+                icon: CustomIconName.calendar,
                 subtitle: 'You can turn this on later. Once on, it never turns off.',
                 value: _seasonalObservance,
                 onChanged: (bool value) {
@@ -1079,6 +1081,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         AppCard(
           child: ToggleRow(
             label: _faithMode.seasonalLabel,
+                icon: CustomIconName.calendar,
             subtitle: 'You can turn this on later. Once on, it never turns off.',
             value: _seasonalObservance,
             onChanged: (bool value) {
@@ -1299,6 +1302,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ),
             ToggleRow(
               label: 'Block short video (Reels / Shorts)',
+              icon: CustomIconName.lock,
+              offIcon: CustomIconName.lockOpen,
               subtitle: 'Stops Reels and Shorts inside apps. '
                   'You can turn this on later. Once on, it never turns off.',
               value: _blockShortVideo,

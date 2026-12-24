@@ -17,6 +17,9 @@ enum CustomIconName {
   /// Blocked apps.
   lock,
 
+  /// Open lock (toggle off / allowed).
+  lockOpen,
+
   /// Gaming caps.
   gamepad,
 
@@ -178,6 +181,19 @@ class _CustomIconPainter extends CustomPainter {
               radius: const Radius.circular(3.8),
             )
             ..lineTo(15.8, 10.5),
+        );
+        dot(12, 14.6, 1.3);
+        line(12, 15.6, 12, 17.2);
+      case CustomIconName.lockOpen:
+        rrect(5, 10.5, 14, 9.5, 2.5);
+        path(
+          Path()
+            ..moveTo(8.2, 10.5)
+            ..lineTo(8.2, 7.6)
+            ..arcToPoint(
+              const Offset(15.8, 7.6),
+              radius: const Radius.circular(3.8),
+            ),
         );
         dot(12, 14.6, 1.3);
         line(12, 15.6, 12, 17.2);
