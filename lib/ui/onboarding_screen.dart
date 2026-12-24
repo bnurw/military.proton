@@ -208,6 +208,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   String? _error;
   Timer? _errorTimer;
 
+  // Section keys so a validation error can scroll the user straight
+  // to the part that is not filled yet (Nur).
+  final GlobalKey _locationKey = GlobalKey();
+  final GlobalKey _goalKey = GlobalKey();
+  final GlobalKey _deepWorkKey = GlobalKey();
+  final GlobalKey _contactsKey = GlobalKey();
+
+  void _scrollToSection(GlobalKey key) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final BuildContext? target = key.currentContext;
+      if (target != null) {
+        Scrollable.ensureVisible(
+          target,
+          duration: const Duration(milliseconds: 450),
+          curve: Curves.easeInOut,
+          alignment: 0.05,
+        );
+      }
+    });
+  }
+
   /// Shows [message] as a floating banner at the TOP of the page,
   /// animated in, auto-dismissing after a few seconds (Nur: errors
   /// buried at the bottom are never seen).
@@ -638,6 +659,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (_deepWorkBlocks.isEmpty) {
       errors.add('Add at least one deep-work block.');
     }
+    final String contactOne =
+        _contactOneController.text.replaceAll(RegExp(r'[^0-9+]'), '');
+    final String contactTwo =
+        _contactTwoController.text.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (contactOne.isNotEmpty && contactOne == contactTwo) {
+      errors.add(
+        'Emergency contact 1 and 2 cannot be the same number. '
+        'Give two different people.',
+      );
+    }
     if (errors.isNotEmpty) {
       return null;
     }
@@ -824,6 +855,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
     if (errors.isNotEmpty) {
       _showError(errors.join('\n'));
+      // Take the user to the first part that is not filled yet.
+      if (_step == 1) {
+        _scrollToSection(_locationKey);
+      } else if (_goalController.text.trim().isEmpty) {
+        _scrollToSection(_goalKey);
+      } else if (_deepWorkBlocks.isEmpty) {
+        _scrollToSection(_deepWorkKey);
+      } else if (errors.any(
+        (String e) => e.contains('same number'),
+      )) {
+        _scrollToSection(_contactsKey);
+      }
       return;
     }
     setState(() {
@@ -839,6 +882,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       body: Stack(
         children: <Widget>[
           ListView(
+        // Keep every section built so error scrolling can always
+        // reach the unfilled part.
+        cacheExtent: 6000,
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.xl,
           AppSpacing.lg,
@@ -991,7 +1037,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ),
         ),
       ],
-      const SectionHeader('Location & timezone (locked)'),
+      SectionHeader('Location & timezone (locked)', key: _locationKey),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1108,7 +1154,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         'stricter for 90 days.',
         style: AppType.bodySecondary,
       ),
-      const SectionHeader('Your 90-day goal'),
+      SectionHeader('Your 90-day goal', key: _goalKey),
       AppCard(
         child: AppTextField(
           controller: _goalController,
@@ -1322,7 +1368,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         ),
       ),
-      const SectionHeader('Deep work blocks'),
+      SectionHeader('Deep work blocks', key: _deepWorkKey),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1394,7 +1440,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           },
         ),
       ),
-      const SectionHeader('Emergency contacts (max 2)'),
+      SectionHeader('Emergency contacts (max 2)', key: _contactsKey),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
