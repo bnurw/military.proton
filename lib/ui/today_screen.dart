@@ -135,17 +135,26 @@ class _TodayScreenState extends State<TodayScreen> {
     final List<Anchor> requiredAnchors = schedule.anchors
         .where((Anchor anchor) => anchor.isRequired)
         .toList();
+    // Morning lock is a time period: first anchor until the next
+    // anchor (e.g. Fajr 5:14 AM – Sunrise 6:34 AM), only inside it.
+    final int morningStart = requiredAnchors.isEmpty
+        ? 0
+        : requiredAnchors.first.minuteOfDay;
+    final int morningEnd = schedule.anchors.length > 1
+        ? schedule.anchors[1].minuteOfDay
+        : morningStart + 60;
     final bool morningLock =
         requiredAnchors.isNotEmpty &&
         !widget.completedAnchorIds.contains(requiredAnchors.first.id) &&
-        nowMinute >= requiredAnchors.first.minuteOfDay;
+        nowMinute >= morningStart &&
+        nowMinute < morningEnd;
     final bool lockedNow = activeDeepWork != null || morningLock;
     final String lockLabel =
         activeDeepWork?.label ??
         (morningLock ? requiredAnchors.first.name : '');
     final Duration lockRemaining = activeDeepWork != null
         ? _untilMinute(activeDeepWork.endMinute)
-        : const Duration(minutes: 15);
+        : _untilMinute(morningEnd);
 
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -181,7 +190,9 @@ class _TodayScreenState extends State<TodayScreen> {
               Expanded(
                 child: Text(
                   morningLock && activeDeepWork == null
-                      ? 'Morning lock · ${requiredAnchors.first.name}'
+                      ? 'Morning lock · '
+                            '${formatMinute12(morningStart)} – '
+                            '${formatMinute12(morningEnd)}'
                       : 'Locked now · $lockLabel',
                   style: AppType.body.copyWith(fontWeight: FontWeight.w600),
                 ),
