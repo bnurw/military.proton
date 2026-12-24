@@ -357,7 +357,8 @@ String formatMinute12(int minuteOfDay) {
 
 /// Small time picker (Nur): no giant dial, no "Select time" header,
 /// no huge numbers. Three short wheels — hour, minute, AM/PM — with
-/// a modest preview and Cancel / Set.
+/// a modest preview and Cancel / Set. Hour first, then minute
+/// in the same place.
 class _CompactTimeDialog extends StatefulWidget {
   const _CompactTimeDialog({required this.initialMinute});
 
@@ -371,6 +372,10 @@ class _CompactTimeDialogState extends State<_CompactTimeDialog> {
   late int _hour12;
   late int _minute;
   late bool _pm;
+
+  /// Two steps in the same small box (Nur): hour first, then minute
+  /// replaces it in the same place.
+  bool _pickingMinute = false;
 
   @override
   void initState() {
@@ -386,26 +391,42 @@ class _CompactTimeDialogState extends State<_CompactTimeDialog> {
     return hour24 * 60 + _minute;
   }
 
-  Widget _wheel({
-    required int count,
-    required int initialIndex,
-    required String Function(int index) label,
-    required ValueChanged<int> onChanged,
-  }) {
-    return SizedBox(
-      width: 64,
-      height: 132,
-      child: ListWheelScrollView.useDelegate(
-        controller: FixedExtentScrollController(initialItem: initialIndex),
-        itemExtent: 44,
-        physics: const FixedExtentScrollPhysics(),
-        onSelectedItemChanged: onChanged,
-        childDelegate: ListWheelChildBuilderDelegate(
-          childCount: count,
-          builder: (BuildContext context, int index) => Center(
-            child: Text(label(index), style: AppType.title),
+  Widget _cell(String label, bool selected, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadii.md),
+      child: Container(
+        height: 48,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? AppColors.accent : AppColors.surface,
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          border: Border.all(
+            color: selected ? AppColors.accent : AppColors.border,
           ),
         ),
+        child: Text(
+          label,
+          style: AppType.body.copyWith(
+            color: selected ? AppColors.onAccent : AppColors.textPrimary,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _grid(List<Widget> cells) {
+    return SizedBox(
+      width: 264,
+      child: GridView.count(
+        crossAxisCount: 4,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: AppSpacing.sm,
+        crossAxisSpacing: AppSpacing.sm,
+        childAspectRatio: 1.25,
+        children: cells,
       ),
     );
   }
@@ -418,44 +439,56 @@ class _CompactTimeDialogState extends State<_CompactTimeDialog> {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           Text(formatMinute12(_minuteOfDay), style: AppType.title),
-          const SizedBox(height: AppSpacing.sm),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              _wheel(
-                count: 12,
-                initialIndex: _hour12 - 1,
-                label: (int i) => '${i + 1}',
-                onChanged: (int i) => setState(() => _hour12 = i + 1),
-              ),
-              const Text(':', style: AppType.title),
-              _wheel(
-                count: 12,
-                initialIndex: _minute ~/ 5,
-                label: (int i) => (i * 5).toString().padLeft(2, '0'),
-                onChanged: (int i) => setState(() => _minute = i * 5),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  for (final bool pm in <bool>[false, true])
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: ChoiceChip(
-                        label: Text(pm ? 'PM' : 'AM'),
-                        selected: _pm == pm,
-                        showCheckmark: false,
-                        onSelected: (_) => setState(() => _pm = pm),
-                      ),
-                    ),
-                ],
-              ),
-            ],
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            _pickingMinute ? 'Minute' : 'Hour',
+            style: AppType.caption,
           ),
+          const SizedBox(height: AppSpacing.md),
+          if (!_pickingMinute) ...<Widget>[
+            _grid(<Widget>[
+              for (int h = 1; h <= 12; h++)
+                _cell('$h', _hour12 == h, () {
+                  setState(() {
+                    _hour12 = h;
+                    _pickingMinute = true;
+                  });
+                }),
+            ]),
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                for (final bool pm in <bool>[false, true])
+                  Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 3),
+                    child: ChoiceChip(
+                      label: Text(pm ? 'PM' : 'AM'),
+                      selected: _pm == pm,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() => _pm = pm),
+                    ),
+                  ),
+              ],
+            ),
+          ] else
+            _grid(<Widget>[
+              for (int m = 0; m < 60; m += 5)
+                _cell(
+                  m.toString().padLeft(2, '0'),
+                  _minute == m,
+                  () => setState(() => _minute = m),
+                ),
+            ]),
         ],
       ),
       actions: <Widget>[
+        if (_pickingMinute)
+          TextButton(
+            onPressed: () => setState(() => _pickingMinute = false),
+            child: const Text('Back'),
+          ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
