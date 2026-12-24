@@ -1534,6 +1534,50 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         : '${window.label}: $range ($duration)';
   }
 
+  /// One agreement promise: custom icon in a light tile, bold lead
+  /// phrase, one short plain sentence (Nur: no bullet wall).
+  Widget _agreementRow(
+    CustomIconName icon,
+    String title,
+    String body, {
+    bool last = false,
+  }) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: last ? 0 : AppSpacing.lg),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: AppColors.surfaceRaised,
+              borderRadius: BorderRadius.circular(AppRadii.md),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Center(child: CustomIcon(icon, size: 22)),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  title,
+                  style: AppType.body.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(body, style: AppType.bodySecondary),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _stepThree() {
     final List<String> errors = <String>[];
     final DisciplineContract? contract = _buildContract(errors);
@@ -1619,28 +1663,58 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ),
         ),
       const SizedBox(height: AppSpacing.md),
-      const AppCard(
-        child: Text(
-          'I understand that for 90 days from today:\n\n'
-          '• My faith mode, goal, anchor rules, deep-work blocks, '
-          'timezone, location, and emergency contacts cannot change.\n'
-          '• Blocked and gaming apps cannot be removed; notification '
-          'blocking cannot shrink; gaming caps cannot rise; '
-          'strictness cannot fall; short-video blocking cannot '
-          'switch off.\n'
-          '• I may only tighten: add blocked/gaming apps, extend '
-          'windows, lower caps, raise strictness.\n'
-          '• There is no pause, skip, freeze, repair, or streak '
-          'reset. A missed day breaks the streak permanently.\n'
-          '• Time is anchored on-device (monotonic clock); changing '
-          'my device clock or timezone is detected and logged '
-          'locally.\n'
-          '• Clearing app storage or uninstalling removes '
-          'enforcement and all local data — there is no server '
-          'copy. That is the accepted offline limit.\n'
-          '• Emergency calls, dialer, alarms, bank/SMS codes, and my '
-          'emergency contacts always remain available.',
-          style: AppType.body,
+      AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              'For the next 90 days',
+              style: AppType.sectionTitle,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            const Text(
+              'Read this once. Then sign.',
+              style: AppType.sectionSubtitle,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            _agreementRow(
+              CustomIconName.lock,
+              'Locked for 90 days',
+              'Faith, goal, times and contacts cannot change.',
+            ),
+            _agreementRow(
+              CustomIconName.tightenUp,
+              'Only tighter, never weaker',
+              'Add blocked apps, extend windows, lower gaming time. '
+                  'Nothing can be removed or loosened.',
+            ),
+            _agreementRow(
+              CustomIconName.flame,
+              'No pause, no skip',
+              'No freeze, repair or streak reset. A missed day '
+                  'breaks the streak.',
+            ),
+            _agreementRow(
+              CustomIconName.clock,
+              'Time cannot be cheated',
+              'Changing the phone clock or timezone is caught '
+                  'and logged on this phone.',
+            ),
+            _agreementRow(
+              CustomIconName.shieldCheck,
+              'Offline and private',
+              'Everything stays on this phone. Clearing storage or '
+                  'uninstalling removes it all — there is no copy '
+                  'anywhere else.',
+            ),
+            _agreementRow(
+              CustomIconName.phone,
+              'Emergency always open',
+              'Calls, dialer, alarms, bank codes and your contacts '
+                  'always work.',
+              last: true,
+            ),
+          ],
         ),
       ),
       const SizedBox(height: AppSpacing.md),

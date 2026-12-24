@@ -49,6 +49,12 @@ enum CustomIconName {
 
   /// Today's anchors.
   clock,
+
+  /// Only tighter, never weaker (agreement).
+  tightenUp,
+
+  /// Streak flame (agreement).
+  flame,
 }
 
 /// One custom icon, drawn by hand with paths.
@@ -272,6 +278,41 @@ class _CustomIconPainter extends CustomPainter {
         line(12, 12, 15.4, 13.8);
         // Small top knob, like a wall clock pin.
         dot(12, 12, 1.1);
+      case CustomIconName.tightenUp:
+        circle(12, 12, 8.4);
+        path(
+          Path()
+            ..moveTo(8.6, 15.4)
+            ..lineTo(15.2, 8.8),
+        );
+        path(
+          Path()
+            ..moveTo(10.4, 8.6)
+            ..lineTo(15.4, 8.6)
+            ..lineTo(15.4, 13.6),
+        );
+      case CustomIconName.flame:
+        path(
+          Path()
+            ..moveTo(12, 3)
+            ..cubicTo(13.2, 6.4, 17.4, 8.6, 17.4, 13.4)
+            ..arcToPoint(
+              const Offset(6.6, 13.4),
+              radius: const Radius.circular(5.4),
+            )
+            ..cubicTo(6.6, 9.8, 9.4, 8.2, 10.4, 5.6)
+            ..cubicTo(11.2, 7.4, 12.2, 8.4, 13.4, 8.8)
+            ..cubicTo(13, 6.6, 12.6, 4.6, 12, 3)
+            ..close(),
+        );
+        path(
+          Path()
+            ..moveTo(12, 21)
+            ..cubicTo(10, 19.6, 9.2, 18.2, 9.6, 16.4)
+            ..cubicTo(11, 17.6, 13, 17.6, 14.4, 16.4)
+            ..cubicTo(14.8, 18.2, 14, 19.6, 12, 21)
+            ..close(),
+        );
     }
   }
 
