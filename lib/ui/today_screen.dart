@@ -452,10 +452,34 @@ class _ChecklistRow extends StatelessWidget {
               color: AppColors.success,
               size: AppSpacing.xl,
             )
-          else
-            TextButton(
-              onPressed: gate.allowed ? onComplete : null,
+          else if (gate.allowed)
+            FilledButton(
+              onPressed: onComplete,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.accent,
+                foregroundColor: AppColors.onAccent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                ),
+              ),
               child: const Text('Done'),
+            )
+          else
+            Text(
+              gate.reason.contains('missed') ||
+                      gate.reason.contains('passed') ||
+                      gate.reason.contains('over')
+                  ? 'Missed'
+                  : 'Later',
+              style: AppType.caption.copyWith(
+                color:
+                    gate.reason.contains('missed') ||
+                        gate.reason.contains('passed') ||
+                        gate.reason.contains('over')
+                    ? AppColors.danger
+                    : AppColors.textMuted,
+                fontWeight: FontWeight.w600,
+              ),
             ),
         ],
       ),
