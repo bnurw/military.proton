@@ -2056,35 +2056,51 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             for (int i = 0; i < _notificationWindows.length; i++) ...<Widget>[
-              if (i > 0) const Divider(),
-              WindowPickerRow(
-                window: _notificationWindows[i],
-                onChanged: (BlockWindow window) {
-                  _mutate(() => _notificationWindows[i] = window);
-                },
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: InkWell(
-                  onTap: () {
-                    _mutate(() => _notificationWindows.removeAt(i));
-                  },
-                  customBorder: const CircleBorder(),
-                  child: Container(
-                    width: 36,
-                    height: 36,
+              if (i > 0) const SizedBox(height: AppSpacing.lg),
+              // Each window is its own mini card; the cancel badge
+              // sits ON its top corner so it is impossible to miss.
+              Stack(
+                clipBehavior: Clip.none,
+                children: <Widget>[
+                  Container(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
                     decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.dangerSurface,
-                      border: Border.all(color: AppColors.danger),
+                      color: AppColors.surfaceRaised,
+                      borderRadius: BorderRadius.circular(AppRadii.md),
+                      border: Border.all(color: AppColors.border),
                     ),
-                    child: const Icon(
-                      Icons.close,
-                      size: 18,
-                      color: AppColors.danger,
+                    child: WindowPickerRow(
+                      window: _notificationWindows[i],
+                      onChanged: (BlockWindow window) {
+                        _mutate(() => _notificationWindows[i] = window);
+                      },
                     ),
                   ),
-                ),
+                  Positioned(
+                    top: -12,
+                    right: -8,
+                    child: Material(
+                      color: AppColors.danger,
+                      shape: const CircleBorder(),
+                      elevation: 2,
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () {
+                          _mutate(() => _notificationWindows.removeAt(i));
+                        },
+                        child: const SizedBox(
+                          width: 30,
+                          height: 30,
+                          child: Icon(
+                            Icons.close,
+                            size: 17,
+                            color: AppColors.onAccent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
             const SizedBox(height: AppSpacing.md),
