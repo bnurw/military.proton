@@ -187,6 +187,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   /// [_blockedApps] / [_gamingApps] beside presets + manual text.
   final Set<String> _customBlockedApps = <String>{};
   final Set<String> _customGamingApps = <String>{};
+  final Set<String> _customWhitelistApps = <String>{};
 
   /// Launchable installed apps for the picker + preset filtering.
   /// Null until loaded; empty means unavailable (iOS / failure), in
@@ -498,6 +499,54 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     });
   }
 
+  Future<void> _chooseWhitelistApps() async {
+    final Set<String>? picked = await _pickApps(
+      title: 'Always allow these apps',
+      initial: _whitelistApps,
+    );
+    if (picked == null || !mounted) {
+      return;
+    }
+    setState(() {
+      final Set<String> manual = _parseApps(_whitelistAppsController.text)
+          .where(picked.contains)
+          .toSet();
+      _whitelistAppsController.text = manual.join(', ');
+      _customWhitelistApps
+        ..clear()
+        ..addAll(picked.where((String pkg) => !manual.contains(pkg)));
+    });
+  }
+
+  /// Advanced manual package entry, collapsed by default: ordinary
+  /// users pick apps by name and never need package names.
+  Widget _advancedPackageField({
+    required TextEditingController controller,
+    required String hint,
+    required String helperText,
+  }) {
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: EdgeInsets.zero,
+        title: const Text(
+          'Advanced: type package name',
+          style: AppType.caption,
+        ),
+        children: <Widget>[
+          AppTextField(
+            controller: controller,
+            label: 'Package names, one per line',
+            hint: hint,
+            helperText: helperText,
+            maxLines: 3,
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Removable chips for picker-chosen apps (removal is allowed
   /// before signing; after signing the ratchet forbids it).
   Widget _selectedAppChips(
@@ -525,8 +574,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  Set<String> get _whitelistApps =>
-      _parseApps(_whitelistAppsController.text);
+  Set<String> get _whitelistApps => <String>{
+        ..._customWhitelistApps,
+        ..._parseApps(_whitelistAppsController.text),
+      };
 
   List<String> get _emergencyContacts {
     return <String>[
@@ -1132,17 +1183,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 padding: EdgeInsets.only(top: AppSpacing.sm),
                 child: Text(
                   'App list is not available here. Use the suggestions '
-                  'above or write package names below.',
+                  'above, or open Advanced below.',
                   style: AppType.caption,
                 ),
               ),
-            const SizedBox(height: AppSpacing.lg),
-            AppTextField(
+            _advancedPackageField(
               controller: _blockedAppsController,
-              label: 'More package names, one per line',
               hint: 'com.facebook.katana',
               helperText: 'More can be added after signing. None removed.',
-              maxLines: 3,
             ),
             ToggleRow(
               label: 'Block short video (Reels / Shorts)',
@@ -1169,13 +1217,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               label: 'Add gaming app',
               onPressed: _installedAppsReady ? _chooseGamingApps : null,
             ),
-            const SizedBox(height: AppSpacing.lg),
-            AppTextField(
+            _advancedPackageField(
               controller: _gamingAppsController,
-              label: 'Gaming package names, one per line',
               hint: 'com.dts.freefireth',
               helperText: 'Caps apply to their combined foreground time.',
-              maxLines: 3,
             ),
             const SizedBox(height: AppSpacing.sm),
             ValueSliderRow(
@@ -1212,13 +1257,31 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ),
       const SectionHeader('Always-allowed apps (signing only)'),
       AppCard(
-        child: AppTextField(
-          controller: _whitelistAppsController,
-          label: 'Whitelist package names, one per line',
-          hint: 'com.bKash.customerapp',
-          helperText: 'Chosen only now and locked at signing — '
-              'whitelist can never be widened later.',
-          maxLines: 2,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              'Apps that always stay open, even in locked windows. '
+              'Chosen only now and locked at signing — this list can '
+              'never be widened later.',
+              style: AppType.bodySecondary,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            _selectedAppChips(
+              _customWhitelistApps,
+              (String pkg) => _customWhitelistApps.remove(pkg),
+            ),
+            BigAddButton(
+              label: 'Add always-allowed app',
+              onPressed:
+                  _installedAppsReady ? _chooseWhitelistApps : null,
+            ),
+            _advancedPackageField(
+              controller: _whitelistAppsController,
+              hint: 'com.bKash.customerapp',
+              helperText: 'Chosen only now and locked at signing.',
+            ),
+          ],
         ),
       ),
       const SectionHeader('Notification block windows'),
