@@ -190,7 +190,7 @@ class _TodayScreenState extends State<TodayScreen> {
               Expanded(
                 child: Text(
                   morningLock && activeDeepWork == null
-                      ? 'Morning lock · '
+                      ? '${_dayPartLabel(morningStart)} lock · '
                             '${formatMinute12(morningStart)} – '
                             '${formatMinute12(morningEnd)}'
                       : 'Locked now · $lockLabel',
@@ -496,4 +496,13 @@ class _ChecklistRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Morning / Afternoon / Evening / Night by time of day (Nur).
+String _dayPartLabel(int minuteOfDay) {
+  final int hour = (minuteOfDay ~/ 60) % 24;
+  if (hour >= 5 && hour < 12) return 'Morning';
+  if (hour >= 12 && hour < 17) return 'Afternoon';
+  if (hour >= 17 && hour < 21) return 'Evening';
+  return 'Night';
 }
