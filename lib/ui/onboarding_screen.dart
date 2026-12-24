@@ -1299,8 +1299,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ),
             ToggleRow(
               label: 'Block short video (Reels / Shorts)',
-              subtitle: 'Intercepts short-video surfaces inside apps that '
-                  'are not fully blocked. Can switch on later, never off.',
+              subtitle: 'Stops Reels and Shorts inside apps. '
+                  'You can turn this on later. Once on, it never turns off.',
               value: _blockShortVideo,
               onChanged: (bool value) {
                 setState(() => _blockShortVideo = value);
