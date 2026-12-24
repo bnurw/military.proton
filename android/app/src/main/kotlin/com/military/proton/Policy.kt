@@ -307,9 +307,9 @@ data class Policy(
                 contractEndEpochMs = root.optLong("contractEndEpochMs", 0L),
                 timezoneId = root.optString("timezoneId"),
                 strictness = root.optInt("strictness", 0),
-                blockedPackages = strings("blockedPackages"),
-                gamingPackages = strings("gamingPackages"),
-                whitelistPackages = strings("whitelistPackages"),
+                blockedPackages = ProtectedPackages.strip(strings("blockedPackages")),
+                gamingPackages = ProtectedPackages.strip(strings("gamingPackages")),
+                whitelistPackages = ProtectedPackages.strip(strings("whitelistPackages")),
                 blockWindows = block,
                 notificationBlockWindows = if (notif.isEmpty()) block else notif,
                 lockedWindows = locked("lockedWindows"),
@@ -913,8 +913,9 @@ object PolicyStore {
  * app must be in the sign-time whitelistPackages (ratchet-locked) —
  * documented, not silently claimed. Dialer/SMS resolution is cached
  * (OS-16) so the hot path does no PackageManager IPC per event.
- * Settings is deliberately NOT whitelisted: during locked windows it
- * is shielded like every other app (OS-06).
+ * System essentials (Settings, dialer, clock, SMS, launcher,
+ * System UI, installer) are always whitelisted and can never be
+ * in a user list (Nur): blocking them could trap the user.
  */
 object Whitelist {
     @Volatile private var cachedDialer: String? = null
@@ -951,6 +952,7 @@ object Whitelist {
 
     fun isWhitelisted(context: Context, policy: Policy, pkg: String): Boolean {
         if (pkg == context.packageName) return true
+        if (ProtectedPackages.isProtected(pkg)) return true
         // Recovery valve (Nur audit): when the signed policy is
         // unreadable (synthetic fail-closed), Settings, the
         // launcher and the package installer stay open so the
@@ -966,7 +968,7 @@ object Whitelist {
             return true
         }
         refreshResolves(context)
-        if (pkg == cachedSms || pkg == cachedDialer) return true
+        if (pkg == cachedSms || pkg == cachedDialer || pkg == cachedLauncher) return true
         // RCS/SMS handler that is not the default SMS app still carries
         // OTPs on some OEMs; honour known messaging packages only when
         // they are the resolved default (above) — blanket-whitelisting
@@ -979,6 +981,7 @@ object Whitelist {
      *  emergency-contact apps do NOT open during a custom lock. */
     fun isCustomLockWhitelisted(context: Context, pkg: String): Boolean {
         if (pkg == context.packageName) return true
+        if (ProtectedPackages.isProtected(pkg)) return true
         if (pkg == "com.android.systemui") return true
         if (OemSafetyPackages.isSafetyPackage(pkg)) return true
         refreshResolves(context)

@@ -7,6 +7,93 @@ library;
 /// App display name.
 const String appName = 'Military Proton';
 
+/// Apps that can never be put in any user list (Nur): Military
+/// Proton itself and system essentials (Settings, phone/dialer,
+/// clock/alarm, SMS, launcher, System UI, installer). Blocking any of
+/// these could trap the user with no way back, so pickers exclude
+/// them and every layer below ignores them if an old draft or
+/// contract still names one. Settings variants across OEMs end in
+/// `.settings`, which [isProtectedPackage] also catches.
+const Set<String> protectedPackages = <String>{
+  'com.military.proton',
+  'com.android.settings',
+  'com.android.systemui',
+  'android',
+  // Installer / launcher hosts.
+  'com.android.packageinstaller',
+  'com.google.android.packageinstaller',
+  'com.android.launcher',
+  'com.android.launcher3',
+  'com.google.android.apps.nexuslauncher',
+  'com.sec.android.app.launcher',
+  'com.miui.home',
+  'com.coloros.launcher',
+  'com.oppo.launcher',
+  'com.vivo.launcher',
+  'com.bbk.launcher2',
+  'com.oneplus.launcher',
+  'com.huawei.android.launcher',
+  'com.transsion.launcher',
+  // Dialer / phone call.
+  'com.android.dialer',
+  'com.google.android.dialer',
+  'com.samsung.android.dialer',
+  'com.sec.android.app.dialertab',
+  'com.miui.dialer',
+  'com.android.contacts',
+  'com.coloros.dialer',
+  'com.oppo.dialer',
+  'com.vivo.dialer',
+  'com.bbk.dialer',
+  'com.oneplus.dialer',
+  'com.huawei.contacts',
+  'com.transsion.dialer',
+  'com.motorola.dialer',
+  'com.android.phone',
+  'com.android.server.telecom',
+  'com.android.emergency',
+  'com.google.android.emergency',
+  'com.samsung.android.emergency',
+  'com.miui.emergency',
+  'com.coloros.emergency',
+  'com.vivo.emergency',
+  // Clock / alarm.
+  'com.android.deskclock',
+  'com.google.android.deskclock',
+  'com.sec.android.app.clockpackage',
+  'com.miui.clock',
+  'com.coloros.alarmclock',
+  'com.oppo.alarmclock',
+  'com.vivo.alarmclock',
+  'com.bbk.alarmclock',
+  'com.oneplus.deskclock',
+  'com.huawei.deskclock',
+  'com.hihonor.deskclock',
+  'com.transsion.deskclock',
+  'com.itel.deskclock',
+  'com.motorola.deskclock',
+  'com.sonyericsson.organizer',
+  'com.asus.deskclock',
+  'com.lge.clock',
+  // SMS (OTP path).
+  'com.google.android.apps.messaging',
+  'com.samsung.android.messaging',
+  'com.miui.mms',
+  'com.android.mms',
+  'com.coloros.mms',
+  'com.vivo.mms',
+  'com.oneplus.mms',
+  'com.huawei.message',
+};
+
+/// True for own app / Settings / System UI, any OEM spelling.
+bool isProtectedPackage(String packageName) {
+  final String pkg = packageName.trim().toLowerCase();
+  return protectedPackages.contains(pkg) ||
+      pkg.endsWith('.settings') ||
+      pkg.endsWith('.packageinstaller');
+}
+
 /// MethodChannel shared with the native policy/blocker layer.
 const String policyChannelName = 'com.military.proton/policy';
 

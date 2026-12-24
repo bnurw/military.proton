@@ -71,8 +71,12 @@ List<Map<String, Object?>> _backendNotificationWindows(BlockWindow window) {
 /// canonical projection it derives back is byte-identical, so the
 /// tighten-time comparison of locked deep-work blocks always matches.
 Map<String, Object?> backendPolicy(DisciplineContract contract) {
-  final List<String> sortedApps = contract.blockedApps.toList()..sort();
-  final List<String> sortedGamingApps = contract.gamingApps.toList()..sort();
+  final List<String> sortedApps =
+      contract.blockedApps.where((String p) => !isProtectedPackage(p)).toList()
+        ..sort();
+  final List<String> sortedGamingApps =
+      contract.gamingApps.where((String p) => !isProtectedPackage(p)).toList()
+        ..sort();
   return <String, Object?>{
     'blocked_apps': sortedApps,
     'notification_windows': <Map<String, Object?>>[
@@ -103,7 +107,11 @@ Map<String, Object?> backendPolicy(DisciplineContract contract) {
     'gaming_apps': sortedGamingApps,
     'gaming_weekly_limit_minutes': contract.gamingWeeklyLimitMinutes,
     'block_short_video': contract.effectiveBlockShortVideo,
-    'whitelist_apps': contract.whitelistApps.toList()..sort(),
+    'whitelist_apps':
+        contract.whitelistApps
+            .where((String p) => !isProtectedPackage(p))
+            .toList()
+          ..sort(),
   };
 }
 
@@ -130,7 +138,11 @@ Map<String, Object?> backendLockedConfig(DisciplineContract contract) {
       'alarms': true,
       'otp': true,
     },
-    'whitelist_apps': contract.whitelistApps.toList()..sort(),
+    'whitelist_apps':
+        contract.whitelistApps
+            .where((String p) => !isProtectedPackage(p))
+            .toList()
+          ..sort(),
     'islam_method': contract.islamicMethod.name,
     'asr_factor': contract.asrShadowFactor,
     // FA-04: the backend canonical locked_config preserves exactly
@@ -441,8 +453,12 @@ Map<String, Object?> nativePolicyProjection(
     anchorName = schedule.nextAfter(minuteOfDay)?.name ?? '';
     lockedWindows = lockedWindowsFor(contract, contractLocal);
   }
-  final List<String> sortedApps = contract.blockedApps.toList()..sort();
-  final List<String> sortedGamingApps = contract.gamingApps.toList()..sort();
+  final List<String> sortedApps =
+      contract.blockedApps.where((String p) => !isProtectedPackage(p)).toList()
+        ..sort();
+  final List<String> sortedGamingApps =
+      contract.gamingApps.where((String p) => !isProtectedPackage(p)).toList()
+        ..sort();
   return <String, Object?>{
     'projectionVersion': 2,
     'version': contract.version,
@@ -465,7 +481,11 @@ Map<String, Object?> nativePolicyProjection(
     'gamingDailyLimitMinutes': contract.gamingLimitMinutes,
     'gamingWeeklyLimitMinutes': contract.gamingWeeklyLimitMinutes,
     'blockShortVideo': contract.effectiveBlockShortVideo,
-    'whitelistPackages': contract.whitelistApps.toList()..sort(),
+    'whitelistPackages':
+        contract.whitelistApps
+            .where((String p) => !isProtectedPackage(p))
+            .toList()
+          ..sort(),
     'emergencyContacts': <Map<String, Object?>>[
       for (int i = 0; i < contract.emergencyContacts.length; i++)
         <String, Object?>{

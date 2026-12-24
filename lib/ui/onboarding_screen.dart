@@ -156,11 +156,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _presetApps
           ..clear()
           ..addAll(draft.blockedApps.where(socialPresetApps.values.contains));
-        _blockedAppsController.text = draft.blockedApps
-            .where((String app) => !socialPresetApps.values.contains(app))
-            .join(', ');
-        _gamingAppsController.text = draft.gamingApps.join(', ');
-        _whitelistAppsController.text = draft.whitelistApps.join(', ');
+        _customBlockedApps
+          ..clear()
+          ..addAll(
+            draft.blockedApps.where(
+              (String app) =>
+                  !socialPresetApps.values.contains(app) &&
+                  !isProtectedPackage(app),
+            ),
+          );
+        _customGamingApps
+          ..clear()
+          ..addAll(
+            draft.gamingApps.where((String a) => !isProtectedPackage(a)),
+          );
+        _customWhitelistApps
+          ..clear()
+          ..addAll(
+            draft.whitelistApps.where((String a) => !isProtectedPackage(a)),
+          );
         _notificationWindows
           ..clear()
           ..addAll(draft.notificationBlockWindows);
@@ -295,8 +309,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   String? _locationNote;
 
   final TextEditingController _goalController = TextEditingController();
-  final TextEditingController _blockedAppsController = TextEditingController();
-  final TextEditingController _gamingAppsController = TextEditingController();
   final TextEditingController _contactOneController = TextEditingController();
   final TextEditingController _contactTwoController = TextEditingController();
   // FA-11: no hardcoded city defaults. Location must be detected or
@@ -306,8 +318,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final TextEditingController _latitudeController = TextEditingController();
   final TextEditingController _longitudeController = TextEditingController();
   final TextEditingController _offsetController = TextEditingController();
-  final TextEditingController _whitelistAppsController =
-      TextEditingController();
   final TextEditingController _signingController = TextEditingController();
 
   @override
@@ -315,12 +325,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _errorTimer?.cancel();
     _revision.dispose();
     _goalController.dispose();
-    _blockedAppsController.dispose();
-    _gamingAppsController.dispose();
     _contactOneController.dispose();
     _contactTwoController.dispose();
     _cityController.dispose();
-    _whitelistAppsController.dispose();
     _timezoneController.dispose();
     _latitudeController.dispose();
     _longitudeController.dispose();
@@ -331,28 +338,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.dispose();
   }
 
-  Set<String> _parseApps(String text) {
-    return text
-        .split(RegExp(r'[\n,]'))
-        .map((String app) => app.trim().toLowerCase())
-        .where((String app) => app.isNotEmpty)
-        .toSet();
-  }
+  // Phone app selection only (Nur): no typed package names
+  // anywhere. Protected system apps can never enter a list.
+  Set<String> get _blockedApps => <String>{
+    ..._presetApps,
+    ..._customBlockedApps,
+  }.where((String pkg) => !isProtectedPackage(pkg)).toSet();
 
-  Set<String> get _blockedApps {
-    return <String>{
-      ..._presetApps,
-      ..._customBlockedApps,
-      ..._parseApps(_blockedAppsController.text),
-    };
-  }
-
-  Set<String> get _gamingApps {
-    return <String>{
-      ..._customGamingApps,
-      ..._parseApps(_gamingAppsController.text),
-    };
-  }
+  Set<String> get _gamingApps =>
+      _customGamingApps.where((String pkg) => !isProtectedPackage(pkg)).toSet();
 
   bool get _installedAppsReady =>
       _installedApps != null && _installedApps!.isNotEmpty;
@@ -408,7 +402,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       if (!_blockSelectionTouched &&
           _presetApps.isEmpty &&
           _customBlockedApps.isEmpty &&
-          _parseApps(_blockedAppsController.text).isEmpty) {
+          _customBlockedApps.isEmpty) {
         final Set<String> installed = <String>{
           for (final InstalledApp app in apps) app.packageName,
         };
@@ -490,7 +484,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     required String title,
     required Set<String> initial,
   }) async {
-    final List<InstalledApp> apps = _installedApps ?? const <InstalledApp>[];
+    final List<InstalledApp> apps = (_installedApps ?? const <InstalledApp>[])
+        .where((InstalledApp app) => !isProtectedPackage(app.packageName))
+        .toList();
     final Set<String> selected = <String>{...initial};
     String query = '';
     return showModalBottomSheet<Set<String>>(
@@ -507,9 +503,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             final List<InstalledApp> visible = apps
                 .where(
                   (InstalledApp app) =>
-                      q.isEmpty ||
-                      app.label.toLowerCase().contains(q) ||
-                      app.packageName.toLowerCase().contains(q),
+                      q.isEmpty || app.label.toLowerCase().contains(q),
                 )
                 .toList();
             return SafeArea(
@@ -620,13 +614,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                                               FontWeight.w600,
                                                         ),
                                                   ),
-                                                  Text(
-                                                    app.packageName,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: AppType.caption,
-                                                  ),
                                                 ],
                                               ),
                                             ),
@@ -687,16 +674,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       _presetApps
         ..clear()
         ..addAll(picked.where(socialPresetApps.values.contains));
-      final Set<String> manual = _parseApps(_blockedAppsController.text)
-          .where(picked.contains)
-          .toSet();
-      _blockedAppsController.text = manual.join(', ');
       _customBlockedApps
         ..clear()
         ..addAll(
           picked.where(
             (String pkg) =>
-                !socialPresetApps.values.contains(pkg) && !manual.contains(pkg),
+                !socialPresetApps.values.contains(pkg) &&
+                !isProtectedPackage(pkg),
           ),
         );
     });
@@ -711,13 +695,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       return;
     }
     _mutate(() {
-      final Set<String> manual = _parseApps(_gamingAppsController.text)
-          .where(picked.contains)
-          .toSet();
-      _gamingAppsController.text = manual.join(', ');
       _customGamingApps
         ..clear()
-        ..addAll(picked.where((String pkg) => !manual.contains(pkg)));
+        ..addAll(picked.where((String pkg) => !isProtectedPackage(pkg)));
     });
   }
 
@@ -730,45 +710,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       return;
     }
     _mutate(() {
-      final Set<String> manual = _parseApps(_whitelistAppsController.text)
-          .where(picked.contains)
-          .toSet();
-      _whitelistAppsController.text = manual.join(', ');
       _customWhitelistApps
         ..clear()
-        ..addAll(picked.where((String pkg) => !manual.contains(pkg)));
+        ..addAll(picked.where((String pkg) => !isProtectedPackage(pkg)));
     });
-  }
-
-  /// Advanced manual package entry, collapsed by default: ordinary
-  /// users pick apps by name and never need package names.
-  Widget _advancedPackageField({
-    required TextEditingController controller,
-    required String hint,
-    required String helperText,
-    ValueChanged<String>? onChanged,
-  }) {
-    return Theme(
-      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-      child: ExpansionTile(
-        tilePadding: EdgeInsets.zero,
-        childrenPadding: EdgeInsets.zero,
-        title: Text(
-          'Advanced: type package name',
-          style: AppType.bodySecondary.copyWith(fontWeight: FontWeight.w600),
-        ),
-        children: <Widget>[
-          AppTextField(
-            controller: controller,
-            label: 'Package names, one per line',
-            hint: hint,
-            helperText: helperText,
-            maxLines: 3,
-            onChanged: onChanged,
-          ),
-        ],
-      ),
-    );
   }
 
   /// Removable chips for picker-chosen apps (removal is allowed
@@ -895,10 +840,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  Set<String> get _whitelistApps => <String>{
-    ..._customWhitelistApps,
-    ..._parseApps(_whitelistAppsController.text),
-  };
+  Set<String> get _whitelistApps => _customWhitelistApps
+      .where((String pkg) => !isProtectedPackage(pkg))
+      .toSet();
 
   List<String> get _emergencyContacts {
     return <String>[
@@ -2307,24 +2251,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _customBlockedApps.remove(pkg);
       }),
       PlusAddButton(
-        label: 'Add custom app',
+        label: 'Add app from phone',
         onPressed: _installedAppsReady ? _chooseBlockedApps : null,
       ),
       if (!_installedAppsLoading && !_installedAppsReady)
         const Padding(
           padding: EdgeInsets.only(top: AppSpacing.sm),
           child: Text(
-            'App list is not available here. Use the suggestions '
-            'above, or open Advanced below.',
+            'App list is not available here. Use the suggestions above.',
             style: AppType.caption,
           ),
         ),
-      _advancedPackageField(
-        controller: _blockedAppsController,
-        hint: 'com.facebook.katana',
-        helperText: 'After signing you can add more. You cannot remove any.',
-        onChanged: (String _) => _blockSelectionTouched = true,
-      ),
       ToggleRow(
         label: 'Block Reels, Shorts and feed scrolling',
         icon: CustomIconName.lock,
@@ -2362,15 +2299,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         const Padding(
           padding: EdgeInsets.only(top: AppSpacing.sm),
           child: Text(
-            'App list is not available here. Open Advanced below.',
+            'App list is not available here on this phone.',
             style: AppType.caption,
           ),
         ),
-      _advancedPackageField(
-        controller: _gamingAppsController,
-        hint: 'com.dts.freefireth',
-        helperText: 'All games together share this time limit.',
-      ),
       const SizedBox(height: AppSpacing.sm),
       ValueSliderRow(
         label: 'Maximum gaming per day',
@@ -2384,8 +2316,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         onChanged: (double value) {
           _mutate(() {
             _gamingLimitMinutes = value.round();
-            // Weekly can never exceed daily x 7 (Nur: daily 2h
-            // weekly 25h wastes 11h that can never be used).
             if (_gamingWeeklyLimitMinutes < _gamingLimitMinutes) {
               _gamingWeeklyLimitMinutes = _gamingLimitMinutes;
             }
@@ -2439,272 +2369,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         const Padding(
           padding: EdgeInsets.only(top: AppSpacing.sm),
           child: Text(
-            'App list is not available here. Open Advanced below.',
+            'App list is not available here on this phone.',
             style: AppType.caption,
           ),
         ),
-      _advancedPackageField(
-        controller: _whitelistAppsController,
-        hint: 'com.bKash.customerapp',
-        helperText: 'Choose now. This locks at signing and cannot change.',
-      ),
     ];
   }
 
-  /// Notification windows: total silent time max 16h/day, no
-  /// overlap (Nur: little-by-little must not reach 24h).
-  bool _windowFits(BlockWindow candidate, {int? replaceIndex}) {
-    final List<BlockWindow> others = <BlockWindow>[
-      for (int i = 0; i < _notificationWindows.length; i++)
-        if (i != replaceIndex) _notificationWindows[i],
-    ];
-    final int total =
-        others.fold<int>(
-          0,
-          (int sum, BlockWindow w) => sum + w.durationMinutes,
-        ) +
-        candidate.durationMinutes;
-    if (total > 16 * 60) {
-      _showError('Silent time max 16 hours in one day.');
-      return false;
-    }
-    bool overlaps(BlockWindow a, BlockWindow b) {
-      // Minute-of-day membership, handles windows past midnight.
-      for (int m = 0; m < a.durationMinutes; m++) {
-        if (b.containsMinute((a.startMinute + m) % minutesPerDay)) {
-          return true;
-        }
-      }
-      return false;
-    }
-
-    if (others.any((BlockWindow w) => overlaps(candidate, w))) {
-      _showError('This time overlaps another window.');
-      return false;
-    }
-    return true;
-  }
-
-  List<Widget> _notificationSection() {
-    return <Widget>[
-      Text(
-        'Lights out at 10:00 PM. The phone stays silent all night, '
-        'so the morning starts with no notifications waiting. '
-        'In these times notifications stay silent. Emergency, '
-        'alarm and bank codes always come through. After signing '
-        'you can only make silent time longer. '
-        'Total silent: ${formatDurationMinutes(_notificationWindows.fold<int>(0, (int sum, BlockWindow w) => sum + w.durationMinutes))} '
-        'of max 16h a day.',
-        style: AppType.bodySecondary,
-      ),
-      // Extra room: each window's cancel badge sits above its corner.
-      const SizedBox(height: AppSpacing.xl),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          for (int i = 0; i < _notificationWindows.length; i++) ...<Widget>[
-            if (i > 0) const SizedBox(height: AppSpacing.xl),
-            // Each window is its own mini card; the cancel badge
-            // sits ON its top corner so it is impossible to miss.
-            Stack(
-              clipBehavior: Clip.none,
-              children: <Widget>[
-                Container(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(AppRadii.md),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: WindowPickerRow(
-                    window: _notificationWindows[i],
-                    onChanged: (BlockWindow window) {
-                      if (_windowFits(window, replaceIndex: i)) {
-                        _mutate(() => _notificationWindows[i] = window);
-                      }
-                    },
-                  ),
-                ),
-                Positioned(
-                  top: -16,
-                  right: -12,
-                  child: Material(
-                    color: AppColors.danger,
-                    shape: const CircleBorder(),
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () {
-                        _mutate(() => _notificationWindows.removeAt(i));
-                      },
-                      child: const SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: Icon(
-                          Icons.close,
-                          size: 18,
-                          color: AppColors.onAccent,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-          const SizedBox(height: AppSpacing.md),
-          SecondaryButton(
-            label: 'Add notification window',
-            onPressed: () {
-              final bool duplicate = _notificationWindows.any(
-                (BlockWindow w) =>
-                    w.startMinute == 21 * 60 && w.endMinute == 22 * 60,
-              );
-              if (duplicate) {
-                _showError(
-                  'This window is already added. Change its time '
-                  'first, then add another.',
-                );
-                return;
-              }
-              final BlockWindow candidate = BlockWindow(
-                startMinute: 21 * 60,
-                endMinute: 22 * 60,
-                label: 'Wind down',
-              );
-              if (_windowFits(candidate)) {
-                _mutate(() => _notificationWindows.add(candidate));
-              }
-            },
-          ),
-        ],
-      ),
-    ];
-  }
-
-  List<Widget> _deepWorkSection() {
-    return <Widget>[
-      const Text(
-        'Your focused work time. Blocked apps stay blocked during '
-        'it. Add at least one block — after signing its time '
-        'cannot move.',
-        style: AppType.bodySecondary,
-      ),
-      const SizedBox(height: AppSpacing.lg),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          TimePickerRow(
-            label: 'Starts at',
-            minuteOfDay: _deepWorkStartMinute,
-            onChanged: (int minute) {
-              _mutate(() => _deepWorkStartMinute = minute);
-            },
-          ),
-          const SizedBox(height: AppSpacing.md),
-          ValueSliderRow(
-            label: 'Deep work duration',
-            subtitle:
-                '${formatMinute12(_deepWorkStartMinute)} – '
-                '${formatMinute12(_deepWorkStartMinute + _deepWorkDurationMinutes)}'
-                ', blocked apps stay blocked this whole time.',
-            valueText: formatDurationMinutes(_deepWorkDurationMinutes),
-            value: _deepWorkDurationMinutes.toDouble(),
-            min: 30,
-            max: 480,
-            divisions: 30,
-            step: 15,
-            onChanged: (double value) {
-              _mutate(() => _deepWorkDurationMinutes = value.round());
-            },
-          ),
-          const SizedBox(height: AppSpacing.md),
-          SecondaryButton(
-            label: 'Add deep-work block',
-            onPressed: () {
-              final bool duplicate = _deepWorkBlocks.any(
-                (DeepWorkBlock b) =>
-                    b.startMinute == _deepWorkStartMinute &&
-                    b.durationMinutes == _deepWorkDurationMinutes,
-              );
-              if (duplicate) {
-                _showError('Already added. Change time first.');
-                return;
-              }
-              final int totalMinutes = _deepWorkBlocks.fold<int>(
-                0,
-                (int sum, DeepWorkBlock b) => sum + b.durationMinutes,
-              );
-              if (totalMinutes + _deepWorkDurationMinutes > 12 * 60) {
-                _showError('Deep work max 12 hours in one day.');
-                return;
-              }
-              final int newStart = _deepWorkStartMinute;
-              final int newEnd = newStart + _deepWorkDurationMinutes;
-              final bool overlaps = _deepWorkBlocks.any(
-                (DeepWorkBlock b) =>
-                    newStart < b.startMinute + b.durationMinutes &&
-                    b.startMinute < newEnd,
-              );
-              if (overlaps) {
-                _showError('This time overlaps another block.');
-                return;
-              }
-              _mutate(() {
-                _deepWorkBlocks.add(
-                  DeepWorkBlock(
-                    startMinute: _deepWorkStartMinute,
-                    durationMinutes: _deepWorkDurationMinutes,
-                  ),
-                );
-              });
-            },
-          ),
-          for (int i = 0; i < _deepWorkBlocks.length; i++)
-            RuleRow(
-              label: _deepWorkBlocks[i].label,
-              value:
-                  '${formatMinute12(_deepWorkBlocks[i].startMinute)} – '
-                  '${formatMinute12(_deepWorkBlocks[i].startMinute + _deepWorkBlocks[i].durationMinutes)}'
-                  ', ${formatDurationMinutes(_deepWorkBlocks[i].durationMinutes)}',
-              trailing: IconButton(
-                tooltip: 'Remove block',
-                icon: const Icon(Icons.close, color: AppColors.textMuted),
-                onPressed: () {
-                  _mutate(() => _deepWorkBlocks.removeAt(i));
-                },
-              ),
-            ),
-        ],
-      ),
-    ];
-  }
-
-  /// My lock time (Nur): user's own daily lock, optional.
-  /// Overlap with prayer/deep/night is warned, never messy:
-  /// prayer wins, the rest lock together.
   List<Widget> _customLockSection() {
-    final AnchorSchedule? schedule = _previewSchedule();
-    List<String> warningsFor(BlockWindow window) {
-      return customLockOverlapWarnings(
-        window,
-        deepWorkBlocks: _deepWorkBlocks,
-        anchorWindows: <(String, BlockWindow)>[
-          if (schedule != null)
-            for (final Anchor anchor in schedule.requiredAnchors)
-              (
-                anchor.name,
-                BlockWindow(
-                  startMinute: anchor.minuteOfDay,
-                  endMinute: normaliseMinute(
-                    anchor.minuteOfDay + anchor.windowDurationMinutes,
-                  ),
-                  label: anchor.name,
-                ),
-              ),
-        ],
-      );
-    }
-
     return <Widget>[
       const Text(
         'Your own lock time, every day. In this time the whole '

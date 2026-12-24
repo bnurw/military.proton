@@ -230,75 +230,153 @@ class _ContractScreenState extends State<ContractScreen> {
   Future<void> _addGamingApp(BuildContext pageContext) =>
       _addApp(pageContext, gaming: true);
 
+  /// Phone app selection only (Nur): no typed package names.
+  /// System essentials never show in the picker at all.
   Future<void> _addApp(BuildContext pageContext, {required bool gaming}) async {
-    final TextEditingController controller = TextEditingController();
-    final String? packageName = await showDialog<String>(
+    final BlockerPlatform? platform = widget.platform;
+    if (platform == null) {
+      showAppMessage(pageContext, 'App list is not available here.');
+      return;
+    }
+    final List<InstalledApp> all = await platform.getInstalledApps();
+    if (!pageContext.mounted) return;
+    final Set<String> already = gaming
+        ? _contract.gamingApps
+        : _contract.blockedApps;
+    final List<InstalledApp> apps = all
+        .where(
+          (InstalledApp app) =>
+              !isProtectedPackage(app.packageName) &&
+              !already.contains(app.packageName),
+        )
+        .toList();
+    if (apps.isEmpty) {
+      showAppMessage(pageContext, 'No more apps to add from this phone.');
+      return;
+    }
+    String query = '';
+    final String? picked = await showModalBottomSheet<String>(
       context: pageContext,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.md),
-          ),
-          title: Text(
-            gaming ? 'Add gaming app' : 'Block another app',
-            style: AppType.sectionTitle,
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              const Text(
-                'This cannot be undone during the contract.',
-                style: AppType.bodySecondary,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.xl)),
+      ),
+      builder: (BuildContext sheetContext) {
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setSheetState) {
+            final String q = query.trim().toLowerCase();
+            final List<InstalledApp> visible = apps
+                .where(
+                  (InstalledApp app) =>
+                      q.isEmpty || app.label.toLowerCase().contains(q),
+                )
+                .toList();
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: AppSpacing.xl,
+                  right: AppSpacing.xl,
+                  top: AppSpacing.xl,
+                  bottom:
+                      MediaQuery.of(context).viewInsets.bottom + AppSpacing.xl,
+                ),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        gaming ? 'Add gaming app' : 'Block another app',
+                        style: AppType.sectionTitle,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      const Text(
+                        'Choose from apps on your phone. '
+                        'This cannot be undone during the contract.',
+                        style: AppType.bodySecondary,
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      TextField(
+                        decoration: const InputDecoration(
+                          hintText: 'Search apps',
+                          prefixIcon: Icon(
+                            Icons.search,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                        onChanged: (String value) =>
+                            setSheetState(() => query = value),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Flexible(
+                        child: visible.isEmpty
+                            ? const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  vertical: AppSpacing.xl,
+                                ),
+                                child: Text(
+                                  'No app matches your search.',
+                                  style: AppType.bodySecondary,
+                                ),
+                              )
+                            : ListView.builder(
+                                shrinkWrap: true,
+                                itemCount: visible.length,
+                                itemBuilder: (BuildContext context, int i) {
+                                  final InstalledApp app = visible[i];
+                                  return Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      onTap: () =>
+                                          Navigator.of(sheetContext)
+                                              .pop(app.packageName),
+                                      child: Container(
+                                        constraints: const BoxConstraints(
+                                          minHeight: 56,
+                                        ),
+                                        alignment: Alignment.centerLeft,
+                                        decoration: const BoxDecoration(
+                                          border: Border(
+                                            bottom: BorderSide(
+                                              color: AppColors.border,
+                                              width: 0.7,
+                                            ),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          app.label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppType.body.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(height: AppSpacing.md),
-              AppTextField(
-                controller: controller,
-                label: 'Package name',
-                hint: 'com.example.game',
-              ),
-            ],
-          ),
-          actions: <Widget>[
-            TextButton(
-              style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
-              onPressed: () {
-                Navigator.of(context).pop(controller.text.trim());
-              },
-              child: Text(gaming ? 'Add it' : 'Block it'),
-            ),
-          ],
+            );
+          },
         );
       },
     );
-    controller.dispose();
-    if (packageName == null || packageName.isEmpty || !pageContext.mounted) {
-      return;
-    }
-    final String normalised = packageName.toLowerCase();
+    if (picked == null || !pageContext.mounted) return;
+    final String normalised = picked.toLowerCase();
+    if (isProtectedPackage(normalised)) return;
     if (gaming) {
-      if (_contract.isGamingApp(normalised)) {
-        showAppMessage(
-          pageContext,
-          '${_appDisplayName(normalised)} is already a gaming app.',
-        );
-        return;
-      }
       await _submit(
         pageContext,
         _candidate(gamingApps: <String>{..._contract.gamingApps, normalised}),
-      );
-      return;
-    }
-    if (_contract.isAppBlocked(normalised)) {
-      showAppMessage(
-        pageContext,
-        '${_appDisplayName(normalised)} is already blocked.',
       );
       return;
     }

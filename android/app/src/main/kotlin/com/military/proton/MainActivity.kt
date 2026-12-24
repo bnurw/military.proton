@@ -20,6 +20,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.provider.Telephony
 import android.util.Base64
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -528,10 +529,38 @@ class MainActivity : FlutterActivity() {
             val intent = Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
             val seen = HashSet<String>()
+            // System essentials never show in the picker (Nur):
+            // resolved dialer / default SMS / launcher on this
+            // phone, beside the known protected set. Browsers
+            // stay: they can show and be blocked.
+            val resolvedEssentials = setOfNotNull(
+                try {
+                    Telephony.Sms.getDefaultSmsPackage(this)
+                } catch (_: Exception) {
+                    null
+                },
+                try {
+                    packageManager.resolveActivity(
+                        Intent(Intent.ACTION_DIAL), 0,
+                    )?.activityInfo?.packageName
+                } catch (_: Exception) {
+                    null
+                },
+                try {
+                    packageManager.resolveActivity(
+                        Intent(Intent.ACTION_MAIN)
+                            .addCategory(Intent.CATEGORY_HOME), 0,
+                    )?.activityInfo?.packageName
+                } catch (_: Exception) {
+                    null
+                },
+            )
             packageManager.queryIntentActivities(intent, 0)
                 .asSequence()
                 .map { it.activityInfo }
                 .filter { it.packageName != packageName }
+                .filter { !ProtectedPackages.isProtected(it.packageName) }
+                .filter { it.packageName !in resolvedEssentials }
                 // Disabled/stub packages (e.g. a Messenger stub the
                 // user never installed) are not apps on this phone.
                 .filter { it.enabled && it.applicationInfo.enabled }

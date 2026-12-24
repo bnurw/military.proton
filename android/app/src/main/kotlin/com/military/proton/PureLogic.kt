@@ -1162,3 +1162,37 @@ object OemSafetyPackages {
 
     fun isMessagingPackage(pkg: String): Boolean = pkg in MESSAGING
 }
+
+/**
+ * System essentials that can never be in any user list (Nur):
+ * own app, Settings, phone/dialer, clock/alarm, SMS, launcher,
+ * System UI, installer. Pickers never show them; native ignores
+ * them in blocked/gaming/whitelist even from an old contract.
+ * Browsers are NOT here: Chrome etc. can show and be blocked.
+ */
+object ProtectedPackages {
+    val PACKAGES: Set<String> = setOf(
+        "com.military.proton", "com.android.settings",
+        "com.android.systemui", "android",
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller",
+        "com.android.launcher", "com.android.launcher3",
+        "com.google.android.apps.nexuslauncher",
+        "com.sec.android.app.launcher", "com.miui.home",
+        "com.coloros.launcher", "com.oppo.launcher",
+        "com.vivo.launcher", "com.bbk.launcher2",
+        "com.oneplus.launcher", "com.huawei.android.launcher",
+        "com.transsion.launcher",
+        "com.android.phone", "com.android.server.telecom",
+    ) + OemSafetyPackages.CLOCK + OemSafetyPackages.DIALER +
+        OemSafetyPackages.EMERGENCY + OemSafetyPackages.MESSAGING
+
+    fun isProtected(pkg: String): Boolean {
+        val p = pkg.trim().lowercase()
+        return p in PACKAGES || p.endsWith(".settings") ||
+            p.endsWith(".packageinstaller")
+    }
+
+    fun strip(packages: Set<String>): Set<String> =
+        packages.filterNot { isProtected(it) }.toSet()
+}
