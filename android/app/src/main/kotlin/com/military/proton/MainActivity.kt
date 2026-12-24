@@ -39,7 +39,7 @@ import java.util.TimeZone
  * requestDeviceAdmin, requestBatteryExemption, requestExactAlarm,
  * requestNotifications.
  * Data: getLocation (last known coarse + timezone/offset/city, or
- * null), getUsageBreakdown,
+ * null), getUsageBreakdown, getBlockedNotificationCountToday,
  * getTamperEvents, clearTamperEvents.
  */
 class MainActivity : FlutterActivity() {
@@ -187,6 +187,11 @@ class MainActivity : FlutterActivity() {
                         }.start()
                     }
                     "getUsageBreakdown" -> result.success(usageBreakdown())
+                    "getBlockedNotificationCountToday" -> result.success(
+                        BlockedNotificationCounter.todayCount(
+                            this, PolicyStore.load(this),
+                        )
+                    )
                     "getUsageHistoryDays" -> {
                         // 50 daily UsageStats queries: off main thread.
                         val days = (call.argument<Int>("days") ?: 50)

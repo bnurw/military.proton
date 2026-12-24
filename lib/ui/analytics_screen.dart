@@ -75,6 +75,7 @@ class AnalyticsSection extends StatefulWidget {
 
 class _AnalyticsSectionState extends State<AnalyticsSection> {
   List<UsageEntry>? _entries;
+  int? _blockedNotificationsToday;
   List<UsageHistoryDay> _history = const <UsageHistoryDay>[];
   int _rangeDays = 1;
   Map<String, InstalledApp> _installed = const <String, InstalledApp>{};
@@ -99,6 +100,13 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
   }
 
   Future<void> _loadInner() async {
+    // Independent of usage access: the native listener counter is
+    // readable even when UsageStats is not granted.
+    final int? blockedToday = await widget.platform
+        .getBlockedNotificationsToday();
+    // Keep it even if the usage load below fails: the catch in
+    // _load still renders the row from this field.
+    _blockedNotificationsToday = blockedToday;
     final List<UsageEntry> entries = await widget.platform.getUsageBreakdown();
     final List<InstalledApp> apps = await widget.platform.getInstalledApps();
     // System usage log (last 50 days) wins over stored snapshots;
@@ -113,6 +121,7 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
     if (!mounted) return;
     setState(() {
       _entries = entries;
+      _blockedNotificationsToday = blockedToday;
       _history = history;
       _installed = <String, InstalledApp>{
         for (final InstalledApp app in apps) app.packageName: app,
@@ -353,19 +362,35 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
     ];
   }
 
+  Widget _blockedNotificationsRow() {
+    final int? count = _blockedNotificationsToday;
+    return RuleRow(
+      label: 'Notifications blocked today',
+      value: count == null
+          ? 'Not available on this phone'
+          : '$count ${count == 1 ? 'notification' : 'notifications'} '
+                'kept silent',
+    );
+  }
+
   List<Widget> _capsPart(List<UsageEntry> entries) {
     final DisciplineContract contract = widget.contract;
     return <Widget>[
+      // Cap meters measure the contract's gaming apps only, the
+      // same set the native cap enforces. The native gaming flag
+      // also covers game-category apps outside the contract and
+      // read higher than enforcement.
       CapMeter(
         label: 'Gaming today',
-        usedMinutes: gamingMinutesToday(entries),
+        usedMinutes: gamingMinutesToday(entries, packages: contract.gamingApps),
         capMinutes: contract.gamingLimitMinutes,
       ),
       CapMeter(
         label: 'Gaming this week',
-        usedMinutes: gamingMinutesWeek(entries),
+        usedMinutes: gamingMinutesWeek(entries, packages: contract.gamingApps),
         capMinutes: contract.gamingWeeklyLimitMinutes,
       ),
+      _blockedNotificationsRow(),
       const SizedBox(height: AppSpacing.sm),
       if (contract.gamingApps.isEmpty) ...<Widget>[
         const Text(
@@ -436,7 +461,9 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
         entries == null
             ? <Widget>[_loading()]
             : entries.isEmpty
-            ? <Widget>[_noData()]
+            // No usage access hides the meters, not the blocked
+            // count: that counter does not depend on UsageStats.
+            ? <Widget>[_blockedNotificationsRow(), _noData()]
             : _capsPart(entries),
     };
     return Column(

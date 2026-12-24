@@ -26,6 +26,7 @@ import 'domain/anchors.dart';
 import 'domain/auth_session.dart';
 import 'domain/completion.dart';
 import 'domain/contract.dart';
+import 'domain/deep_work.dart';
 import 'domain/ratchet.dart';
 import 'domain/streak.dart';
 import 'domain/time_guard.dart';
@@ -158,6 +159,25 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     }
   }
 
+  /// Ids that must be completed for [date] to count as done:
+  /// required anchors plus the deep-work blocks actually PLACED
+  /// that day. Using every contract deep-work block (the old code)
+  /// made Sabbath Sundays impossible to complete — placement puts
+  /// no deep work on the Sabbath, yet the day still required it,
+  /// so the streak broke every week no matter what was done.
+  Set<String> _requiredIdsFor(DisciplineContract contract, DateTime date) {
+    final AnchorSchedule schedule = scheduleFor(contract, date);
+    return <String>{
+      for (final Anchor anchor in schedule.anchors)
+        if (anchor.isRequired) anchor.id,
+      for (final PlacedDeepWork block in generateAnchoredDeepWork(
+        contract,
+        date,
+      ))
+        'deep_work:${block.label}',
+    };
+  }
+
   /// Writes explicit MISSED outcomes for elapsed contract days whose
   /// required items were not all completed. Local, permanent, and
   /// persisted through the encrypted day-records channel.
@@ -176,17 +196,14 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
           existing?.outcome == DayOutcome.missed) {
         continue;
       }
-      final AnchorSchedule schedule = scheduleFor(contract, date);
-      final Set<String> required = <String>{
-        for (final Anchor anchor in schedule.anchors)
-          if (anchor.isRequired) anchor.id,
-        for (final DeepWorkBlock block in contract.deepWorkBlocks)
-          'deep_work:${block.label}',
-      };
+      final Set<String> required = _requiredIdsFor(contract, date);
       final Set<String> done = existing?.completedAnchorIds ?? const <String>{};
       final DayRecord judged = DayRecord(
         date: date,
-        outcome: required.isNotEmpty && done.containsAll(required)
+        // A day with nothing required (e.g. Sabbath rest with no
+        // required anchors placed) is not a miss: containsAll of
+        // the empty set is true, so it completes vacuously.
+        outcome: done.containsAll(required)
             ? DayOutcome.completed
             : DayOutcome.missed,
         completedAnchorIds: done,
@@ -205,8 +222,13 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
       } else {
         _records = next;
       }
-      await _store.saveDayRecords(next);
-      auditLog.record(AuditCategory.contract, 'missed_days_materialised');
+      final bool persisted = await _store.saveDayRecords(next);
+      auditLog.record(
+        AuditCategory.contract,
+        persisted
+            ? 'missed_days_materialised'
+            : 'missed_days_materialised_not_persisted',
+      );
     }
   }
 
@@ -560,7 +582,21 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         todayOutcome: DayOutcome.pending,
       );
     }
-    return evaluateStreak(_records, _today);
+    // Only contract days up to today: a pre-contract record must
+    // not extend/break the streak, and a future-dated record
+    // (date moved backwards after a completion) must not crash
+    // the build through evaluateStreak's future-record rejection.
+    final DateTime today = _today;
+    return evaluateStreak(
+      _records
+          .where(
+            (DayRecord record) =>
+                !record.date.isBefore(contract.startDate) &&
+                !record.date.isAfter(today),
+          )
+          .toList(),
+      today,
+    );
   }
 
   void _completeAnchor(String anchorId) {
@@ -576,8 +612,15 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     CompletionGate gate;
     if (anchorId.startsWith('deep_work:')) {
       final String label = anchorId.substring('deep_work:'.length);
-      DeepWorkBlock? block;
-      for (final DeepWorkBlock candidate in contract.deepWorkBlocks) {
+      // Gate on the PLACED block (what the Today row shows), not
+      // the contract block's desired start: placement can shift a
+      // block, and gating on the unplaced window silently rejected
+      // taps the UI had just allowed, so the count never moved.
+      PlacedDeepWork? block;
+      for (final PlacedDeepWork candidate in generateAnchoredDeepWork(
+        contract,
+        _today,
+      )) {
         if (candidate.label == label) {
           block = candidate;
           break;
@@ -625,13 +668,8 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
       ...today.completedAnchorIds,
       anchorId,
     };
-    final Set<String> required = <String>{
-      for (final Anchor anchor in schedule.anchors)
-        if (anchor.isRequired) anchor.id,
-      for (final DeepWorkBlock block in contract.deepWorkBlocks)
-        'deep_work:${block.label}',
-    };
-    final bool allDone = required.isNotEmpty && completed.containsAll(required);
+    final Set<String> required = _requiredIdsFor(contract, _today);
+    final bool allDone = completed.containsAll(required);
     final DayRecord updated = DayRecord(
       date: today.date,
       outcome: allDone ? DayOutcome.completed : DayOutcome.pending,
@@ -644,7 +682,17 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         updated,
       ];
     });
-    unawaited(_store.saveDayRecords(_records));
+    unawaited(
+      _store.saveDayRecords(_records).then((bool persisted) {
+        if (!persisted) {
+          auditLog.record(
+            AuditCategory.contract,
+            'day_record_not_persisted',
+            detail: anchorId,
+          );
+        }
+      }),
+    );
     // Offline-first: the encrypted local record above is the truth.
     // The dormant backend queue only runs if a backend is configured.
     final DateTime completedAtUtc =
@@ -659,12 +707,17 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         ),
       );
     }
-    final int deepWorkMinutes = contract.deepWorkBlocks
+    // Placed durations (a truncated block counts what was placed,
+    // not the full contract duration).
+    final int deepWorkMinutes = generateAnchoredDeepWork(contract, _today)
         .where(
-          (DeepWorkBlock block) =>
+          (PlacedDeepWork block) =>
               completed.contains('deep_work:${block.label}'),
         )
-        .fold(0, (int sum, DeepWorkBlock block) => sum + block.durationMinutes);
+        .fold(
+          0,
+          (int sum, PlacedDeepWork block) => sum + block.durationMinutes,
+        );
     // Gaming minutes come from the native usage breakdown, never a
     // hardcoded 0 (UI-03): the server scorecard must see real use.
     if (_backend.isConfigured) {
@@ -674,7 +727,10 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
           return _backend.queueDailyMetrics(
             contractId: contract.id,
             deepWorkMinutes: deepWorkMinutes,
-            gamingMinutes: gamingMinutesToday(entries),
+            gamingMinutes: gamingMinutesToday(
+              entries,
+              packages: contract.gamingApps,
+            ),
             contractLocalDate: _today,
             recordedAtUtc: completedAtUtc,
           );
@@ -919,6 +975,10 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         serverVerified: _authoritativeTime.hasAttestation,
         today: _contractLocalNow,
         customLockEndEpochMs: _customLockEndEpochMs,
+        platform: _platform,
+        onOpenAnalytics: () => setState(() => _tab = 1),
+        onOpenLocked: () => setState(() => _tab = 2),
+        onOpenBlocker: () => setState(() => _tab = 3),
         onStartCustomLock: (int minutes) async {
           final int end = await _store.startCustomLock(minutes);
           if (mounted) {

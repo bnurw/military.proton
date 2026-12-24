@@ -74,9 +74,14 @@ final class MilitaryProtonBridge {
                 self.defaults?.removeObject(forKey: "tamper_events")
                 result(nil)
             case "getLocation", "getUsageBreakdown", "getInstalledApps",
-                 "getUsageHistoryDays":
-                // No iOS equivalent is claimed: usage is Apple-opaque.
-                result(call.method == "getLocation" ? nil : [])
+                 "getUsageHistoryDays", "getBlockedNotificationCountToday":
+                // No iOS equivalent is claimed: usage is Apple-opaque
+                // and iOS gives no notification-interception count.
+                // nil = unknown, never a fabricated zero.
+                result(
+                    call.method == "getLocation" ||
+                    call.method == "getBlockedNotificationCountToday"
+                        ? nil : [])
             case "requestExactAlarm":
                 // No iOS equivalent: DeviceActivity schedules are
                 // system-managed; nothing to grant. Honest no-op.

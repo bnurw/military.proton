@@ -80,6 +80,13 @@ abstract final class PolicyMethod {
   /// Empty on iOS / without usage access.
   static const String getUsageHistoryDays = 'getUsageHistoryDays';
 
+  /// Distinct notifications suppressed today (contract timezone),
+  /// counted natively by the notification listener and persisted
+  /// encrypted; resets when the contract-local date changes.
+  /// Returns int. Null/unimplemented means unknown, never zero.
+  static const String getBlockedNotificationCountToday =
+      'getBlockedNotificationCountToday';
+
   /// Native tamper events since last clear:
   /// `[{kind, detectedAtEpochMs, detail}]`.
   static const String getTamperEvents = 'getTamperEvents';

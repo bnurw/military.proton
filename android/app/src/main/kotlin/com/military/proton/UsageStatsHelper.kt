@@ -29,12 +29,12 @@ object UsageStatsHelper {
      * wall clock only timestamps the underlying usage buckets, which is
      * an Android platform limit documented in the audit.
      */
-    fun foregroundMinutes(
+    fun foregroundMillis(
         context: Context,
         startMs: Long,
         packages: Set<String>? = null,
         endMs: Long = System.currentTimeMillis(),
-    ): Map<String, Int> {
+    ): Map<String, Long> {
         if (!hasUsageAccess(context)) return emptyMap()
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE)
             as UsageStatsManager
@@ -48,25 +48,37 @@ object UsageStatsHelper {
             if (stat.totalTimeInForeground <= 0) continue
             totals[pkg] = (totals[pkg] ?: 0L) + stat.totalTimeInForeground
         }
-        return totals.mapValues { (it.value / 60_000L).toInt() }
+        return totals
     }
 
+    fun foregroundMinutes(
+        context: Context,
+        startMs: Long,
+        packages: Set<String>? = null,
+        endMs: Long = System.currentTimeMillis(),
+    ): Map<String, Int> = foregroundMillis(context, startMs, packages, endMs)
+        .mapValues { (it.value / 60_000L).toInt() }
+
+    // Totals sum milliseconds BEFORE converting to minutes:
+    // truncating each package first undercounted the cap total
+    // (two games at 90s each read as 1+1=2 minutes, not 3; a game
+    // under 60s read as 0 and never moved the cap at all).
     fun foregroundMinutesToday(
         context: Context, policy: Policy, packages: Set<String>,
     ): Int {
         val now = policy.effectiveNowMs(context) ?: return 0
-        return foregroundMinutes(
+        return (foregroundMillis(
             context, dayStartEpochMs(policy.timezoneId, now), packages, now,
-        ).values.sum()
+        ).values.sum() / 60_000L).toInt()
     }
 
     fun foregroundMinutesWeek(
         context: Context, policy: Policy, packages: Set<String>,
     ): Int {
         val now = policy.effectiveNowMs(context) ?: return 0
-        return foregroundMinutes(
+        return (foregroundMillis(
             context, weekStartEpochMs(policy.timezoneId, now), packages, now,
-        ).values.sum()
+        ).values.sum() / 60_000L).toInt()
     }
 
     /**
@@ -152,15 +164,22 @@ object UsageStatsHelper {
             context, weekStartEpochMs(timezoneId, now), null, now,
         )
         val gaming = policy?.gamingPackages ?: emptySet()
-        return today.entries
-            .map { (pkg, minutes) ->
+        // Union of today and week keys: iterating today only dropped
+        // apps used earlier this week but not today, so the Dart
+        // gaming-week total undercounted against the native cap.
+        return (today.keys + week.keys)
+            .map { pkg ->
+                val minutesToday = today[pkg] ?: 0
                 AppUsage(
                     packageName = pkg,
-                    minutesToday = minutes,
-                    minutesWeek = week[pkg] ?: minutes,
+                    minutesToday = minutesToday,
+                    minutesWeek = week[pkg] ?: minutesToday,
                     isGaming = pkg in gaming || isGameCategory(context, pkg),
                 )
             }
-            .sortedByDescending { it.minutesToday }
+            .sortedWith(
+                compareByDescending<AppUsage> { it.minutesToday }
+                    .thenByDescending { it.minutesWeek }
+            )
     }
 }

@@ -1,6 +1,5 @@
 package com.military.proton
 
-import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -51,10 +50,13 @@ class NotificationBlockerService : NotificationListenerService() {
         )
         if (!suppress) return
         cancelNotification(sbn.key)
-        val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val count = prefs.getInt(KEY_CANCELLED_COUNT, 0) + 1
-        prefs.edit().putInt(KEY_CANCELLED_COUNT, count).apply()
-        Log.i(TAG, "Cancelled notification from $pkg (total $count)")
+        // Today-only, encrypted, deduped by key + original post
+        // time so updates of one notification count once. See
+        // BlockedNotificationCounter.
+        val count = BlockedNotificationCounter.recordBlocked(
+            this, policy, "${sbn.key}|${sbn.postTime}",
+        )
+        Log.i(TAG, "Cancelled notification from $pkg (today $count)")
     }
 
     override fun onListenerConnected() {
@@ -73,7 +75,5 @@ class NotificationBlockerService : NotificationListenerService() {
 
     companion object {
         private const val TAG = "MilitaryProtonNotif"
-        const val PREFS = "military_proton_stats"
-        const val KEY_CANCELLED_COUNT = "cancelled_notification_count"
     }
 }

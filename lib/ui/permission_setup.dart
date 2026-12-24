@@ -16,6 +16,16 @@ import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 
+/// Hard permissions that get a drawn visual guide on their detail
+/// page. The rest are one obvious switch and stay text-only.
+enum _DiagramKind {
+  accessibility,
+  notificationAccess,
+  usageAccess,
+  deviceAdmin,
+  battery,
+}
+
 /// One guided permission row definition.
 class _PermissionStep {
   const _PermissionStep({
@@ -25,6 +35,7 @@ class _PermissionStep {
     required this.granted,
     required this.request,
     required this.steps,
+    this.diagram,
   });
 
   final String label;
@@ -36,6 +47,10 @@ class _PermissionStep {
   /// Step-by-step how to turn this permission on (Nur: each
   /// permission has its own page explaining exactly this).
   final List<String> steps;
+
+  /// Drawn settings diagram shown above [steps], when this
+  /// permission is one of the hard ones to find.
+  final _DiagramKind? diagram;
 }
 
 /// Guided permission setup with live status and recheck on resume.
@@ -77,6 +92,7 @@ class _PermissionSetupState extends State<PermissionSetup>
     _PermissionStep(
       label: 'Accessibility blocker',
       icon: CustomIconName.eye,
+      diagram: _DiagramKind.accessibility,
       why: 'Watches which app is open. In locked time it puts the lock screen over blocked apps.',
       granted: (BlockerStatus s) => s.accessibilityEnabled,
       request: (BlockerPlatform p) => p.requestAccessibility(),
@@ -91,6 +107,7 @@ class _PermissionSetupState extends State<PermissionSetup>
     _PermissionStep(
       label: 'Notification access',
       icon: CustomIconName.bellOff,
+      diagram: _DiagramKind.notificationAccess,
       why: 'Keeps notifications silent in locked time. Emergency, alarm and bank codes always come through.',
       granted: (BlockerStatus s) => s.notificationAccessEnabled,
       request: (BlockerPlatform p) => p.requestNotificationAccess(),
@@ -104,6 +121,7 @@ class _PermissionSetupState extends State<PermissionSetup>
     _PermissionStep(
       label: 'Usage access',
       icon: CustomIconName.chart,
+      diagram: _DiagramKind.usageAccess,
       why: 'Counts how long each game runs, so your daily and weekly gaming limit is exact.',
       granted: (BlockerStatus s) => s.usageAccessEnabled,
       request: (BlockerPlatform p) => p.requestUsageAccess(),
@@ -130,6 +148,7 @@ class _PermissionSetupState extends State<PermissionSetup>
     _PermissionStep(
       label: 'Device admin (uninstall guard)',
       icon: CustomIconName.shield,
+      diagram: _DiagramKind.deviceAdmin,
       why: 'Stops the app being uninstalled in a weak moment. Emergency use is never affected.',
       granted: (BlockerStatus s) => s.deviceAdminEnabled,
       request: (BlockerPlatform p) => p.requestDeviceAdmin(),
@@ -168,6 +187,7 @@ class _PermissionSetupState extends State<PermissionSetup>
     _PermissionStep(
       label: 'Battery exemption',
       icon: CustomIconName.battery,
+      diagram: _DiagramKind.battery,
       why: 'Keeps the lock working after a restart and stops battery saving from killing it.',
       granted: (BlockerStatus s) => s.batteryExempt,
       request: (BlockerPlatform p) => p.requestBatteryExemption(),
@@ -709,6 +729,10 @@ class _PermissionDetailPageState extends State<_PermissionDetailPage>
                   AppSpacing.xl,
                 ),
                 children: <Widget>[
+                  if (step.diagram != null) ...<Widget>[
+                    _PermissionDiagram(step.diagram!),
+                    const SizedBox(height: AppSpacing.xl),
+                  ],
                   const Text('How to turn it on', style: AppType.sectionTitle),
                   const SizedBox(height: AppSpacing.lg),
                   for (int i = 0; i < step.steps.length; i++)
@@ -758,6 +782,726 @@ class _PermissionDetailPageState extends State<_PermissionDetailPage>
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// In-app drawn guide for a hard permission: a flat white/black
+/// phone showing the settings screen, the exact row ringed in
+/// black, its switch already On, and a hand-drawn arrow saying
+/// where to tap. Drawn with widgets and one [CustomPainter]; no
+/// images, no emoji, custom icons only. It sits above the numbered
+/// steps, which stay the written source of truth.
+class _PermissionDiagram extends StatelessWidget {
+  const _PermissionDiagram(this.kind);
+
+  final _DiagramKind kind;
+
+  @override
+  Widget build(BuildContext context) {
+    final (String semantics, Widget drawing) = switch (kind) {
+      _DiagramKind.accessibility => (
+        'Diagram. First, in App info, tap the three dots at the top, '
+            'then Allow restricted settings. Then in Accessibility, '
+            'turn the Military Proton blocker switch On.',
+        _accessibility(),
+      ),
+      _DiagramKind.notificationAccess => (
+        'Diagram. In Notification access, find Military Proton and '
+            'turn its switch On.',
+        _singlePhone(
+          title: 'Notification access',
+          captionWord: 'Find',
+          caption: 'Military Proton in the list, then turn it On.',
+          rows: const <Widget>[
+            _DiagramRow(
+              icon: CustomIconName.bell,
+              label: 'Messages',
+              trailing: _DiagramToggle(on: false),
+            ),
+            _DiagramRow(
+              icon: CustomIconName.bellOff,
+              label: 'Military Proton',
+              highlighted: true,
+              trailing: _DiagramToggle(on: true),
+            ),
+            _TapHere(),
+            _DiagramRow(
+              icon: CustomIconName.layers,
+              label: 'Photos',
+              trailing: _DiagramToggle(on: false),
+            ),
+          ],
+        ),
+      ),
+      _DiagramKind.usageAccess => (
+        'Diagram. In Usage access, find Military Proton and turn '
+            'Allow usage access On.',
+        _singlePhone(
+          title: 'Usage access',
+          captionWord: 'Find',
+          caption: 'Military Proton in the list, then turn it On.',
+          rows: const <Widget>[
+            _DiagramRow(
+              icon: CustomIconName.gamepad,
+              label: 'Game',
+              trailing: _DiagramToggle(on: false),
+            ),
+            _DiagramRow(
+              icon: CustomIconName.chart,
+              label: 'Military Proton',
+              sublabel: 'Allow usage access',
+              highlighted: true,
+              trailing: _DiagramToggle(on: true),
+            ),
+            _TapHere(),
+            _DiagramRow(
+              icon: CustomIconName.clock,
+              label: 'Browser',
+              trailing: _DiagramToggle(on: false),
+            ),
+          ],
+        ),
+      ),
+      _DiagramKind.deviceAdmin => (
+        'Diagram. On the Device admin screen, read it, then tap the '
+            'black Activate button at the bottom.',
+        _singlePhone(
+          title: 'Device admin',
+          captionWord: 'Then',
+          caption: 'Read the screen, then tap Activate.',
+          rows: const <Widget>[
+            SizedBox(height: AppSpacing.sm),
+            Center(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.fromBorderSide(
+                    BorderSide(color: AppColors.textPrimary, width: 1.8),
+                  ),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: CustomIcon(CustomIconName.shield, size: 30),
+                ),
+              ),
+            ),
+            SizedBox(height: AppSpacing.md),
+            Center(
+              child: Text(
+                'Military Proton',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ),
+            SizedBox(height: AppSpacing.md),
+            _TextLine(widthFactor: 0.92),
+            SizedBox(height: 7),
+            _TextLine(widthFactor: 0.78),
+            SizedBox(height: 7),
+            _TextLine(widthFactor: 0.55),
+            SizedBox(height: AppSpacing.lg),
+            _DiagramButton(label: 'Cancel', filled: false),
+            SizedBox(height: AppSpacing.sm),
+            _DiagramButton(label: 'Activate', filled: true, ringed: true),
+            _TapHere(),
+          ],
+        ),
+      ),
+      _DiagramKind.battery => (
+        'Diagram. In Battery, choose Don\'t optimize or '
+            'Unrestricted for Military Proton, then tap Done.',
+        _singlePhone(
+          title: 'Battery',
+          captionWord: 'Choose',
+          caption: 'Don\'t optimize or Unrestricted, then Done.',
+          rows: const <Widget>[
+            _DiagramRow(
+              icon: CustomIconName.battery,
+              label: 'Military Proton',
+              sublabel: 'Battery use',
+            ),
+            SizedBox(height: AppSpacing.md),
+            _DiagramOption(label: 'Optimized', selected: false),
+            SizedBox(height: AppSpacing.sm),
+            _DiagramOption(
+              label: 'Don\'t optimize / Unrestricted',
+              selected: true,
+              highlighted: true,
+            ),
+            _TapHere(),
+            SizedBox(height: AppSpacing.md),
+            _DiagramButton(label: 'Done', filled: true),
+          ],
+        ),
+      ),
+    };
+    return Semantics(
+      label: semantics,
+      child: ExcludeSemantics(child: drawing),
+    );
+  }
+
+  /// Accessibility needs two screens: the restricted-settings
+  /// unlock in App info first, then the switch itself. Two small
+  /// phones side by side, read left to right.
+  Widget _accessibility() {
+    return const Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              _DiagramPhone(
+                title: 'App info',
+                trailing: _RingedDots(),
+                children: <Widget>[
+                  _DiagramRow(
+                    icon: CustomIconName.shieldPlain,
+                    label: 'Military Proton',
+                  ),
+                  SizedBox(height: AppSpacing.md),
+                  Padding(
+                    padding: EdgeInsets.only(left: 22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        _DiagramRow(label: 'Uninstall'),
+                        _DiagramRow(
+                          label: 'Allow restricted settings',
+                          highlighted: true,
+                        ),
+                        _TapHere(),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              _DiagramCaption(
+                word: 'First',
+                text:
+                    'Three dots at the top, then '
+                    'Allow restricted settings.',
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(2, 118, 2, 0),
+          child: CustomIcon(CustomIconName.chevronRight, size: 18),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              _DiagramPhone(
+                title: 'Accessibility',
+                children: <Widget>[
+                  _DiagramRow(
+                    icon: CustomIconName.eye,
+                    label: 'Other app',
+                    trailing: _DiagramToggle(on: false),
+                  ),
+                  SizedBox(height: AppSpacing.sm),
+                  _DiagramRow(
+                    icon: CustomIconName.eye,
+                    label: 'Military Proton blocker',
+                    highlighted: true,
+                    trailing: _DiagramToggle(on: true),
+                  ),
+                  _TapHere(),
+                  _DiagramRow(
+                    icon: CustomIconName.eye,
+                    label: 'Another app',
+                    trailing: _DiagramToggle(on: false),
+                  ),
+                ],
+              ),
+              _DiagramCaption(
+                word: 'Then',
+                text: 'Turn the switch On and tap Allow.',
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _singlePhone({
+    required String title,
+    required String captionWord,
+    required String caption,
+    required List<Widget> rows,
+  }) {
+    return Center(
+      child: SizedBox(
+        width: 238,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            _DiagramPhone(title: title, children: rows),
+            _DiagramCaption(word: captionWord, text: caption),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The phone itself: black outline, white screen, speaker slit,
+/// settings title. Flat; the outline is the only frame.
+class _DiagramPhone extends StatelessWidget {
+  const _DiagramPhone({
+    required this.title,
+    required this.children,
+    this.trailing,
+  });
+
+  final String title;
+  final List<Widget> children;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border.all(color: AppColors.textPrimary, width: 2),
+        borderRadius: BorderRadius.circular(26),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Center(
+            child: Container(
+              width: 44,
+              height: 5,
+              decoration: BoxDecoration(
+                color: AppColors.textPrimary,
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              if (trailing != null) trailing!,
+            ],
+          ),
+          const SizedBox(height: 10),
+          ...children,
+        ],
+      ),
+    );
+  }
+}
+
+/// One settings row inside the drawn phone. The row to tap is
+/// ringed in black on a light grey fill; the rest stay quiet
+/// behind a hairline.
+class _DiagramRow extends StatelessWidget {
+  const _DiagramRow({
+    required this.label,
+    this.icon,
+    this.sublabel,
+    this.highlighted = false,
+    this.trailing,
+  });
+
+  final String label;
+  final CustomIconName? icon;
+  final String? sublabel;
+  final bool highlighted;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      decoration: highlighted
+          ? BoxDecoration(
+              color: AppColors.surfaceRaised,
+              border: Border.all(color: AppColors.textPrimary, width: 1.8),
+              borderRadius: BorderRadius.circular(AppRadii.sm),
+            )
+          : const BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: AppColors.border, width: 0.7),
+              ),
+            ),
+      child: Row(
+        children: <Widget>[
+          if (icon != null) ...<Widget>[
+            CustomIcon(
+              icon!,
+              size: 18,
+              color: highlighted ? AppColors.textPrimary : AppColors.textMuted,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.3,
+                    fontWeight: highlighted ? FontWeight.w700 : FontWeight.w500,
+                    color: highlighted
+                        ? AppColors.textPrimary
+                        : AppColors.textSecondary,
+                  ),
+                ),
+                if (sublabel != null)
+                  Text(
+                    sublabel!,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      height: 1.3,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (trailing != null) ...<Widget>[
+            const SizedBox(width: 6),
+            trailing!,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A drawn switch, shown already On for the target row so the
+/// finished state is what the eye remembers.
+class _DiagramToggle extends StatelessWidget {
+  const _DiagramToggle({required this.on});
+
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 36,
+      height: 21,
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: on ? AppColors.accent : AppColors.border,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      child: Align(
+        alignment: on ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          width: 17,
+          height: 17,
+          decoration: BoxDecoration(
+            color: AppColors.onAccent,
+            shape: BoxShape.circle,
+            border: on
+                ? null
+                : Border.all(color: AppColors.textMuted, width: 0.7),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The three-dot menu button, ringed because that is the tap
+/// people miss.
+class _RingedDots extends StatelessWidget {
+  const _RingedDots();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+      decoration: BoxDecoration(
+        border: Border.all(color: AppColors.textPrimary, width: 1.8),
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          for (int i = 0; i < 3; i++) ...<Widget>[
+            if (i > 0) const SizedBox(height: 2.5),
+            Container(
+              width: 3.5,
+              height: 3.5,
+              decoration: const BoxDecoration(
+                color: AppColors.textPrimary,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A radio choice inside the drawn phone (battery options).
+class _DiagramOption extends StatelessWidget {
+  const _DiagramOption({
+    required this.label,
+    required this.selected,
+    this.highlighted = false,
+  });
+
+  final String label;
+  final bool selected;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      decoration: highlighted
+          ? BoxDecoration(
+              color: AppColors.surfaceRaised,
+              border: Border.all(color: AppColors.textPrimary, width: 1.8),
+              borderRadius: BorderRadius.circular(AppRadii.sm),
+            )
+          : const BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: AppColors.border, width: 0.7),
+              ),
+            ),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 18,
+            height: 18,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: selected ? AppColors.textPrimary : AppColors.textMuted,
+                width: 1.8,
+              ),
+            ),
+            child: selected
+                ? Center(
+                    child: Container(
+                      width: 9,
+                      height: 9,
+                      decoration: const BoxDecoration(
+                        color: AppColors.textPrimary,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  )
+                : null,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.3,
+                fontWeight: highlighted ? FontWeight.w700 : FontWeight.w500,
+                color: highlighted
+                    ? AppColors.textPrimary
+                    : AppColors.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A drawn settings button. [ringed] adds an outer black ring
+/// around the filled button that must be tapped.
+class _DiagramButton extends StatelessWidget {
+  const _DiagramButton({
+    required this.label,
+    required this.filled,
+    this.ringed = false,
+  });
+
+  final String label;
+  final bool filled;
+  final bool ringed;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget button = Container(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: filled ? AppColors.accent : AppColors.surface,
+        border: filled ? null : Border.all(color: AppColors.border, width: 0.7),
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: filled ? AppColors.onAccent : AppColors.textSecondary,
+        ),
+      ),
+    );
+    if (!ringed) {
+      return button;
+    }
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        border: Border.all(color: AppColors.textPrimary, width: 1.8),
+        borderRadius: BorderRadius.circular(AppRadii.md),
+      ),
+      child: button,
+    );
+  }
+}
+
+/// A grey bar standing in for a line of system text the user
+/// reads on the real screen (device admin explanation).
+class _TextLine extends StatelessWidget {
+  const _TextLine({required this.widthFactor});
+
+  final double widthFactor;
+
+  @override
+  Widget build(BuildContext context) {
+    return FractionallySizedBox(
+      alignment: Alignment.centerLeft,
+      widthFactor: widthFactor,
+      child: Container(
+        height: 6,
+        decoration: BoxDecoration(
+          color: AppColors.border,
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+        ),
+      ),
+    );
+  }
+}
+
+/// Hand-drawn arrow plus words, under the ringed row or button:
+/// this is the tap.
+class _TapHere extends StatelessWidget {
+  const _TapHere();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.only(top: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: <Widget>[
+          CustomPaint(size: Size(30, 22), painter: _TapArrowPainter()),
+          SizedBox(width: 4),
+          Text(
+            'Tap here',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Curved arrow sweeping up to the ringed target.
+class _TapArrowPainter extends CustomPainter {
+  const _TapArrowPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint stroke = Paint()
+      ..color = AppColors.textPrimary
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final Path curve = Path()
+      ..moveTo(3, size.height - 2)
+      ..quadraticBezierTo(size.width - 6, size.height - 2, size.width - 5, 5);
+    canvas.drawPath(curve, stroke);
+    final Path head = Path()
+      ..moveTo(size.width - 13, 4)
+      ..lineTo(size.width - 5, 4)
+      ..lineTo(size.width - 5, 12);
+    canvas.drawPath(head, stroke);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// One-line caption under a drawn phone: a small black word chip
+/// (First / Then / Find / Choose) and what it means.
+class _DiagramCaption extends StatelessWidget {
+  const _DiagramCaption({required this.word, required this.text});
+
+  final String word;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(
+              color: AppColors.selectedFill,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              word,
+              style: const TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.onAccent,
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                text,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  height: 1.35,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

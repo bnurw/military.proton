@@ -55,17 +55,30 @@ class UsageEntry {
   }
 }
 
+/// Whether [entry] counts toward the gaming total. With [packages]
+/// (the contract's gaming apps) membership decides, matching the
+/// native cap exactly. Without it, the native gaming flag decides —
+/// that flag also covers Android game-category apps the user never
+/// put under the cap, so cap meters and metrics must pass
+/// [packages] or they read higher than enforcement.
+bool _countsAsGaming(UsageEntry entry, Set<String>? packages) {
+  if (packages == null) {
+    return entry.isGaming;
+  }
+  return packages.contains(entry.packageName.trim().toLowerCase());
+}
+
 /// Total gaming minutes today across [entries].
-int gamingMinutesToday(List<UsageEntry> entries) {
+int gamingMinutesToday(List<UsageEntry> entries, {Set<String>? packages}) {
   return entries
-      .where((UsageEntry entry) => entry.isGaming)
+      .where((UsageEntry entry) => _countsAsGaming(entry, packages))
       .fold(0, (int sum, UsageEntry entry) => sum + entry.minutesToday);
 }
 
 /// Total gaming minutes this week across [entries].
-int gamingMinutesWeek(List<UsageEntry> entries) {
+int gamingMinutesWeek(List<UsageEntry> entries, {Set<String>? packages}) {
   return entries
-      .where((UsageEntry entry) => entry.isGaming)
+      .where((UsageEntry entry) => _countsAsGaming(entry, packages))
       .fold(0, (int sum, UsageEntry entry) => sum + entry.minutesWeek);
 }
 

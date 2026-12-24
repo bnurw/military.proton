@@ -1,17 +1,21 @@
-/// Today Command Center: live countdown to the next anchor, active
-/// deep-work single-task view, daily non-negotiable checklist, and the
-/// morning lock indicator.
+/// Today Command Center: live lock state and period, custom lock,
+/// notification silence, permission status, gaming time used, next
+/// anchor, deep work, streak/day, and the daily checklist — one flat
+/// ledger of live rows, each opening the tab that owns its detail.
 ///
 /// Calm by design — no confetti, no badges, no streak flames. A broken
-/// streak is stated plainly and permanently. Layout is zero-scroll by
-/// goal: everything essential fits one screen; the list only scrolls
-/// on short displays.
+/// streak is stated plainly and permanently. Every number is real:
+/// permission and gaming rows read the native layer, and an unknown
+/// value is stated as unknown, never shown as granted or zero.
 library;
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../data/contract_store.dart';
+import '../data/policy_adapter.dart';
+import '../domain/analytics.dart';
 import '../domain/anchors.dart';
 import '../domain/completion.dart';
 import '../domain/contract.dart';
@@ -38,6 +42,10 @@ class TodayScreen extends StatefulWidget {
     this.onOpenLockOverlay,
     this.customLockEndEpochMs = 0,
     this.onStartCustomLock,
+    this.platform,
+    this.onOpenAnalytics,
+    this.onOpenLocked,
+    this.onOpenBlocker,
   });
 
   /// The signed contract.
@@ -76,17 +84,43 @@ class TodayScreen extends StatefulWidget {
   /// epoch ms. Tighten-only: cannot cancel or shorten.
   final Future<int> Function(int minutes)? onStartCustomLock;
 
+  /// Native bridge for live permission status and gaming time used.
+  /// Null (tests, previews) shows those rows as not checked here —
+  /// never as granted or zero.
+  final BlockerPlatform? platform;
+
+  /// Opens the Analytics tab (streak, gaming detail). Null hides
+  /// the chevron on rows that would open it.
+  final VoidCallback? onOpenAnalytics;
+
+  /// Opens the Locked tab (contract rules: lock periods, silent
+  /// windows, caps, deep-work blocks).
+  final VoidCallback? onOpenLocked;
+
+  /// Opens the Blocker tab (permissions, enforcement state).
+  final VoidCallback? onOpenBlocker;
+
   @override
   State<TodayScreen> createState() => _TodayScreenState();
 }
 
-class _TodayScreenState extends State<TodayScreen> {
+class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   late DateTime _now;
   Timer? _timer;
+
+  /// Live native status; null until the first check lands.
+  BlockerStatus? _status;
+
+  /// Live per-app usage; null until the first check lands.
+  List<UsageEntry>? _usage;
+
+  /// The native check failed: rows say so instead of guessing.
+  bool _liveCheckFailed = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _now = widget.today ?? DateTime.now();
     _timer = Timer.periodic(const Duration(seconds: 1), (Timer timer) {
       if (!mounted) {
@@ -94,6 +128,42 @@ class _TodayScreenState extends State<TodayScreen> {
       }
       setState(() => _now = _now.add(const Duration(seconds: 1)));
     });
+    unawaited(_refreshLive());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Returning from system settings: permissions and usage may
+    // have changed while the app was away, so re-read them.
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshLive());
+    }
+  }
+
+  /// Reads permission status and gaming usage from the native
+  /// layer, the same sources the Blocker and Analytics tabs use.
+  Future<void> _refreshLive() async {
+    final BlockerPlatform? platform = widget.platform;
+    if (platform == null) {
+      return;
+    }
+    try {
+      final BlockerStatus status = await platform.getStatus();
+      final List<UsageEntry> usage = await platform.getUsageBreakdown();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _status = status;
+        _usage = usage;
+        _liveCheckFailed = false;
+      });
+    } on ContractStoreException {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _liveCheckFailed = true);
+    }
   }
 
   @override
@@ -107,6 +177,7 @@ class _TodayScreenState extends State<TodayScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }
@@ -143,6 +214,283 @@ class _TodayScreenState extends State<TodayScreen> {
       milliseconds: end - DateTime.now().millisecondsSinceEpoch,
     );
     widget.onOpenLockOverlay?.call('Custom lock', remaining);
+  }
+
+  String _periodText(int startMinute, int endMinute) {
+    return '${formatMinute12(startMinute)} – '
+        '${formatMinute12(endMinute)}';
+  }
+
+  /// Lock state for right now: custom lock first, then the active
+  /// scheduled lock period, then the next one. Scheduled periods
+  /// are the native locked windows — required-anchor windows at
+  /// their enforced length ([anchorLockDuration], the same value
+  /// the native projection uses) plus placed deep-work blocks.
+  /// The morning lock keeps its stated period (first anchor until
+  /// the next anchor) while it is the active hero state.
+  ({String subtitle, bool locked}) _lockState({
+    required DisciplineContract contract,
+    required AnchorSchedule schedule,
+    required List<PlacedDeepWork> placed,
+    required int nowMinute,
+    required bool morningLock,
+    required int morningStart,
+    required int morningEnd,
+  }) {
+    final List<({String label, int start, int end})> periods =
+        <({String label, int start, int end})>[
+          for (final Anchor anchor in schedule.anchors)
+            if (anchor.isRequired)
+              (
+                label: anchor.name,
+                start: anchor.absoluteStartMinute,
+                end:
+                    anchor.absoluteStartMinute +
+                    anchorLockDuration(contract, schedule, anchor),
+              ),
+          for (final PlacedDeepWork block in placed)
+            (
+              label: block.label,
+              start: block.absoluteStartMinute,
+              end: block.absoluteEndMinute,
+            ),
+        ]..sort(
+          (
+            ({String label, int start, int end}) a,
+            ({String label, int start, int end}) b,
+          ) => a.start.compareTo(b.start),
+        );
+    ({String label, int start, int end})? active;
+    ({String label, int start, int end})? nextPeriod;
+    for (final ({String label, int start, int end}) period in periods) {
+      for (final int shift in const <int>[-minutesPerDay, 0, minutesPerDay]) {
+        if (period.start <= nowMinute + shift &&
+            nowMinute + shift < period.end) {
+          active = period;
+        }
+      }
+      if (nextPeriod == null && period.start > nowMinute) {
+        nextPeriod = period;
+      }
+    }
+    final String? nextText = nextPeriod != null
+        ? 'Next: ${nextPeriod.label}, '
+              '${_periodText(nextPeriod.start, nextPeriod.end)}.'
+        : periods.isEmpty
+        ? null
+        : 'Next: ${periods.first.label} tomorrow, '
+              '${_periodText(periods.first.start, periods.first.end)}.';
+    if (_customLockRemaining > Duration.zero) {
+      final DateTime end = DateTime.fromMillisecondsSinceEpoch(
+        widget.customLockEndEpochMs,
+      );
+      final String custom =
+          'Custom lock until '
+          '${formatMinute12(end.hour * 60 + end.minute)}, '
+          'emergency calls only.';
+      return (
+        subtitle: nextText == null ? custom : '$custom $nextText',
+        locked: true,
+      );
+    }
+    if (morningLock) {
+      return (
+        subtitle:
+            'In ${_dayPartLabel(morningStart).toLowerCase()} lock, '
+            '${_periodText(morningStart, morningEnd)}.',
+        locked: true,
+      );
+    }
+    if (active != null) {
+      return (
+        subtitle:
+            'In ${active.label} lock period, '
+            '${_periodText(active.start, active.end)}.',
+        locked: true,
+      );
+    }
+    final String blockedNote = contract.blockedApps.isEmpty
+        ? ''
+        : ' Blocked apps stay blocked all day.';
+    if (nextText == null) {
+      return (subtitle: 'No lock period today.$blockedNote', locked: false);
+    }
+    return (
+      subtitle: 'No lock period now. $nextText$blockedNote',
+      locked: false,
+    );
+  }
+
+  /// Notification state for right now, including when silence
+  /// starts next — not only while it is already silent.
+  String _notificationsSubtitle({
+    required DisciplineContract contract,
+    required int? silentUntil,
+    required int nowMinute,
+  }) {
+    const String emergency = 'Emergency calls and alarms still come through.';
+    if (contract.allDayNotificationBlock) {
+      return 'Silent all day (strictness 5). $emergency';
+    }
+    if (silentUntil != null) {
+      return 'Silent until ${formatMinute12(silentUntil)}. $emergency';
+    }
+    if (contract.notificationBlockWindows.isEmpty) {
+      return 'On now. No silent window is set in your contract.';
+    }
+    BlockWindow? nextWindow;
+    for (final BlockWindow window in contract.notificationBlockWindows) {
+      if (window.startMinute > nowMinute &&
+          (nextWindow == null || window.startMinute < nextWindow.startMinute)) {
+        nextWindow = window;
+      }
+    }
+    final BlockWindow upcoming =
+        nextWindow ??
+        (List<BlockWindow>.of(contract.notificationBlockWindows)..sort(
+              (BlockWindow a, BlockWindow b) =>
+                  a.startMinute.compareTo(b.startMinute),
+            ))
+            .first;
+    final String when = nextWindow == null ? ' tomorrow' : '';
+    final String label = upcoming.label.isEmpty ? '' : ' (${upcoming.label})';
+    return 'On now. Silent from '
+        '${formatMinute12(upcoming.startMinute)}$when$label.';
+  }
+
+  /// Permission row: granted count over the same eight permissions
+  /// the Blocker tab lists, naming the first one that is off.
+  ({String subtitle, bool danger}) _permissionsRow() {
+    if (widget.platform == null) {
+      return (
+        subtitle: 'Not checked here. Open Blocker for each permission.',
+        danger: false,
+      );
+    }
+    final BlockerStatus? status = _status;
+    if (status == null) {
+      return _liveCheckFailed
+          ? (
+              subtitle: 'Could not check. Open Blocker to fix permissions.',
+              danger: true,
+            )
+          : (subtitle: 'Checking permissions on this phone.', danger: false);
+    }
+    final List<(String, bool)> permissions = <(String, bool)>[
+      ('Accessibility blocker', status.accessibilityEnabled),
+      ('Notification access', status.notificationAccessEnabled),
+      ('Usage access', status.usageAccessEnabled),
+      ('Overlay permission', status.overlayEnabled),
+      ('Device admin', status.deviceAdminEnabled),
+      ('Exact alarms', status.exactAlarmEnabled),
+      ('Notifications', status.notificationsEnabled),
+      ('Battery exemption', status.batteryExempt),
+    ];
+    final int granted = permissions.where(((String, bool) p) => p.$2).length;
+    final List<String> missing = <String>[
+      for (final (String, bool) permission in permissions)
+        if (!permission.$2) permission.$1,
+    ];
+    if (missing.isEmpty) {
+      return status.policySynced
+          ? (
+              subtitle: 'All ${permissions.length} on. Policy synced.',
+              danger: false,
+            )
+          : (
+              subtitle:
+                  'All ${permissions.length} on, but the policy is '
+                  'not synced to the blocker.',
+              danger: true,
+            );
+    }
+    final bool coreMissing = status.revokedCorePermissions.isNotEmpty;
+    return (
+      subtitle:
+          '$granted of ${permissions.length} on. '
+          '${missing.first} is off.'
+          '${coreMissing ? ' Lock will not work.' : ''}',
+      danger: coreMissing,
+    );
+  }
+
+  /// Gaming row: real used time against the caps. Used time is
+  /// only claimed when usage access is granted; without it the
+  /// native breakdown is empty and zero would be invented.
+  ({String subtitle, bool danger, VoidCallback? onTap}) _gamingRow(
+    DisciplineContract contract,
+  ) {
+    final String caps =
+        'Cap ${formatDurationMinutes(contract.gamingLimitMinutes)}/day, '
+        '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week.';
+    if (contract.gamingApps.isEmpty) {
+      return (
+        subtitle: 'No gaming apps set. $caps',
+        danger: false,
+        onTap: widget.onOpenLocked,
+      );
+    }
+    if (widget.platform == null) {
+      return (
+        subtitle: 'Used time not checked here. $caps',
+        danger: false,
+        onTap: widget.onOpenAnalytics,
+      );
+    }
+    final BlockerStatus? status = _status;
+    final List<UsageEntry>? usage = _usage;
+    if (status == null || usage == null) {
+      return _liveCheckFailed
+          ? (
+              subtitle: 'Used time could not be checked. $caps',
+              danger: true,
+              onTap: widget.onOpenBlocker,
+            )
+          : (
+              subtitle: 'Checking used time on this phone. $caps',
+              danger: false,
+              onTap: widget.onOpenAnalytics,
+            );
+    }
+    if (!status.usageAccessEnabled) {
+      return (
+        subtitle: 'Usage access off, used time unknown. $caps',
+        danger: true,
+        onTap: widget.onOpenBlocker,
+      );
+    }
+    // Cap meters count the contract's gaming apps only, matching
+    // native enforcement (the native flag also covers game-category
+    // apps never put under the cap).
+    final int usedToday = gamingMinutesToday(
+      usage,
+      packages: contract.gamingApps,
+    );
+    final int usedWeek = gamingMinutesWeek(
+      usage,
+      packages: contract.gamingApps,
+    );
+    final bool capReached =
+        (contract.gamingLimitMinutes <= 0
+            ? usedToday > 0
+            : usedToday >= contract.gamingLimitMinutes) ||
+        (contract.gamingWeeklyLimitMinutes <= 0
+            ? usedWeek > 0
+            : usedWeek >= contract.gamingWeeklyLimitMinutes);
+    final String todayText = contract.gamingLimitMinutes <= 0
+        ? '${formatDurationMinutes(usedToday)} today, gaming blocked'
+        : '${formatDurationMinutes(usedToday)} of '
+              '${formatDurationMinutes(contract.gamingLimitMinutes)} today';
+    return (
+      subtitle:
+          '$todayText, '
+          '${formatDurationMinutes(usedWeek)} of '
+          '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)} '
+          'this week.'
+          '${capReached ? ' Cap reached, gaming apps locked.' : ''}',
+      danger: capReached,
+      onTap: widget.onOpenAnalytics,
+    );
   }
 
   @override
@@ -201,6 +549,52 @@ class _TodayScreenState extends State<TodayScreen> {
     final Duration lockRemaining = activeDeepWork != null
         ? _untilMinute(activeDeepWork.endMinute)
         : _untilMinute(morningEnd);
+    final ({String subtitle, bool locked}) lockState = _lockState(
+      contract: contract,
+      schedule: schedule,
+      placed: placed,
+      nowMinute: nowMinute,
+      morningLock: morningLock,
+      morningStart: morningStart,
+      morningEnd: morningEnd,
+    );
+    final ({String subtitle, bool danger}) permissions = _permissionsRow();
+    final ({String subtitle, bool danger, VoidCallback? onTap}) gaming =
+        _gamingRow(contract);
+    // Checklist summary over exactly the rows shown below.
+    final List<String> checklistIds = <String>[
+      for (final Anchor anchor in schedule.anchors) anchor.id,
+      for (final PlacedDeepWork block in placed) 'deep_work:${block.label}',
+    ];
+    final List<String> requiredIds = <String>[
+      for (final Anchor anchor in requiredAnchors) anchor.id,
+      for (final PlacedDeepWork block in placed) 'deep_work:${block.label}',
+    ];
+    final int checklistDone = checklistIds
+        .where(widget.completedAnchorIds.contains)
+        .length;
+    final int requiredLeft = requiredIds
+        .where((String id) => !widget.completedAnchorIds.contains(id))
+        .length;
+    PlacedDeepWork? nextDeepWork;
+    for (final PlacedDeepWork block in placed) {
+      if (block.absoluteStartMinute > nowMinute &&
+          block.absoluteStartMinute < minutesPerDay) {
+        nextDeepWork = block;
+        break;
+      }
+    }
+    final int deepWorkDone = placed
+        .where(
+          (PlacedDeepWork block) =>
+              widget.completedAnchorIds.contains('deep_work:${block.label}'),
+        )
+        .length;
+    final bool nextAnchorTomorrow =
+        next != null && next.absoluteStartMinute <= nowMinute;
+    final DateTime customLockEnd = DateTime.fromMillisecondsSinceEpoch(
+      widget.customLockEndEpochMs,
+    );
 
     return ListView(
       // Same 24px ledger margin as onboarding and detail pages.
@@ -272,7 +666,8 @@ class _TodayScreenState extends State<TodayScreen> {
                       ? '${_dayPartLabel(morningStart)} lock, '
                             '${formatMinute12(morningStart)} – '
                             '${formatMinute12(morningEnd)}'
-                      : 'Locked now: $lockLabel',
+                      : 'Locked now: $lockLabel, '
+                            '${_periodText(activeDeepWork?.startMinute ?? morningStart, activeDeepWork?.endMinute ?? morningEnd)}',
                   style: AppType.body.copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
@@ -294,69 +689,125 @@ class _TodayScreenState extends State<TodayScreen> {
           ],
           const _Hairline(),
         ],
-        if (silentUntil != null) ...<Widget>[
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            children: <Widget>[
-              const CustomIcon(CustomIconName.bellOff),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  'Notifications silent until '
-                  '${formatMinute12(silentUntil)}. '
-                  'Emergency calls and alarms still come through.',
-                  style: AppType.bodySecondary,
-                ),
-              ),
-            ],
-          ),
-          const _Hairline(),
-        ],
         if (widget.onStartCustomLock != null) ...<Widget>[
           SettingsRow(
             icon: CustomIconName.lock,
             title: 'Custom lock',
             subtitle: _customLockRemaining > Duration.zero
-                ? 'Locked, ${_customLockRemaining.inMinutes + 1} min left. '
+                ? 'Locked until '
+                      '${formatMinute12(customLockEnd.hour * 60 + customLockEnd.minute)}, '
+                      '${_customLockRemaining.inMinutes + 1} min left. '
                       'Emergency calls only.'
                 : 'Lock everything except emergency calls',
             onTap: _openCustomLock,
           ),
         ],
+        const SectionHeader('Right now'),
+        _LiveRow(
+          icon: lockState.locked
+              ? CustomIconName.lock
+              : CustomIconName.lockOpen,
+          title: 'Lock state',
+          subtitle: lockState.subtitle,
+          onTap: widget.onOpenLocked,
+        ),
+        _LiveRow(
+          icon: silentUntil != null || contract.allDayNotificationBlock
+              ? CustomIconName.bellOff
+              : CustomIconName.bell,
+          title: 'Notifications',
+          subtitle: _notificationsSubtitle(
+            contract: contract,
+            silentUntil: silentUntil,
+            nowMinute: nowMinute,
+          ),
+          onTap: widget.onOpenLocked,
+        ),
+        _LiveRow(
+          icon: CustomIconName.shieldCheck,
+          title: 'Permissions',
+          subtitle: permissions.subtitle,
+          danger: permissions.danger,
+          onTap: widget.onOpenBlocker,
+        ),
+        _LiveRow(
+          icon: CustomIconName.gamepad,
+          title: 'Gaming today',
+          subtitle: gaming.subtitle,
+          danger: gaming.danger,
+          onTap: gaming.onTap,
+          last: true,
+        ),
         const SectionHeader('Contract'),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    dayNumber == null ? '—' : '$dayNumber',
-                    style: AppType.numeral,
-                  ),
-                  const Text(
-                    'of $contractLengthDays days',
-                    style: AppType.caption,
-                  ),
-                ],
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: widget.onOpenAnalytics,
+            child: Semantics(
+              button: widget.onOpenAnalytics != null,
+              label: dayNumber == null
+                  ? 'Outside the contract period, '
+                        '${widget.streak.currentStreak} day streak. '
+                        'Open Analytics.'
+                  : 'Day $dayNumber of $contractLengthDays, '
+                        '${widget.streak.currentStreak} day streak. '
+                        'Open Analytics.',
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            dayNumber == null ? '—' : '$dayNumber',
+                            style: AppType.numeral,
+                          ),
+                          const Text(
+                            'of $contractLengthDays days',
+                            style: AppType.caption,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(width: 0.7, height: 58, color: AppColors.border),
+                    const SizedBox(width: AppSpacing.lg),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            '${widget.streak.currentStreak}',
+                            style: AppType.numeral,
+                          ),
+                          const Text('day streak', style: AppType.caption),
+                        ],
+                      ),
+                    ),
+                    if (widget.onOpenAnalytics != null)
+                      const Padding(
+                        padding: EdgeInsets.only(top: AppSpacing.lg),
+                        child: CustomIcon(
+                          CustomIconName.chevronRight,
+                          size: 18,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-            Container(width: 0.7, height: 58, color: AppColors.border),
-            const SizedBox(width: AppSpacing.lg),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    '${widget.streak.currentStreak}',
-                    style: AppType.numeral,
-                  ),
-                  const Text('day streak', style: AppType.caption),
-                ],
-              ),
-            ),
-          ],
+          ),
+        ),
+        Text(
+          'Longest streak ${widget.streak.longestStreak} '
+          '${widget.streak.longestStreak == 1 ? 'day' : 'days'}. '
+          '${widget.streak.totalCompletedDays} '
+          '${widget.streak.totalCompletedDays == 1 ? 'day' : 'days'} '
+          'completed, ${widget.streak.totalMissedDays} missed.',
+          style: AppType.bodySecondary,
         ),
         if (widget.streak.hasBroken) ...<Widget>[
           const SizedBox(height: AppSpacing.md),
@@ -380,20 +831,66 @@ class _TodayScreenState extends State<TodayScreen> {
                 'until ${formatMinute12(activeDeepWork.endMinute)}. '
                 'One task, nothing else.',
           ),
-        ] else if (next != null) ...<Widget>[
+        ],
+        if (next != null) ...<Widget>[
           const SectionHeader('Next anchor'),
           RuleRow(
             label: next.name,
-            value: next.timeLabel,
+            value: nextAnchorTomorrow
+                ? '${next.timeLabel} tomorrow'
+                : next.timeLabel,
             valueColor: AppColors.accent,
           ),
           const SizedBox(height: AppSpacing.sm),
           CountdownText(
             remaining: _untilMinute(next.minuteOfDay),
-            label: 'until ${next.name}',
+            label:
+                'until ${next.name}'
+                '${nextAnchorTomorrow ? ' tomorrow' : ''}',
+          ),
+        ],
+        if (activeDeepWork == null) ...<Widget>[
+          const SectionHeader('Deep work'),
+          _LiveRow(
+            icon: CustomIconName.timer,
+            title: nextDeepWork?.label ?? 'No deep work left today',
+            subtitle: nextDeepWork != null
+                ? 'Next, '
+                      '${_periodText(nextDeepWork.startMinute, nextDeepWork.endMinute)} '
+                      '(${formatDurationMinutes(nextDeepWork.durationMinutes)}). '
+                      '$deepWorkDone of ${placed.length} marked done.'
+                : placed.isEmpty
+                ? contract.deepWorkBlocks.isEmpty
+                      ? 'No deep work blocks in your contract.'
+                      : schedule.flags.contains('sabbath')
+                      ? 'Sabbath rest today. No deep work placed.'
+                      : 'No deep work placed today.'
+                : '$deepWorkDone of ${placed.length} marked done today.',
+            onTap: widget.onOpenLocked,
+            last: true,
           ),
         ],
         const SectionHeader('Non-negotiables today'),
+        Text(
+          checklistIds.isEmpty
+              ? 'Nothing scheduled today.'
+              : '$checklistDone of ${checklistIds.length} done today. '
+                    '${requiredLeft == 0 ? 'All required items done.' : '$requiredLeft required still to do.'}',
+          style: AppType.bodySecondary,
+        ),
+        if (checklistIds.isNotEmpty) ...<Widget>[
+          const SizedBox(height: AppSpacing.sm),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: LinearProgressIndicator(
+              value: checklistDone / checklistIds.length,
+              minHeight: 4,
+              backgroundColor: AppColors.surfaceRaised,
+              color: AppColors.accent,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
         for (final Anchor anchor in schedule.anchors)
           _ChecklistRow(
             timeLabel: anchor.timeLabel,
@@ -437,23 +934,162 @@ class _TodayScreenState extends State<TodayScreen> {
           ),
         ],
         const SectionHeader('Restrictions in force'),
-        RuleRow(label: 'Blocked apps', value: '${contract.blockedApps.length}'),
-        RuleRow(
+        _RuleLink(
+          label: 'Blocked apps',
+          value:
+              '${contract.blockedApps.length}'
+              '${contract.blockedApps.isEmpty ? '' : ', blocked all day'}',
+          onTap: widget.onOpenLocked,
+        ),
+        _RuleLink(
           label: 'Gaming cap',
           value:
               '${formatDurationMinutes(contract.gamingLimitMinutes)}/day, '
               '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week',
+          onTap: widget.onOpenAnalytics,
         ),
-        RuleRow(
+        _RuleLink(
           label: 'Short-video block',
-          value: contract.blockShortVideo ? 'On' : 'Off',
+          value: contract.effectiveBlockShortVideo
+              ? contract.blockShortVideo
+                    ? 'On'
+                    : 'On (strictness 5)'
+              : 'Off',
+          onTap: widget.onOpenLocked,
         ),
-        RuleRow(
+        _RuleLink(
           label: 'Notification blocking',
-          value:
-              '${formatDurationMinutes(contract.notificationBlockedMinutes)}/day',
+          value: contract.allDayNotificationBlock
+              ? 'All day (strictness 5)'
+              : '${formatDurationMinutes(contract.notificationBlockedMinutes)}/day',
+          onTap: widget.onOpenLocked,
         ),
       ],
+    );
+  }
+}
+
+/// One live ledger row: plain custom symbol, title, current-value
+/// subtitle (two lines, so a state is never cut mid-sentence), and
+/// a chevron only when tapping opens the owning tab. Same flat
+/// metrics as [SettingsRow]; no card, no fill, hairline below.
+class _LiveRow extends StatelessWidget {
+  const _LiveRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.onTap,
+    this.danger = false,
+    this.last = false,
+  });
+
+  final CustomIconName icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
+
+  /// Subtitle in danger red: a state that needs action.
+  final bool danger;
+
+  /// Last row of its section: no hairline under it.
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          decoration: BoxDecoration(
+            border: last
+                ? null
+                : const Border(
+                    bottom: BorderSide(color: AppColors.border, width: 0.7),
+                  ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Tooltip(
+                message: title,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: CustomIcon(icon, size: 24),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.lg),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      title,
+                      style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.bodySecondary.copyWith(
+                        fontSize: 13,
+                        height: 1.4,
+                        color: danger ? AppColors.danger : null,
+                        fontWeight: danger ? FontWeight.w600 : null,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (onTap != null) ...<Widget>[
+                const SizedBox(width: AppSpacing.sm),
+                const Padding(
+                  padding: EdgeInsets.only(top: 2),
+                  child: CustomIcon(
+                    CustomIconName.chevronRight,
+                    size: 18,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A [RuleRow] that opens the tab owning the rule. The chevron
+/// sits beside the value; without a callback it is a plain row.
+class _RuleLink extends StatelessWidget {
+  const _RuleLink({required this.label, required this.value, this.onTap});
+
+  final String label;
+  final String value;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: RuleRow(
+          label: label,
+          value: value,
+          trailing: onTap == null
+              ? null
+              : const CustomIcon(
+                  CustomIconName.chevronRight,
+                  size: 18,
+                  color: AppColors.textMuted,
+                ),
+        ),
+      ),
     );
   }
 }

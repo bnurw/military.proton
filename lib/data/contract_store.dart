@@ -212,20 +212,39 @@ class ContractStore {
   }
 
   /// Persists day-record history (encrypted native cache).
-  Future<void> saveDayRecords(List<DayRecord> records) async {
+  ///
+  /// Returns false when the native write did not land (channel
+  /// failure or the encrypted store refused): the in-memory
+  /// fallback then holds the records only until process death, so
+  /// callers must not treat the checklist/streak as persisted.
+  /// The native side returns its write result; ignoring it (the
+  /// old behaviour) made a failed save look exactly like success.
+  Future<bool> saveDayRecords(List<DayRecord> records) async {
     _dayRecordsFallback = List<DayRecord>.unmodifiable(records);
     try {
-      await _invoke<void>(PolicyMethod.saveDayRecords, <String, Object?>{
-        'json': jsonEncode(
-          records.map((DayRecord record) => record.toJson()).toList(),
-        ),
-      });
+      final bool? written = await _invoke<bool>(
+        PolicyMethod.saveDayRecords,
+        <String, Object?>{
+          'json': jsonEncode(
+            records.map((DayRecord record) => record.toJson()).toList(),
+          ),
+        },
+      );
+      // Older native builds reply null on success.
+      return written ?? true;
     } on ContractStoreException {
-      return;
+      return false;
     }
   }
 
   /// Loads day-record history; empty when none is stored yet.
+  ///
+  /// One malformed record must not wipe the whole history (the old
+  /// behaviour: a single bad entry threw and the streak/checklist
+  /// silently reset to empty). Bad entries are skipped — that day
+  /// then reads as missed, which is honest — and duplicate dates
+  /// are merged (anchors unioned, completed > missed > pending)
+  /// instead of crashing [evaluateStreak] on its duplicate check.
   Future<List<DayRecord>> loadDayRecords() async {
     try {
       final String? stored = await _invoke<String>(PolicyMethod.loadDayRecords);
@@ -233,13 +252,43 @@ class ContractStore {
         return _dayRecordsFallback;
       }
       final Object? decoded = jsonDecode(stored);
-      if (decoded is List<Object?>) {
-        return <DayRecord>[
-          for (final Object? raw in decoded)
-            if (raw is Map<String, Object?>) DayRecord.fromJson(raw),
-        ];
+      if (decoded is! List<Object?>) {
+        return _dayRecordsFallback;
       }
-      return _dayRecordsFallback;
+      final Map<DateTime, DayRecord> byDate = <DateTime, DayRecord>{};
+      for (final Object? raw in decoded) {
+        if (raw is! Map<String, Object?>) {
+          continue;
+        }
+        final DayRecord record;
+        try {
+          record = DayRecord.fromJson(raw);
+        } on FormatException {
+          continue;
+        }
+        final DayRecord? existing = byDate[record.date];
+        if (existing == null) {
+          byDate[record.date] = record;
+          continue;
+        }
+        int rank(DayOutcome outcome) => switch (outcome) {
+          DayOutcome.completed => 2,
+          DayOutcome.missed => 1,
+          DayOutcome.pending => 0,
+        };
+        byDate[record.date] = DayRecord(
+          date: record.date,
+          outcome: rank(record.outcome) > rank(existing.outcome)
+              ? record.outcome
+              : existing.outcome,
+          completedAnchorIds: <String>{
+            ...existing.completedAnchorIds,
+            ...record.completedAnchorIds,
+          },
+        );
+      }
+      return byDate.values.toList()
+        ..sort((DayRecord a, DayRecord b) => a.date.compareTo(b.date));
     } on ContractStoreException {
       return _dayRecordsFallback;
     } on FormatException {
@@ -707,6 +756,21 @@ class BlockerPlatform {
       ];
     } on ContractStoreException {
       return const <UsageHistoryDay>[];
+    }
+  }
+
+  /// Distinct notifications the native listener suppressed today
+  /// (contract timezone), persisted encrypted natively and reset
+  /// daily. Null when the native side cannot answer (iOS / older
+  /// build): unknown is shown as unknown, never as zero.
+  Future<int?> getBlockedNotificationsToday() async {
+    try {
+      final int? count = await _invoke<int>(
+        PolicyMethod.getBlockedNotificationCountToday,
+      );
+      return count == null || count < 0 ? null : count;
+    } on ContractStoreException {
+      return null;
     }
   }
 
