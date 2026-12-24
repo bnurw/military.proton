@@ -15,6 +15,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
@@ -42,6 +43,9 @@ const Map<String, String> socialPresetApps = <String, String>{
   'X (Twitter)': 'com.twitter.android',
   'Snapchat': 'com.snapchat.android',
   'Reddit': 'com.reddit.frontpage',
+  'Messenger': 'com.facebook.orca',
+  'Telegram': 'org.telegram.messenger',
+  'Pinterest': 'com.pinterest',
 };
 
 /// The onboarding + signing flow.
@@ -126,7 +130,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           _latitudeController.text.isNotEmpty) {
         return;
       }
-      setState(() {
+      _mutate(() {
+        // A restored draft is a real earlier choice: smart
+        // suggestions must never override it.
+        _blockSelectionTouched = true;
         _faithMode = draft.faithMode;
         _strictness = draft.strictness;
         _seasonalObservance = draft.seasonalObservance;
@@ -195,8 +202,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   /// Launchable installed apps for the picker + preset filtering.
   /// Null until loaded; empty means unavailable (iOS / failure), in
   /// which case preset chips stay visible as the honest fallback.
-  List<({String label, String packageName})>? _installedApps;
+  List<InstalledApp>? _installedApps;
   bool _installedAppsLoading = false;
+
+  /// True once the user (or a restored draft) has made any blocked
+  /// -apps choice. Smart suggestions pre-select installed social
+  /// apps only before that, and never override a real choice.
+  bool _blockSelectionTouched = false;
+
+  /// Bumped on every Step 2 mutation so an open section page and
+  /// the list behind it always show the same state.
+  final ValueNotifier<int> _revision = ValueNotifier<int>(0);
+
+  /// Decoded app icons by package, filled lazily (null = no icon).
+  final Map<String, Uint8List?> _iconCache = <String, Uint8List?>{};
   final List<BlockWindow> _notificationWindows = <BlockWindow>[
     BlockWindow(startMinute: 22 * 60, endMinute: 6 * 60, label: 'Night'),
   ];
@@ -214,9 +233,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   // Section keys so a validation error can scroll the user straight
   // to the part that is not filled yet (Nur).
   final GlobalKey _locationKey = GlobalKey();
-  final GlobalKey _goalKey = GlobalKey();
-  final GlobalKey _deepWorkKey = GlobalKey();
-  final GlobalKey _contactsKey = GlobalKey();
 
   void _scrollToSection(GlobalKey key) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -246,9 +262,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       return;
     }
     setState(() => _error = messages.first);
+    _revision.value++;
     _errorTimer = Timer(const Duration(milliseconds: 4500), () {
       if (mounted) {
         setState(() => _error = null);
+        _revision.value++;
       }
     });
   }
@@ -256,6 +274,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   void _clearError() {
     _errorTimer?.cancel();
     _error = null;
+    _revision.value++;
+  }
+
+  /// Every Step 2 change goes through here so the list page and an
+  /// open section page rebuild together with the same state.
+  void _mutate(VoidCallback change) {
+    setState(change);
+    _revision.value++;
   }
 
   String? _locationNote;
@@ -279,6 +305,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   void dispose() {
     _errorTimer?.cancel();
+    _revision.dispose();
     _goalController.dispose();
     _blockedAppsController.dispose();
     _gamingAppsController.dispose();
@@ -322,8 +349,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       _installedApps != null && _installedApps!.isNotEmpty;
 
   Set<String> get _installedPackages => <String>{
-    for (final ({String label, String packageName}) app
-        in _installedApps ?? const <({String label, String packageName})>[])
+    for (final InstalledApp app in _installedApps ?? const <InstalledApp>[])
       app.packageName,
   };
 
@@ -335,8 +361,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         return preset.key;
       }
     }
-    for (final ({String label, String packageName}) app
-        in _installedApps ?? const <({String label, String packageName})>[]) {
+    for (final InstalledApp app in _installedApps ?? const <InstalledApp>[]) {
       if (app.packageName == packageName) {
         return app.label;
       }
@@ -360,16 +385,91 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Future<void> _loadInstalledApps() async {
     setState(() => _installedAppsLoading = true);
-    final List<({String label, String packageName})> apps = await widget
-        .platform
-        .getInstalledApps();
+    final List<InstalledApp> apps = await widget.platform.getInstalledApps();
     if (!mounted) {
       return;
     }
-    setState(() {
+    _mutate(() {
       _installedApps = apps;
       _installedAppsLoading = false;
+      // Smart suggestions (Nur): the known social/short-form apps
+      // actually on this phone start already marked, so the user
+      // only cancels what they do not want blocked. Only before
+      // any real choice — a draft or manual change always wins.
+      if (!_blockSelectionTouched &&
+          _presetApps.isEmpty &&
+          _customBlockedApps.isEmpty &&
+          _parseApps(_blockedAppsController.text).isEmpty) {
+        final Set<String> installed = <String>{
+          for (final InstalledApp app in apps) app.packageName,
+        };
+        _presetApps.addAll(socialPresetApps.values.where(installed.contains));
+      }
     });
+  }
+
+  /// Decoded icon bytes for [packageName], cached after first use.
+  Uint8List? _iconBytes(String packageName) {
+    if (_iconCache.containsKey(packageName)) {
+      return _iconCache[packageName];
+    }
+    Uint8List? bytes;
+    for (final InstalledApp app in _installedApps ?? const <InstalledApp>[]) {
+      if (app.packageName == packageName && app.iconBase64 != null) {
+        try {
+          bytes = base64Decode(app.iconBase64!);
+        } on FormatException {
+          bytes = null;
+        }
+        break;
+      }
+    }
+    _iconCache[packageName] = bytes;
+    return bytes;
+  }
+
+  /// The app's real icon, rounded; a plain initial circle when the
+  /// platform gave no icon (iOS / unknown package).
+  Widget _appIcon(String packageName, {double size = 40}) {
+    final Uint8List? bytes = _iconBytes(packageName);
+    final BorderRadius radius = BorderRadius.circular(size * 0.28);
+    if (bytes == null) {
+      final String label = _labelForPackage(packageName);
+      return Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.surfaceRaised,
+          borderRadius: radius,
+        ),
+        child: Text(
+          label.isEmpty ? '?' : label[0].toUpperCase(),
+          style: TextStyle(
+            fontSize: size * 0.42,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textSecondary,
+          ),
+        ),
+      );
+    }
+    return ClipRRect(
+      borderRadius: radius,
+      child: Image.memory(
+        bytes,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (BuildContext context, Object error, StackTrace? _) {
+          return Container(
+            width: size,
+            height: size,
+            color: AppColors.surfaceRaised,
+          );
+        },
+      ),
+    );
   }
 
   /// One app picker for both blocked and gaming selection: search,
@@ -379,8 +479,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     required String title,
     required Set<String> initial,
   }) async {
-    final List<({String label, String packageName})> apps =
-        _installedApps ?? const <({String label, String packageName})>[];
+    final List<InstalledApp> apps = _installedApps ?? const <InstalledApp>[];
     final Set<String> selected = <String>{...initial};
     String query = '';
     return showModalBottomSheet<Set<String>>(
@@ -394,9 +493,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setSheetState) {
             final String q = query.trim().toLowerCase();
-            final List<({String label, String packageName})> visible = apps
+            final List<InstalledApp> visible = apps
                 .where(
-                  (({String label, String packageName}) app) =>
+                  (InstalledApp app) =>
                       q.isEmpty ||
                       app.label.toLowerCase().contains(q) ||
                       app.packageName.toLowerCase().contains(q),
@@ -448,32 +547,69 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                               shrinkWrap: true,
                               itemCount: visible.length,
                               itemBuilder: (BuildContext context, int index) {
-                                final ({String label, String packageName}) app =
-                                    visible[index];
+                                final InstalledApp app = visible[index];
                                 final bool checked = selected.contains(
                                   app.packageName,
                                 );
+                                // Real app icon + name; selection is a
+                                // round fill mark, never a tick (Nur).
                                 return Material(
                                   color: Colors.transparent,
-                                  child: CheckboxListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    controlAffinity:
-                                        ListTileControlAffinity.leading,
-                                    title: Text(app.label, style: AppType.body),
-                                    subtitle: Text(
-                                      app.packageName,
-                                      style: AppType.caption,
-                                    ),
-                                    value: checked,
-                                    onChanged: (bool? value) {
+                                  child: InkWell(
+                                    onTap: () {
                                       setSheetState(() {
-                                        if (value ?? false) {
-                                          selected.add(app.packageName);
-                                        } else {
+                                        if (checked) {
                                           selected.remove(app.packageName);
+                                        } else {
+                                          selected.add(app.packageName);
                                         }
                                       });
                                     },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: AppSpacing.sm,
+                                      ),
+                                      child: Row(
+                                        children: <Widget>[
+                                          _appIcon(app.packageName),
+                                          const SizedBox(width: AppSpacing.md),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: <Widget>[
+                                                Text(
+                                                  app.label,
+                                                  style: AppType.body.copyWith(
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                                Text(
+                                                  app.packageName,
+                                                  style: AppType.caption,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          Container(
+                                            width: 26,
+                                            height: 26,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: checked
+                                                  ? AppColors.selectedFill
+                                                  : Colors.transparent,
+                                              border: Border.all(
+                                                color: checked
+                                                    ? AppColors.selectedFill
+                                                    : AppColors.border,
+                                                width: 1.8,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 );
                               },
@@ -502,7 +638,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (picked == null || !mounted) {
       return;
     }
-    setState(() {
+    _mutate(() {
+      _blockSelectionTouched = true;
       _presetApps
         ..clear()
         ..addAll(picked.where(socialPresetApps.values.contains));
@@ -529,7 +666,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (picked == null || !mounted) {
       return;
     }
-    setState(() {
+    _mutate(() {
       final Set<String> manual = _parseApps(_gamingAppsController.text)
           .where(picked.contains)
           .toSet();
@@ -548,7 +685,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (picked == null || !mounted) {
       return;
     }
-    setState(() {
+    _mutate(() {
       final Set<String> manual = _parseApps(_whitelistAppsController.text)
           .where(picked.contains)
           .toSet();
@@ -565,6 +702,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     required TextEditingController controller,
     required String hint,
     required String helperText,
+    ValueChanged<String>? onChanged,
   }) {
     return Theme(
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -582,6 +720,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             hint: hint,
             helperText: helperText,
             maxLines: 3,
+            onChanged: onChanged,
           ),
         ],
       ),
@@ -589,7 +728,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   /// Removable chips for picker-chosen apps (removal is allowed
-  /// before signing; after signing the ratchet forbids it).
+  /// before signing; after signing the ratchet forbids it). Round
+  /// dark pill, real app icon, clearly white name, X to remove —
+  /// never a tick inside the fill (Nur).
   Widget _selectedAppChips(
     Set<String> packages,
     void Function(String packageName) onRemove,
@@ -605,12 +746,85 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         runSpacing: AppSpacing.sm,
         children: <Widget>[
           for (final String pkg in sorted)
-            InputChip(
-              label: Text(_labelForPackage(pkg)),
-              selected: true,
-              onDeleted: () => setState(() => onRemove(pkg)),
+            Container(
+              padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+              decoration: BoxDecoration(
+                color: AppColors.selectedFill,
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  _appIcon(pkg, size: 26),
+                  const SizedBox(width: AppSpacing.sm),
+                  Text(
+                    _labelForPackage(pkg),
+                    style: const TextStyle(
+                      color: AppColors.onAccent,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  InkWell(
+                    onTap: () => _mutate(() => onRemove(pkg)),
+                    customBorder: const CircleBorder(),
+                    child: const Padding(
+                      padding: EdgeInsets.all(4),
+                      child: Icon(
+                        Icons.close,
+                        size: 16,
+                        color: AppColors.onAccent,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
         ],
+      ),
+    );
+  }
+
+  /// One smart-suggestion toggle pill: real app icon + name.
+  /// Selected = round dark fill with white name; tap again to
+  /// cancel it. No tick anywhere.
+  Widget _suggestionPill({
+    required String packageName,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: selected ? AppColors.selectedFill : AppColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        side: BorderSide(
+          color: selected ? AppColors.selectedFill : AppColors.border,
+          width: 1.5,
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(6, 5, 16, 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              _appIcon(packageName, size: 30),
+              const SizedBox(width: AppSpacing.sm),
+              Text(
+                label,
+                style: TextStyle(
+                  color: selected ? AppColors.onAccent : AppColors.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -957,15 +1171,41 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
     if (errors.isNotEmpty) {
       _showErrors(errors);
-      // Take the user to the first part that is not filled yet.
+      // Take the user to the first part that is not filled yet:
+      // Step 1 scrolls to location; Step 2 opens that section's
+      // own page, where the same one error pill shows on top.
       if (_step == 1) {
         _scrollToSection(_locationKey);
-      } else if (_goalController.text.trim().isEmpty) {
-        _scrollToSection(_goalKey);
-      } else if (_deepWorkBlocks.isEmpty) {
-        _scrollToSection(_deepWorkKey);
-      } else if (errors.any((String e) => e.contains('same number'))) {
-        _scrollToSection(_contactsKey);
+      } else if (_step == 2) {
+        final String first = errors.first;
+        if (first.contains('goal')) {
+          unawaited(
+            _openSection(
+              icon: CustomIconName.flag,
+              title: 'Your 90-day goal',
+              subtitle: 'What you will achieve in 90 days.',
+              content: _goalSection,
+            ),
+          );
+        } else if (first.contains('deep-work')) {
+          unawaited(
+            _openSection(
+              icon: CustomIconName.timer,
+              title: 'Deep work blocks',
+              subtitle: 'Your focused work time. Add at least one.',
+              content: _deepWorkSection,
+            ),
+          );
+        } else if (first.contains('different people')) {
+          unawaited(
+            _openSection(
+              icon: CustomIconName.phone,
+              title: 'Emergency contacts',
+              subtitle: 'Two different people who can always reach you.',
+              content: _contactsSection,
+            ),
+          );
+        }
       }
       return;
     }
@@ -1020,32 +1260,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 const SizedBox(height: AppSpacing.huge),
               ],
             ),
-            Positioned(
-              top: AppSpacing.md,
-              left: AppSpacing.lg,
-              right: AppSpacing.lg,
-              child: IgnorePointer(
-                ignoring: _error == null,
-                child: AnimatedSlide(
-                  offset: _error == null ? const Offset(0, -1.5) : Offset.zero,
-                  duration: const Duration(milliseconds: 320),
-                  curve: Curves.easeOutCubic,
-                  child: AnimatedOpacity(
-                    opacity: _error == null ? 0 : 1,
-                    duration: const Duration(milliseconds: 250),
-                    child: _error == null
-                        ? const SizedBox.shrink()
-                        : GestureDetector(
-                            onTap: () => setState(_clearError),
-                            child: Material(
-                              color: Colors.transparent,
-                              child: ErrorBanner(_error!),
-                            ),
-                          ),
-                  ),
-                ),
-              ),
-            ),
+            _errorPill(),
           ],
         ),
       ),
@@ -1298,10 +1513,361 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     ];
   }
 
+  /// Step 2 list page (Nur): clean settings-style rows only —
+  /// symbol, title, short current-value subtitle, chevron. Every
+  /// section's details and controls live inside its own page.
   List<Widget> _stepTwo() {
-    // Presets that are not installed stay hidden once the phone's
-    // app list is known; until then (or if listing fails) every
-    // preset shows, so selection is never blocked.
+    final String goal = _goalController.text.trim();
+    final int blockedCount = _blockedApps.length;
+    final int gamingCount = _gamingApps.length;
+    final int allowedCount = _whitelistApps.length;
+    final int contactCount = _emergencyContacts.length;
+    return <Widget>[
+      const Text('Goal & non-negotiables', style: AppType.title),
+      const SizedBox(height: AppSpacing.sm),
+      const Text(
+        'Choose carefully. After signing, these rules can only become '
+        'stricter for 90 days.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      SettingsRow(
+        icon: CustomIconName.flag,
+        title: 'Your 90-day goal',
+        subtitle: goal.isEmpty ? 'Not written yet' : goal,
+        onTap: () => _openSection(
+          icon: CustomIconName.flag,
+          title: 'Your 90-day goal',
+          subtitle: 'What you will achieve in 90 days.',
+          content: _goalSection,
+        ),
+      ),
+      SettingsRow(
+        icon: CustomIconName.lock,
+        title: 'Block social / short-form apps',
+        subtitle: blockedCount == 0
+            ? 'No apps blocked yet'
+            : '$blockedCount ${blockedCount == 1 ? 'app' : 'apps'} blocked'
+                  '${_blockShortVideo ? ' · Reels / Shorts blocked' : ''}',
+        onTap: () => _openSection(
+          icon: CustomIconName.lock,
+          title: 'Block social / short-form apps',
+          subtitle: 'These apps stay blocked in locked time.',
+          content: _blockSection,
+        ),
+      ),
+      SettingsRow(
+        icon: CustomIconName.gamepad,
+        title: 'Gaming caps',
+        subtitle:
+            '$_gamingLimitMinutes min/day'
+            '${gamingCount == 0 ? '' : ' · $gamingCount gaming ${gamingCount == 1 ? 'app' : 'apps'}'}',
+        onTap: () => _openSection(
+          icon: CustomIconName.gamepad,
+          title: 'Gaming caps',
+          subtitle: 'How much gaming is allowed.',
+          content: _gamingSection,
+        ),
+      ),
+      SettingsRow(
+        icon: CustomIconName.shieldCheck,
+        title: 'Always-allowed apps',
+        locked: true,
+        subtitle: allowedCount == 0
+            ? 'None chosen'
+            : '$allowedCount ${allowedCount == 1 ? 'app' : 'apps'} always open',
+        onTap: () => _openSection(
+          icon: CustomIconName.shieldCheck,
+          title: 'Always-allowed apps',
+          subtitle: 'These always stay open. Locked at signing.',
+          locked: true,
+          content: _whitelistSection,
+        ),
+      ),
+      SettingsRow(
+        icon: CustomIconName.bellOff,
+        title: 'Notification block windows',
+        subtitle: _notificationWindows.isEmpty
+            ? 'No silent time'
+            : _windowLabel12(_notificationWindows.first) +
+                  (_notificationWindows.length > 1
+                      ? ' · +${_notificationWindows.length - 1} more'
+                      : ''),
+        onTap: () => _openSection(
+          icon: CustomIconName.bellOff,
+          title: 'Notification block windows',
+          subtitle: 'Notifications stay silent in this time.',
+          content: _notificationSection,
+        ),
+      ),
+      SettingsRow(
+        icon: CustomIconName.timer,
+        title: 'Deep work blocks',
+        subtitle: _deepWorkBlocks.isEmpty
+            ? 'Not added yet'
+            : '${_deepWorkBlocks.length} '
+                  '${_deepWorkBlocks.length == 1 ? 'block' : 'blocks'} · '
+                  '${formatMinute12(_deepWorkBlocks.first.startMinute)}',
+        onTap: () => _openSection(
+          icon: CustomIconName.timer,
+          title: 'Deep work blocks',
+          subtitle: 'Your focused work time. Add at least one.',
+          content: _deepWorkSection,
+        ),
+      ),
+      SettingsRow(
+        icon: CustomIconName.shield,
+        title: 'Strictness',
+        subtitle: 'Level $_strictness · ${strictnessLabel(_strictness)}',
+        onTap: () => _openSection(
+          icon: CustomIconName.shield,
+          title: 'Strictness',
+          subtitle: 'How hard the lock will be. 5 is the hardest.',
+          content: _strictnessSection,
+        ),
+      ),
+      SettingsRow(
+        icon: CustomIconName.phone,
+        title: 'Emergency contacts',
+        subtitle: contactCount == 0
+            ? 'Not added'
+            : '$contactCount ${contactCount == 1 ? 'person' : 'people'}',
+        last: true,
+        onTap: () => _openSection(
+          icon: CustomIconName.phone,
+          title: 'Emergency contacts',
+          subtitle: 'Two different people who can always reach you.',
+          content: _contactsSection,
+        ),
+      ),
+    ];
+  }
+
+  /// Opens one Step 2 section as its own page: back arrow, symbol +
+  /// title, the section's explanation and controls, Done button.
+  /// State stays in this screen; [_revision] keeps page and list
+  /// showing the same values, and the error pill works here too.
+  Future<void> _openSection({
+    required CustomIconName icon,
+    required String title,
+    required String subtitle,
+    required List<Widget> Function() content,
+    bool locked = false,
+  }) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (BuildContext pageContext) {
+          return Scaffold(
+            backgroundColor: AppColors.background,
+            body: SafeArea(
+              child: Stack(
+                children: <Widget>[
+                  ListenableBuilder(
+                    listenable: _revision,
+                    builder: (BuildContext context, Widget? child) {
+                      return Column(
+                        children: <Widget>[
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              AppSpacing.lg,
+                              AppSpacing.md,
+                              AppSpacing.xl,
+                              AppSpacing.sm,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Material(
+                                  color: AppColors.surface,
+                                  shape: const CircleBorder(
+                                    side: BorderSide(color: AppColors.border),
+                                  ),
+                                  child: InkWell(
+                                    onTap: () =>
+                                        Navigator.of(pageContext).pop(),
+                                    customBorder: const CircleBorder(),
+                                    child: const SizedBox(
+                                      width: 44,
+                                      height: 44,
+                                      child: Center(
+                                        child: CustomIcon(
+                                          CustomIconName.arrowLeft,
+                                          size: 22,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.md),
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Tooltip(
+                                    message: title,
+                                    child: CustomIcon(icon, size: 26),
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.md),
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: <Widget>[
+                                        Row(
+                                          children: <Widget>[
+                                            Flexible(
+                                              child: Text(
+                                                title,
+                                                style: AppType.sectionTitle,
+                                              ),
+                                            ),
+                                            if (locked) ...<Widget>[
+                                              const SizedBox(width: 6),
+                                              const CustomIcon(
+                                                CustomIconName.lock,
+                                                size: 17,
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          subtitle,
+                                          style: AppType.sectionSubtitle,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: ListView(
+                              padding: const EdgeInsets.fromLTRB(
+                                AppSpacing.xl,
+                                AppSpacing.lg,
+                                AppSpacing.xl,
+                                AppSpacing.xl,
+                              ),
+                              children: content(),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              AppSpacing.xl,
+                              AppSpacing.sm,
+                              AppSpacing.xl,
+                              AppSpacing.lg,
+                            ),
+                            child: PrimaryButton(
+                              label: 'Done',
+                              onPressed: () => Navigator.of(pageContext).pop(),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  _errorPill(),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (mounted) {
+      // Refresh list subtitles (goal text, contacts, counts).
+      setState(() {});
+    }
+  }
+
+  /// Floating top error pill, shared by the main page and section
+  /// pages. One error at a time (Nur).
+  Widget _errorPill() {
+    return Positioned(
+      top: AppSpacing.md,
+      left: AppSpacing.lg,
+      right: AppSpacing.lg,
+      child: IgnorePointer(
+        ignoring: _error == null,
+        child: AnimatedSlide(
+          offset: _error == null ? const Offset(0, -1.5) : Offset.zero,
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeOutCubic,
+          child: AnimatedOpacity(
+            opacity: _error == null ? 0 : 1,
+            duration: const Duration(milliseconds: 250),
+            child: _error == null
+                ? const SizedBox.shrink()
+                : GestureDetector(
+                    onTap: () => setState(_clearError),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: ErrorBanner(_error!),
+                    ),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _goalSection() {
+    return <Widget>[
+      const Text(
+        'One clear goal for the next 90 days. After signing it '
+        'cannot change, so write what you truly want.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            TextField(
+              controller: _goalController,
+              minLines: 5,
+              maxLines: 8,
+              maxLength: 120,
+              textCapitalization: TextCapitalization.sentences,
+              style: AppType.body.copyWith(fontSize: 17, height: 1.45),
+              decoration: const InputDecoration(
+                hintText: 'Pray on time, study 4 hours daily, no games',
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                filled: false,
+                counterText: '',
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Align(
+              alignment: Alignment.centerRight,
+              child: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _goalController,
+                builder:
+                    (BuildContext context, TextEditingValue value, Widget? _) {
+                      return Text(
+                        '${value.text.length} / 120',
+                        style: AppType.caption,
+                      );
+                    },
+              ),
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _blockSection() {
+    // Suggestions that are not installed stay hidden once the
+    // phone's app list is known; until then (or if listing fails)
+    // every suggestion shows, so selection is never blocked.
     final List<MapEntry<String, String>> visiblePresets = socialPresetApps
         .entries
         .where(
@@ -1312,212 +1878,179 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         )
         .toList();
     return <Widget>[
-      const Text('Goal & non-negotiables', style: AppType.title),
-      const SizedBox(height: AppSpacing.sm),
       const Text(
-        'Choose carefully. After signing, these rules can only become '
-        'stricter for 90 days.',
+        'Apps on your phone that waste your time start already '
+        'marked. Tap one to cancel it. In locked time these apps '
+        'stay blocked, and after signing you can only add more.',
         style: AppType.bodySecondary,
       ),
-      SectionHeader(
-        'Your 90-day goal',
-        key: _goalKey,
-        number: 1,
-        icon: CustomIconName.flag,
-        subtitle: 'What you will achieve in 90 days.',
-      ),
-      AppCard(
-        child: AppTextField(
-          controller: _goalController,
-          label: 'Goal',
-          hint: 'Pray on time, study 4 hours daily, no games',
-          maxLines: 2,
-          maxLength: 120,
-        ),
-      ),
-      const SectionHeader(
-        'Block social / short-form apps',
-        number: 2,
-        icon: CustomIconName.lock,
-        subtitle: 'These apps stay blocked in locked time.',
-      ),
-      AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            if (_installedAppsLoading)
-              const Padding(
-                padding: EdgeInsets.only(bottom: AppSpacing.md),
-                child: Row(
-                  children: <Widget>[
-                    SizedBox(
-                      width: AppSpacing.lg,
-                      height: AppSpacing.lg,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    SizedBox(width: AppSpacing.md),
-                    Text(
-                      'Finding apps on your phone…',
-                      style: AppType.bodySecondary,
-                    ),
-                  ],
-                ),
+      const SizedBox(height: AppSpacing.lg),
+      if (_installedAppsLoading)
+        const Padding(
+          padding: EdgeInsets.only(bottom: AppSpacing.md),
+          child: Row(
+            children: <Widget>[
+              SizedBox(
+                width: AppSpacing.lg,
+                height: AppSpacing.lg,
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
-            if (visiblePresets.isEmpty)
-              const Text(
-                'None of the suggested apps are on this phone. '
-                'Choose your apps below.',
-                style: AppType.bodySecondary,
-              )
-            else
-              FixedSelectGrid(
-                labels: <String>[
-                  for (final MapEntry<String, String> preset in visiblePresets)
-                    preset.key,
-                ],
-                selected: <bool>[
-                  for (final MapEntry<String, String> preset in visiblePresets)
-                    _presetApps.contains(preset.value),
-                ],
-                onTap: (int index) {
-                  final String pkg = visiblePresets[index].value;
-                  setState(() {
-                    if (_presetApps.contains(pkg)) {
-                      _presetApps.remove(pkg);
+              SizedBox(width: AppSpacing.md),
+              Text('Finding apps on your phone…', style: AppType.bodySecondary),
+            ],
+          ),
+        ),
+      const Text('Smart suggestions', style: AppType.sectionHeader),
+      const SizedBox(height: AppSpacing.md),
+      if (visiblePresets.isEmpty)
+        const Text(
+          'None of the suggested apps are on this phone. '
+          'Choose your apps below.',
+          style: AppType.bodySecondary,
+        )
+      else
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: <Widget>[
+            for (final MapEntry<String, String> preset in visiblePresets)
+              _suggestionPill(
+                packageName: preset.value,
+                label: preset.key,
+                selected: _presetApps.contains(preset.value),
+                onTap: () {
+                  _mutate(() {
+                    _blockSelectionTouched = true;
+                    if (_presetApps.contains(preset.value)) {
+                      _presetApps.remove(preset.value);
                     } else {
-                      _presetApps.add(pkg);
+                      _presetApps.add(preset.value);
                     }
                   });
                 },
               ),
-            const SizedBox(height: AppSpacing.lg),
-            _selectedAppChips(_customBlockedApps, _customBlockedApps.remove),
-            BigAddButton(
-              label: 'Add custom app',
-              onPressed: _installedAppsReady ? _chooseBlockedApps : null,
-            ),
-            if (!_installedAppsLoading && !_installedAppsReady)
-              const Padding(
-                padding: EdgeInsets.only(top: AppSpacing.sm),
-                child: Text(
-                  'App list is not available here. Use the suggestions '
-                  'above, or open Advanced below.',
-                  style: AppType.caption,
-                ),
-              ),
-            _advancedPackageField(
-              controller: _blockedAppsController,
-              hint: 'com.facebook.katana',
-              helperText:
-                  'After signing you can add more. You cannot remove any.',
-            ),
-            ToggleRow(
-              label: 'Block short video (Reels / Shorts)',
-              icon: CustomIconName.lock,
-              offIcon: CustomIconName.lockOpen,
-              subtitle:
-                  'Stops Reels and Shorts inside apps. '
-                  'You can turn this on later. Once on, it never turns off.',
-              value: _blockShortVideo,
-              onChanged: (bool value) {
-                setState(() => _blockShortVideo = value);
-              },
-            ),
           ],
         ),
+      const SizedBox(height: AppSpacing.lg),
+      _selectedAppChips(_customBlockedApps, (String pkg) {
+        _blockSelectionTouched = true;
+        _customBlockedApps.remove(pkg);
+      }),
+      PlusAddButton(
+        label: 'Add custom app',
+        onPressed: _installedAppsReady ? _chooseBlockedApps : null,
       ),
-      const SectionHeader(
-        'Gaming caps',
-        number: 3,
-        icon: CustomIconName.gamepad,
-        subtitle: 'How much gaming is allowed.',
-      ),
-      AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            _selectedAppChips(_customGamingApps, _customGamingApps.remove),
-            BigAddButton(
-              label: 'Add gaming app',
-              onPressed: _installedAppsReady ? _chooseGamingApps : null,
-            ),
-            _advancedPackageField(
-              controller: _gamingAppsController,
-              hint: 'com.dts.freefireth',
-              helperText: 'All games together share this time limit.',
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            ValueSliderRow(
-              label: 'Maximum gaming per day',
-              subtitle: 'All gaming apps together, every day.',
-              valueText: '$_gamingLimitMinutes min',
-              value: _gamingLimitMinutes.toDouble(),
-              min: 0,
-              max: 240,
-              divisions: 48,
-              step: 5,
-              onChanged: (double value) {
-                setState(() => _gamingLimitMinutes = value.round());
-              },
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            ValueSliderRow(
-              label: 'Maximum gaming per week',
-              subtitle: 'All gaming apps together, every week.',
-              valueText: '$_gamingWeeklyLimitMinutes min',
-              value: _gamingWeeklyLimitMinutes.toDouble(),
-              min: 0,
-              max: 1680,
-              divisions: 56,
-              step: 30,
-              onChanged: (double value) {
-                setState(() => _gamingWeeklyLimitMinutes = value.round());
-              },
-            ),
-          ],
+      if (!_installedAppsLoading && !_installedAppsReady)
+        const Padding(
+          padding: EdgeInsets.only(top: AppSpacing.sm),
+          child: Text(
+            'App list is not available here. Use the suggestions '
+            'above, or open Advanced below.',
+            style: AppType.caption,
+          ),
         ),
+      _advancedPackageField(
+        controller: _blockedAppsController,
+        hint: 'com.facebook.katana',
+        helperText: 'After signing you can add more. You cannot remove any.',
+        onChanged: (String _) => _blockSelectionTouched = true,
       ),
-      const SectionHeader(
-        'Always-allowed apps',
-        locked: true,
-        number: 4,
-        icon: CustomIconName.shieldCheck,
-        subtitle: 'These always stay open. Locked at signing.',
+      ToggleRow(
+        label: 'Block short video (Reels / Shorts)',
+        icon: CustomIconName.lock,
+        offIcon: CustomIconName.lockOpen,
+        subtitle:
+            'Stops Reels and Shorts inside apps. '
+            'You can turn this on later. Once on, it never turns off.',
+        value: _blockShortVideo,
+        onChanged: (bool value) {
+          _mutate(() => _blockShortVideo = value);
+        },
       ),
-      AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            const Text(
-              'Apps that always stay open, even in locked windows. '
-              'Chosen only now and locked at signing — this list can '
-              'never be widened later.',
-              style: AppType.bodySecondary,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            _selectedAppChips(
-              _customWhitelistApps,
-              _customWhitelistApps.remove,
-            ),
-            BigAddButton(
-              label: 'Add always-allowed app',
-              onPressed: _installedAppsReady ? _chooseWhitelistApps : null,
-            ),
-            _advancedPackageField(
-              controller: _whitelistAppsController,
-              hint: 'com.bKash.customerapp',
-              helperText:
-                  'Choose now. This locks at signing and cannot change.',
-            ),
-          ],
-        ),
+    ];
+  }
+
+  List<Widget> _gamingSection() {
+    return <Widget>[
+      const Text(
+        'Pick your games, then set how much gaming time is allowed. '
+        'All games together share the limit. After signing the '
+        'limit can only go down.',
+        style: AppType.bodySecondary,
       ),
-      const SectionHeader(
-        'Notification block windows',
-        number: 5,
-        icon: CustomIconName.bellOff,
-        subtitle: 'Notifications stay silent in this time.',
+      const SizedBox(height: AppSpacing.lg),
+      _selectedAppChips(_customGamingApps, _customGamingApps.remove),
+      PlusAddButton(
+        label: 'Add gaming app',
+        onPressed: _installedAppsReady ? _chooseGamingApps : null,
       ),
+      _advancedPackageField(
+        controller: _gamingAppsController,
+        hint: 'com.dts.freefireth',
+        helperText: 'All games together share this time limit.',
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      ValueSliderRow(
+        label: 'Maximum gaming per day',
+        subtitle: 'All gaming apps together, every day.',
+        valueText: '$_gamingLimitMinutes min',
+        value: _gamingLimitMinutes.toDouble(),
+        min: 0,
+        max: 240,
+        divisions: 48,
+        step: 5,
+        onChanged: (double value) {
+          _mutate(() => _gamingLimitMinutes = value.round());
+        },
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      ValueSliderRow(
+        label: 'Maximum gaming per week',
+        subtitle: 'All gaming apps together, every week.',
+        valueText: '$_gamingWeeklyLimitMinutes min',
+        value: _gamingWeeklyLimitMinutes.toDouble(),
+        min: 0,
+        max: 1680,
+        divisions: 56,
+        step: 30,
+        onChanged: (double value) {
+          _mutate(() => _gamingWeeklyLimitMinutes = value.round());
+        },
+      ),
+    ];
+  }
+
+  List<Widget> _whitelistSection() {
+    return <Widget>[
+      const Text(
+        'Apps that always stay open, even in locked windows. '
+        'Chosen only now and locked at signing — this list can '
+        'never be widened later, so choose carefully.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      _selectedAppChips(_customWhitelistApps, _customWhitelistApps.remove),
+      PlusAddButton(
+        label: 'Add always-allowed app',
+        onPressed: _installedAppsReady ? _chooseWhitelistApps : null,
+      ),
+      _advancedPackageField(
+        controller: _whitelistAppsController,
+        hint: 'com.bKash.customerapp',
+        helperText: 'Choose now. This locks at signing and cannot change.',
+      ),
+    ];
+  }
+
+  List<Widget> _notificationSection() {
+    return <Widget>[
+      const Text(
+        'In these times notifications stay silent. Emergency, '
+        'alarm and bank codes always come through. After signing '
+        'you can only make silent time longer.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.lg),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1527,14 +2060,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               WindowPickerRow(
                 window: _notificationWindows[i],
                 onChanged: (BlockWindow window) {
-                  setState(() => _notificationWindows[i] = window);
+                  _mutate(() => _notificationWindows[i] = window);
                 },
               ),
               Align(
                 alignment: Alignment.centerRight,
                 child: InkWell(
                   onTap: () {
-                    setState(() => _notificationWindows.removeAt(i));
+                    _mutate(() => _notificationWindows.removeAt(i));
                   },
                   customBorder: const CircleBorder(),
                   child: Container(
@@ -1569,7 +2102,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   );
                   return;
                 }
-                setState(() {
+                _mutate(() {
                   _notificationWindows.add(
                     BlockWindow(
                       startMinute: 13 * 60,
@@ -1583,13 +2116,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         ),
       ),
-      SectionHeader(
-        'Deep work blocks',
-        key: _deepWorkKey,
-        number: 6,
-        icon: CustomIconName.timer,
-        subtitle: 'Your focused work time. Add at least one.',
+    ];
+  }
+
+  List<Widget> _deepWorkSection() {
+    return <Widget>[
+      const Text(
+        'Your focused work time. Blocked apps stay blocked during '
+        'it. Add at least one block — after signing its time '
+        'cannot move.',
+        style: AppType.bodySecondary,
       ),
+      const SizedBox(height: AppSpacing.lg),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1598,7 +2136,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               label: 'Starts at',
               minuteOfDay: _deepWorkStartMinute,
               onChanged: (int minute) {
-                setState(() => _deepWorkStartMinute = minute);
+                _mutate(() => _deepWorkStartMinute = minute);
               },
             ),
             const SizedBox(height: AppSpacing.md),
@@ -1614,14 +2152,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               divisions: 30,
               step: 15,
               onChanged: (double value) {
-                setState(() => _deepWorkDurationMinutes = value.round());
+                _mutate(() => _deepWorkDurationMinutes = value.round());
               },
             ),
             const SizedBox(height: AppSpacing.md),
             SecondaryButton(
               label: 'Add deep-work block',
               onPressed: () {
-                setState(() {
+                _mutate(() {
                   _deepWorkBlocks.add(
                     DeepWorkBlock(
                       startMinute: _deepWorkStartMinute,
@@ -1640,47 +2178,50 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 trailing: IconButton(
                   icon: const Icon(Icons.close, color: AppColors.textMuted),
                   onPressed: () {
-                    setState(() => _deepWorkBlocks.removeAt(i));
+                    _mutate(() => _deepWorkBlocks.removeAt(i));
                   },
                 ),
               ),
           ],
         ),
       ),
-      const SectionHeader(
-        'Strictness',
-        number: 7,
-        icon: CustomIconName.shield,
-        subtitle: 'How hard the lock will be. 5 is the hardest.',
+    ];
+  }
+
+  List<Widget> _strictnessSection() {
+    return <Widget>[
+      const Text(
+        'How hard the lock will be when you try to open a blocked '
+        'app. Level 1 is the lightest, level 5 Military is the '
+        'hardest. After signing you can only raise it, never '
+        'lower it.',
+        style: AppType.bodySecondary,
       ),
-      AppCard(
-        child: FixedSelectGrid(
-          columns: 3,
-          labels: <String>[
-            for (int level = 1; level <= 5; level++)
-              '$level · ${strictnessLabel(level)}',
-          ],
-          selected: <bool>[
-            for (int level = 1; level <= 5; level++) _strictness == level,
-          ],
-          onTap: (int index) {
-            setState(() => _strictness = index + 1);
-          },
-        ),
+      const SizedBox(height: AppSpacing.lg),
+      FixedSelectGrid(
+        columns: 3,
+        labels: <String>[
+          for (int level = 1; level <= 5; level++)
+            '$level · ${strictnessLabel(level)}',
+        ],
+        selected: <bool>[
+          for (int level = 1; level <= 5; level++) _strictness == level,
+        ],
+        onTap: (int index) {
+          _mutate(() => _strictness = index + 1);
+        },
       ),
-      SectionHeader(
-        'Emergency contacts (max 2)',
-        key: _contactsKey,
-        number: 8,
-        icon: CustomIconName.phone,
-        subtitle: 'Two different people who can always reach you.',
-      ),
+    ];
+  }
+
+  List<Widget> _contactsSection() {
+    return <Widget>[
+      const Text(whitelistSummary, style: AppType.bodySecondary),
+      const SizedBox(height: AppSpacing.lg),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            const Text(whitelistSummary, style: AppType.bodySecondary),
-            const SizedBox(height: AppSpacing.lg),
             AppTextField(
               controller: _contactOneController,
               label: 'Emergency contact 1 (phone)',
@@ -1695,6 +2236,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ),
           ],
         ),
+      ),
+      const Text(
+        'Two different people. Their calls always come through, '
+        'even in locked time.',
+        style: AppType.caption,
       ),
     ];
   }

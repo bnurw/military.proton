@@ -93,6 +93,108 @@ class SectionHeader extends StatelessWidget {
   }
 }
 
+/// One settings list row (Imishong Tunes / Instagram style, Nur):
+/// plain custom symbol at the left, title, small grey current-value
+/// subtitle under it, chevron at the right, hairline divider below.
+/// Tapping opens that section's own page; the list itself stays
+/// clean — details live inside the page, never crammed here.
+class SettingsRow extends StatelessWidget {
+  /// Creates a settings row.
+  const SettingsRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    super.key,
+    this.locked = false,
+    this.last = false,
+  });
+
+  /// Section symbol, plain outline, no tile.
+  final CustomIconName icon;
+
+  /// Row title.
+  final String title;
+
+  /// Short current-value summary, grey, one line.
+  final String subtitle;
+
+  /// Opens the section page.
+  final VoidCallback onTap;
+
+  /// Shows a small lock symbol after the title.
+  final bool locked;
+
+  /// Last row: no hairline divider under it.
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 18),
+          decoration: BoxDecoration(
+            border: last
+                ? null
+                : const Border(
+                    bottom: BorderSide(color: AppColors.border, width: 0.7),
+                  ),
+          ),
+          child: Row(
+            children: <Widget>[
+              Tooltip(message: title, child: CustomIcon(icon, size: 26)),
+              const SizedBox(width: AppSpacing.lg),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(
+                            title,
+                            style: AppType.body.copyWith(
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (locked) ...<Widget>[
+                          const SizedBox(width: 6),
+                          const CustomIcon(CustomIconName.lock, size: 16),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.bodySecondary.copyWith(
+                        fontSize: 13.5,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              const CustomIcon(
+                CustomIconName.chevronRight,
+                size: 20,
+                color: AppColors.textMuted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A bordered surface card grouping related rows.
 class AppCard extends StatelessWidget {
   /// Creates a card around [child].
@@ -860,13 +962,18 @@ class FixedSelectGrid extends StatelessWidget {
   }
 }
 
-/// One big, obvious "+ Add …" button: full width, tall, black
-/// outline. The main custom-select entry point (app picker).
-class BigAddButton extends StatelessWidget {
-  /// Creates a big add button. Null [onPressed] disables it.
-  const BigAddButton({required this.label, required this.onPressed, super.key});
+/// One big round plus button (Nur: symbol only, no "+ Add …"
+/// writing). The label survives as tooltip + semantics for
+/// accessibility and long-press. Main custom-select entry point.
+class PlusAddButton extends StatelessWidget {
+  /// Creates a round plus button. Null [onPressed] disables it.
+  const PlusAddButton({
+    required this.label,
+    required this.onPressed,
+    super.key,
+  });
 
-  /// Button label, e.g. "+ Add custom app".
+  /// Accessibility label, e.g. "Add custom app" (never drawn).
   final String label;
 
   /// Tap handler, or null when disabled.
@@ -875,30 +982,32 @@ class BigAddButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool enabled = onPressed != null;
-    return SizedBox(
-      width: double.infinity,
-      height: 60,
-      child: OutlinedButton.icon(
-        onPressed: onPressed,
-        icon: const Icon(Icons.add, size: 24),
-        label: Text(
-          label,
-          style: AppType.body.copyWith(
-            fontWeight: FontWeight.w700,
-            fontSize: 17,
-            color: enabled ? AppColors.textPrimary : AppColors.textMuted,
-          ),
-        ),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.textPrimary,
-          disabledForegroundColor: AppColors.textMuted,
-          backgroundColor: AppColors.surface,
-          side: BorderSide(
-            color: enabled ? AppColors.accent : AppColors.border,
-            width: 1.5,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.lg),
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Tooltip(
+        message: label,
+        child: Semantics(
+          button: true,
+          label: label,
+          enabled: enabled,
+          child: Material(
+            color: enabled ? AppColors.selectedFill : AppColors.surfaceRaised,
+            shape: const CircleBorder(),
+            child: InkWell(
+              onTap: onPressed,
+              customBorder: const CircleBorder(),
+              child: SizedBox(
+                width: 56,
+                height: 56,
+                child: Center(
+                  child: CustomIcon(
+                    CustomIconName.plus,
+                    size: 28,
+                    color: enabled ? AppColors.onAccent : AppColors.textMuted,
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -906,10 +1015,7 @@ class BigAddButton extends StatelessWidget {
   }
 }
 
-/// Premium value slider: clear label + explanation, big value,
-/// black track (theme), and - / + step buttons for exact control.
-/// Used for gaming caps and deep-work duration so it is always
-/// obvious what the bar controls and what the current value is.
+/// Slider with a big clear value, so it is obvious what the bar controls and what the current value is.
 class ValueSliderRow extends StatelessWidget {
   /// Creates a value slider row.
   const ValueSliderRow({

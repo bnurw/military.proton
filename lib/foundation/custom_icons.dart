@@ -77,6 +77,15 @@ enum CustomIconName {
 
   /// Battery exemption (permission).
   battery,
+
+  /// Settings row chevron (opens a page).
+  chevronRight,
+
+  /// Back arrow (sub-page header).
+  arrowLeft,
+
+  /// Plus (add buttons — symbol only, no text).
+  plus,
 }
 
 /// One custom icon, drawn by hand with paths.
@@ -415,6 +424,24 @@ class _CustomIconPainter extends CustomPainter {
             ..cubicTo(11, 17.6, 13, 17.6, 14.4, 16.4)
             ..cubicTo(14.8, 18.2, 14, 19.6, 12, 21)
             ..close(),
+        );
+      case CustomIconName.chevronRight:
+        path(
+          Path()
+            ..moveTo(9.5, 5)
+            ..lineTo(16.5, 12)
+            ..lineTo(9.5, 19),
+        );
+      case CustomIconName.plus:
+        line(12, 5, 12, 19);
+        line(5, 12, 19, 12);
+      case CustomIconName.arrowLeft:
+        line(19, 12, 5.5, 12);
+        path(
+          Path()
+            ..moveTo(11, 5.5)
+            ..lineTo(4.8, 12)
+            ..lineTo(11, 18.5),
         );
     }
   }

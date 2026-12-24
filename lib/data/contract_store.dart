@@ -65,7 +65,7 @@ class ContractStoreException implements Exception {
 class ContractStore {
   /// Creates a store, optionally with an injected [channel] for tests.
   ContractStore({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel(policyChannelName);
+    : _channel = channel ?? const MethodChannel(policyChannelName);
 
   final MethodChannel _channel;
 
@@ -77,35 +77,27 @@ class ContractStore {
     DisciplineContract contract, {
     Map<String, Object?>? serverTimeAnchor,
   }) async {
-    await _invoke<void>(
-      PolicyMethod.savePolicy,
-      <String, Object?>{
-        'json': jsonEncode(contract.toJson()),
-        'signed': true,
-        'nativeJson': jsonEncode(
-          nativePolicyProjection(
-            contract,
-            signed: true,
-            serverTimeAnchor: serverTimeAnchor,
-          ),
+    await _invoke<void>(PolicyMethod.savePolicy, <String, Object?>{
+      'json': jsonEncode(contract.toJson()),
+      'signed': true,
+      'nativeJson': jsonEncode(
+        nativePolicyProjection(
+          contract,
+          signed: true,
+          serverTimeAnchor: serverTimeAnchor,
         ),
-      },
-    );
+      ),
+    });
   }
 
   /// Persists an unsigned onboarding [draft] so setup survives process
   /// death. Drafts never activate blocking.
   Future<void> saveDraft(DisciplineContract draft) async {
-    await _invoke<void>(
-      PolicyMethod.savePolicy,
-      <String, Object?>{
-        'json': jsonEncode(draft.toJson()),
-        'signed': false,
-        'nativeJson': jsonEncode(
-          nativePolicyProjection(draft, signed: false),
-        ),
-      },
-    );
+    await _invoke<void>(PolicyMethod.savePolicy, <String, Object?>{
+      'json': jsonEncode(draft.toJson()),
+      'signed': false,
+      'nativeJson': jsonEncode(nativePolicyProjection(draft, signed: false)),
+    });
   }
 
   /// Loads the persisted contract (signed policy if present, otherwise
@@ -151,10 +143,9 @@ class ContractStore {
   Future<void> saveSession(String sessionJson) async {
     _sessionFallback = sessionJson;
     try {
-      await _invoke<void>(
-        PolicyMethod.saveSession,
-        <String, Object?>{'json': sessionJson},
-      );
+      await _invoke<void>(PolicyMethod.saveSession, <String, Object?>{
+        'json': sessionJson,
+      });
     } on ContractStoreException {
       // In-memory fallback already kept above.
       return;
@@ -164,8 +155,7 @@ class ContractStore {
   /// Loads the persisted auth session JSON, or null.
   Future<String?> loadSession() async {
     try {
-      final String? stored =
-          await _invoke<String>(PolicyMethod.loadSession);
+      final String? stored = await _invoke<String>(PolicyMethod.loadSession);
       return stored ?? _sessionFallback;
     } on ContractStoreException {
       return _sessionFallback;
@@ -187,14 +177,11 @@ class ContractStore {
   Future<void> saveDayRecords(List<DayRecord> records) async {
     _dayRecordsFallback = List<DayRecord>.unmodifiable(records);
     try {
-      await _invoke<void>(
-        PolicyMethod.saveDayRecords,
-        <String, Object?>{
-          'json': jsonEncode(
-            records.map((DayRecord record) => record.toJson()).toList(),
-          ),
-        },
-      );
+      await _invoke<void>(PolicyMethod.saveDayRecords, <String, Object?>{
+        'json': jsonEncode(
+          records.map((DayRecord record) => record.toJson()).toList(),
+        ),
+      });
     } on ContractStoreException {
       return;
     }
@@ -203,8 +190,7 @@ class ContractStore {
   /// Loads day-record history; empty when none is stored yet.
   Future<List<DayRecord>> loadDayRecords() async {
     try {
-      final String? stored =
-          await _invoke<String>(PolicyMethod.loadDayRecords);
+      final String? stored = await _invoke<String>(PolicyMethod.loadDayRecords);
       if (stored == null || stored.isEmpty) {
         return _dayRecordsFallback;
       }
@@ -230,10 +216,9 @@ class ContractStore {
   Future<void> saveSyncQueue(SyncQueue queue) async {
     _syncQueueFallback = queue.toJsonString();
     try {
-      await _invoke<void>(
-        PolicyMethod.saveSyncQueue,
-        <String, Object?>{'json': _syncQueueFallback},
-      );
+      await _invoke<void>(PolicyMethod.saveSyncQueue, <String, Object?>{
+        'json': _syncQueueFallback,
+      });
     } on ContractStoreException {
       return;
     }
@@ -242,8 +227,7 @@ class ContractStore {
   /// Loads the persisted sync queue; empty when none/corrupt.
   Future<SyncQueue> loadSyncQueue() async {
     try {
-      final String? stored =
-          await _invoke<String>(PolicyMethod.loadSyncQueue);
+      final String? stored = await _invoke<String>(PolicyMethod.loadSyncQueue);
       return SyncQueue.fromJsonString(stored ?? _syncQueueFallback);
     } on ContractStoreException {
       return SyncQueue.fromJsonString(_syncQueueFallback);
@@ -272,10 +256,9 @@ class ContractStore {
     );
     deviceIdFallback = generated;
     try {
-      await _invoke<void>(
-        PolicyMethod.saveDeviceId,
-        <String, Object?>{'json': generated},
-      );
+      await _invoke<void>(PolicyMethod.saveDeviceId, <String, Object?>{
+        'json': generated,
+      });
     } on ContractStoreException {
       return generated;
     }
@@ -285,7 +268,7 @@ class ContractStore {
   /// Native policy state for the startup gate (UI-04/OS-05):
   /// distinguishes no-contract from signed-but-unreadable.
   Future<({bool signedPolicyPresent, bool restoreRequired})>
-      policyState() async {
+  policyState() async {
     try {
       final Map<Object?, Object?>? result =
           await _invoke<Map<Object?, Object?>>(PolicyMethod.getPolicyState);
@@ -306,15 +289,17 @@ class ContractStore {
   /// in-process stopwatch and treat reboot as untrusted (FA-02).
   Future<int?> monotonicMillis() async {
     try {
-      final int? result =
-          await _invoke<int>(PolicyMethod.getMonotonicMillis);
+      final int? result = await _invoke<int>(PolicyMethod.getMonotonicMillis);
       return result;
     } on ContractStoreException {
       return null;
     }
   }
 
-  Future<T?> _invoke<T>(String method, [Map<String, Object?>? arguments]) async {
+  Future<T?> _invoke<T>(
+    String method, [
+    Map<String, Object?>? arguments,
+  ]) async {
     try {
       return await _channel.invokeMethod<T>(method, arguments);
     } on PlatformException catch (error) {
@@ -435,17 +420,23 @@ class BlockerStatus {
 }
 
 /// Native blocker controls: status, permission intents, policy sync.
+/// One launchable installed app: display name, package (internal
+/// only — users pick by name), and its real icon as base64 PNG
+/// when available.
+typedef InstalledApp = ({String label, String packageName, String? iconBase64});
+
 class BlockerPlatform {
   /// Creates the platform bridge, optionally with an injected [channel].
   BlockerPlatform({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel(policyChannelName);
+    : _channel = channel ?? const MethodChannel(policyChannelName);
 
   final MethodChannel _channel;
 
   /// Current blocker permission/service status.
   Future<BlockerStatus> getStatus() async {
-    final Map<Object?, Object?>? result =
-        await _invoke<Map<Object?, Object?>>(PolicyMethod.getStatus);
+    final Map<Object?, Object?>? result = await _invoke<Map<Object?, Object?>>(
+      PolicyMethod.getStatus,
+    );
     return BlockerStatus.fromMap(result ?? const <Object?, Object?>{});
   }
 
@@ -494,14 +485,16 @@ class BlockerPlatform {
   /// UI can tell the user exactly what to fix; latitude/longitude are
   /// null then. Missing keys from older native builds stay null.
   Future<
-      ({
-        double? latitude,
-        double? longitude,
-        String? timezoneId,
-        int? utcOffsetMinutes,
-        String? city,
-        String? error,
-      })?> getLocation() async {
+    ({
+      double? latitude,
+      double? longitude,
+      String? timezoneId,
+      int? utcOffsetMinutes,
+      String? city,
+      String? error,
+    })?
+  >
+  getLocation() async {
     try {
       final Map<Object?, Object?>? result =
           await _invoke<Map<Object?, Object?>>(PolicyMethod.getLocation);
@@ -518,8 +511,9 @@ class BlockerPlatform {
         latitude: latitude is num ? latitude.toDouble() : null,
         longitude: longitude is num ? longitude.toDouble() : null,
         timezoneId: timezoneId is String ? timezoneId : null,
-        utcOffsetMinutes:
-            utcOffsetMinutes is num ? utcOffsetMinutes.toInt() : null,
+        utcOffsetMinutes: utcOffsetMinutes is num
+            ? utcOffsetMinutes.toInt()
+            : null,
         city: city is String ? city : null,
         error: error is String ? error : null,
       );
@@ -528,34 +522,39 @@ class BlockerPlatform {
     }
   }
 
-  /// Launchable installed apps for the onboarding app picker.
-  /// Empty on failure or on platforms without an equivalent (iOS) —
-  /// the UI then keeps preset chips + manual package entry.
-  Future<List<({String label, String packageName})>>
-      getInstalledApps() async {
+  /// Launchable installed apps for the onboarding app picker, with
+  /// each app's real icon as a small base64 PNG when the platform
+  /// provides one (Android; iOS returns empty). Empty on failure —
+  /// the UI then keeps suggestion chips + manual package entry.
+  Future<List<InstalledApp>> getInstalledApps() async {
     try {
-      final List<Object?>? result =
-          await _invoke<List<Object?>>(PolicyMethod.getInstalledApps);
+      final List<Object?>? result = await _invoke<List<Object?>>(
+        PolicyMethod.getInstalledApps,
+      );
       if (result == null) {
-        return const <({String label, String packageName})>[];
+        return const <InstalledApp>[];
       }
-      final List<({String label, String packageName})> apps =
-          <({String label, String packageName})>[];
+      final List<InstalledApp> apps = <InstalledApp>[];
       for (final Object? raw in result) {
         if (raw is Map<Object?, Object?>) {
           final Object? label = raw['label'];
           final Object? packageName = raw['packageName'];
+          final Object? icon = raw['icon'];
           if (label is String &&
               label.isNotEmpty &&
               packageName is String &&
               packageName.isNotEmpty) {
-            apps.add((label: label, packageName: packageName));
+            apps.add((
+              label: label,
+              packageName: packageName,
+              iconBase64: icon is String && icon.isNotEmpty ? icon : null,
+            ));
           }
         }
       }
       return apps;
     } on ContractStoreException {
-      return const <({String label, String packageName})>[];
+      return const <InstalledApp>[];
     }
   }
 
@@ -563,8 +562,9 @@ class BlockerPlatform {
   /// access is not granted (the UI shows an honest empty state).
   Future<List<UsageEntry>> getUsageBreakdown() async {
     try {
-      final List<Object?>? result =
-          await _invoke<List<Object?>>(PolicyMethod.getUsageBreakdown);
+      final List<Object?>? result = await _invoke<List<Object?>>(
+        PolicyMethod.getUsageBreakdown,
+      );
       if (result == null) {
         return const <UsageEntry>[];
       }
@@ -580,8 +580,9 @@ class BlockerPlatform {
   /// Native tamper events queued while the engine was dead.
   Future<List<TamperEvent>> getTamperEvents() async {
     try {
-      final List<Object?>? result =
-          await _invoke<List<Object?>>(PolicyMethod.getTamperEvents);
+      final List<Object?>? result = await _invoke<List<Object?>>(
+        PolicyMethod.getTamperEvents,
+      );
       if (result == null) {
         return const <TamperEvent>[];
       }
@@ -609,9 +610,7 @@ class BlockerPlatform {
   /// was presented and a selection saved. Android / unimplemented
   /// native returns false — a graceful no-op, never an error, because
   /// Android selects blocked apps by package name in onboarding.
-  Future<bool> presentFamilyActivityPicker({
-    String purpose = 'blocked',
-  }) async {
+  Future<bool> presentFamilyActivityPicker({String purpose = 'blocked'}) async {
     try {
       final bool? presented = await _invoke<bool>(
         PolicyMethod.presentFamilyActivityPicker,
@@ -627,10 +626,9 @@ class BlockerPlatform {
   /// native method is not implemented yet.
   Future<void> openDialer([String? phone]) async {
     try {
-      await _invoke<void>(
-        PolicyMethod.openDialer,
-        <String, Object?>{'phone': phone},
-      );
+      await _invoke<void>(PolicyMethod.openDialer, <String, Object?>{
+        'phone': phone,
+      });
     } on ContractStoreException {
       return;
     }
@@ -643,21 +641,21 @@ class BlockerPlatform {
     DisciplineContract contract, {
     Map<String, Object?>? serverTimeAnchor,
   }) async {
-    await _invoke<void>(
-      PolicyMethod.syncPolicy,
-      <String, Object?>{
-        'json': jsonEncode(
-          nativePolicyProjection(
-            contract,
-            signed: true,
-            serverTimeAnchor: serverTimeAnchor,
-          ),
+    await _invoke<void>(PolicyMethod.syncPolicy, <String, Object?>{
+      'json': jsonEncode(
+        nativePolicyProjection(
+          contract,
+          signed: true,
+          serverTimeAnchor: serverTimeAnchor,
         ),
-      },
-    );
+      ),
+    });
   }
 
-  Future<T?> _invoke<T>(String method, [Map<String, Object?>? arguments]) async {
+  Future<T?> _invoke<T>(
+    String method, [
+    Map<String, Object?>? arguments,
+  ]) async {
     try {
       return await _channel.invokeMethod<T>(method, arguments);
     } on PlatformException catch (error) {
@@ -730,12 +728,14 @@ class SupabaseRpcClient {
     HttpClient Function()? httpClientFactory,
     ContractStore? queueStore,
     this.requestTimeout = const Duration(seconds: 20),
-  })  : _baseUrl = (baseUrl ?? BuildConfig.supabaseUrl)
-            .replaceAll(RegExp(r'/+$'), ''),
-        _anonKey = anonKey ?? BuildConfig.supabaseAnonKey,
-        _accessToken = accessToken ?? BuildConfig.supabaseAccessToken,
-        _httpClientFactory = httpClientFactory ?? HttpClient.new,
-        _queueStore = queueStore;
+  }) : _baseUrl = (baseUrl ?? BuildConfig.supabaseUrl).replaceAll(
+         RegExp(r'/+$'),
+         '',
+       ),
+       _anonKey = anonKey ?? BuildConfig.supabaseAnonKey,
+       _accessToken = accessToken ?? BuildConfig.supabaseAccessToken,
+       _httpClientFactory = httpClientFactory ?? HttpClient.new,
+       _queueStore = queueStore;
 
   final String _baseUrl;
   final String _anonKey;
@@ -749,6 +749,7 @@ class SupabaseRpcClient {
   SyncQueue _syncQueue = SyncQueue();
   bool _queueLoaded = false;
   AuthSession? _session;
+
   /// Device fingerprint sent at sign/restore (BE-03 counterpart).
   String deviceId = '';
 
@@ -770,7 +771,8 @@ class SupabaseRpcClient {
   SigningReadiness get signingReadiness {
     return signingReadinessFor(
       backendConfigured: isConfigured,
-      session: _session ??
+      session:
+          _session ??
           (_accessToken.isEmpty
               ? null
               : AuthSession(
@@ -834,10 +836,10 @@ class SupabaseRpcClient {
     if (errors.isNotEmpty) {
       throw SupabaseException(errors.join('\n'));
     }
-    final String body = await _authPost(
-      '/auth/v1/signup',
-      <String, Object?>{'email': email.trim(), 'password': password},
-    );
+    final String body = await _authPost('/auth/v1/signup', <String, Object?>{
+      'email': email.trim(),
+      'password': password,
+    });
     final SignUpOutcome outcome = signUpOutcomeFor(body);
     if (outcome == SignUpOutcome.sessionIssued) {
       _adoptSession(body);
@@ -890,8 +892,10 @@ class SupabaseRpcClient {
   /// rejected it) — callers surface a re-login prompt, never proceed
   /// with a dead token.
   Future<String?> ensureFreshSession({DateTime? nowUtc}) async {
-    final SessionAction action =
-        sessionActionFor(_session, nowUtc ?? DateTime.now().toUtc());
+    final SessionAction action = sessionActionFor(
+      _session,
+      nowUtc ?? DateTime.now().toUtc(),
+    );
     switch (action) {
       case SessionAction.useToken:
         return null;
@@ -915,17 +919,19 @@ class SupabaseRpcClient {
     final Uri uri = Uri.parse('$_baseUrl$path');
     final HttpClient client = _httpClientFactory();
     try {
-      final HttpClientRequest request =
-          await client.postUrl(uri).timeout(requestTimeout);
+      final HttpClientRequest request = await client
+          .postUrl(uri)
+          .timeout(requestTimeout);
       request.headers.contentType = ContentType.json;
       request.headers.set('apikey', _anonKey);
       request.write(jsonEncode(body));
-      final HttpClientResponse response =
-          await request.close().timeout(requestTimeout);
-      final String responseBody =
-          await response.transform(utf8.decoder).join().timeout(
-                requestTimeout,
-              );
+      final HttpClientResponse response = await request.close().timeout(
+        requestTimeout,
+      );
+      final String responseBody = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(requestTimeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
         final (String? code, String? message) = _extractError(responseBody);
         throw SupabaseException(
@@ -959,9 +965,7 @@ class SupabaseRpcClient {
       }
       return contractFromBackendPayload(payload);
     }
-    throw SupabaseException(
-      'Unexpected active-contract response: $result',
-    );
+    throw SupabaseException('Unexpected active-contract response: $result');
   }
 
   /// Signs [contract] on the backend and returns its contract id.
@@ -1117,7 +1121,8 @@ class SupabaseRpcClient {
     _syncQueue.enqueue(
       SyncOperation(
         kind: SyncOpKind.bypassAttempt,
-        dedupeKey: 'bypass:${attempt.contractId}:${attempt.kind}:'
+        dedupeKey:
+            'bypass:${attempt.contractId}:${attempt.kind}:'
             '${attempt.deviceUtc.toUtc().toIso8601String()}:'
             '${attempt.detail}',
         payload: bypassAttemptRequestBody(attempt),
@@ -1257,10 +1262,10 @@ class SupabaseRpcClient {
       16,
       (int _) => random.nextInt(256),
     ).map((int byte) => byte.toRadixString(16).padLeft(2, '0')).join();
-    final Object? result = await _post(
-      ApiRoute.serverTime,
-      <String, Object?>{'nonce': nonce, 'timezone_id': timezoneId},
-    );
+    final Object? result = await _post(ApiRoute.serverTime, <String, Object?>{
+      'nonce': nonce,
+      'timezone_id': timezoneId,
+    });
     if (result is! Map<Object?, Object?>) {
       throw SupabaseException('Unexpected server-time response: $result');
     }
@@ -1315,16 +1320,16 @@ class SupabaseRpcClient {
   Future<void> deleteAccount() async {
     _requireConfigured();
     if (_accessToken.isEmpty) {
-      throw const SupabaseException(
-        'Log in before deleting your account.',
-      );
+      throw const SupabaseException('Log in before deleting your account.');
     }
-    final Uri uri =
-        Uri.parse('$_baseUrl/functions/v1${ApiRoute.deleteAccount}');
+    final Uri uri = Uri.parse(
+      '$_baseUrl/functions/v1${ApiRoute.deleteAccount}',
+    );
     final HttpClient client = _httpClientFactory();
     try {
-      final HttpClientRequest request =
-          await client.deleteUrl(uri).timeout(requestTimeout);
+      final HttpClientRequest request = await client
+          .deleteUrl(uri)
+          .timeout(requestTimeout);
       request.headers.set('apikey', _anonKey);
       request.headers.set(
         HttpHeaders.authorizationHeader,
@@ -1333,15 +1338,15 @@ class SupabaseRpcClient {
       if (deviceId.isNotEmpty) {
         request.headers.set('x-device-id', deviceId);
       }
-      final HttpClientResponse response =
-          await request.close().timeout(requestTimeout);
-      final String responseBody =
-          await response.transform(utf8.decoder).join().timeout(
-                requestTimeout,
-              );
+      final HttpClientResponse response = await request.close().timeout(
+        requestTimeout,
+      );
+      final String responseBody = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(requestTimeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        final (String? code, String? message) =
-            _extractError(responseBody);
+        final (String? code, String? message) = _extractError(responseBody);
         throw SupabaseException(
           message ??
               'Account deletion failed with HTTP '
@@ -1371,29 +1376,28 @@ class SupabaseRpcClient {
     final Uri uri = Uri.parse('$_baseUrl/functions/v1$route');
     final HttpClient client = _httpClientFactory();
     try {
-      final HttpClientRequest request =
-          await client.postUrl(uri).timeout(requestTimeout);
+      final HttpClientRequest request = await client
+          .postUrl(uri)
+          .timeout(requestTimeout);
       request.headers.contentType = ContentType.json;
       request.headers.set('apikey', _anonKey);
-      final String bearer =
-          _accessToken.isNotEmpty ? _accessToken : _anonKey;
+      final String bearer = _accessToken.isNotEmpty ? _accessToken : _anonKey;
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearer');
       if (deviceId.isNotEmpty) {
         request.headers.set('x-device-id', deviceId);
       }
       request.write(jsonEncode(body));
-      final HttpClientResponse response =
-          await request.close().timeout(requestTimeout);
-      final String responseBody =
-          await response.transform(utf8.decoder).join().timeout(
-                requestTimeout,
-              );
+      final HttpClientResponse response = await request.close().timeout(
+        requestTimeout,
+      );
+      final String responseBody = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(requestTimeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        final (String? code, String? message) =
-            _extractError(responseBody);
+        final (String? code, String? message) = _extractError(responseBody);
         throw SupabaseException(
-          message ??
-              'POST $route failed with HTTP ${response.statusCode}.',
+          message ?? 'POST $route failed with HTTP ${response.statusCode}.',
           statusCode: response.statusCode,
           code: code,
         );
@@ -1418,29 +1422,29 @@ class SupabaseRpcClient {
     final Uri uri = Uri.parse('$_baseUrl/functions/v1$route');
     final HttpClient client = _httpClientFactory();
     try {
-      final HttpClientRequest request =
-          await client.getUrl(uri).timeout(requestTimeout);
+      final HttpClientRequest request = await client
+          .getUrl(uri)
+          .timeout(requestTimeout);
       request.headers.set('apikey', _anonKey);
-      final String bearer =
-          _accessToken.isNotEmpty ? _accessToken : _anonKey;
+      final String bearer = _accessToken.isNotEmpty ? _accessToken : _anonKey;
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearer');
       if (deviceId.isNotEmpty) {
         request.headers.set('x-device-id', deviceId);
       }
-      final HttpClientResponse response =
-          await request.close().timeout(requestTimeout);
-      final String responseBody =
-          await response.transform(utf8.decoder).join().timeout(
-                requestTimeout,
-              );
+      final HttpClientResponse response = await request.close().timeout(
+        requestTimeout,
+      );
+      final String responseBody = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(requestTimeout);
       if (response.statusCode == 404) {
         return null;
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         final (String? code, String? message) = _extractError(responseBody);
         throw SupabaseException(
-          message ??
-              'GET $route failed with HTTP ${response.statusCode}.',
+          message ?? 'GET $route failed with HTTP ${response.statusCode}.',
           statusCode: response.statusCode,
           code: code,
         );

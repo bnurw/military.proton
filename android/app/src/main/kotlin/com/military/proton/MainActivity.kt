@@ -6,6 +6,10 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.location.Geocoder
 import android.location.Location
 import android.location.LocationListener
@@ -16,9 +20,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Base64
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.TimeZone
 
@@ -170,7 +176,16 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "getLocation" -> fetchLocation(result)
-                    "getInstalledApps" -> result.success(installedApps())
+                    "getInstalledApps" -> {
+                        // Icon loading is heavy: off the main thread,
+                        // reply back on it.
+                        Thread {
+                            val apps = installedApps()
+                            Handler(Looper.getMainLooper()).post {
+                                result.success(apps)
+                            }
+                        }.start()
+                    }
                     "getUsageBreakdown" -> result.success(usageBreakdown())
                     "getTamperEvents" -> result.success(
                         TamperQueue.drain(this).map {
@@ -402,14 +417,16 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * Launchable apps for the onboarding picker: label + package,
-     * sorted by label, own package excluded, duplicates removed.
-     * Visibility comes from the manifest <queries> MAIN/LAUNCHER
-     * declaration — no QUERY_ALL_PACKAGES, no runtime permission.
-     * Labels only; icons are deliberately not loaded (keeps the
-     * picker light on low-end phones).
+     * Launchable apps for the onboarding picker: label + package +
+     * the app's real icon (small PNG, base64), sorted by label, own
+     * package excluded, duplicates removed. Visibility comes from
+     * the manifest <queries> MAIN/LAUNCHER declaration — no
+     * QUERY_ALL_PACKAGES, no runtime permission. Icons are capped
+     * (first [MAX_ICON_APPS] apps) and each one is guarded, so a
+     * broken drawable or low memory never breaks the list; that
+     * app simply arrives without an icon.
      */
-    private fun installedApps(): List<Map<String, String>> {
+    private fun installedApps(): List<Map<String, String?>> {
         return try {
             val intent = Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
@@ -420,16 +437,58 @@ class MainActivity : FlutterActivity() {
                 .filter { it.packageName != packageName }
                 .filter { seen.add(it.packageName) }
                 .map { info ->
+                    info to info.loadLabel(packageManager).toString()
+                }
+                .filter { it.second.isNotBlank() }
+                .sortedBy { it.second.lowercase() }
+                .mapIndexed { index, (info, label) ->
                     mapOf(
-                        "label" to info.loadLabel(packageManager).toString(),
+                        "label" to label,
                         "packageName" to info.packageName,
+                        "icon" to if (index < MAX_ICON_APPS) {
+                            iconBase64(info.packageName)
+                        } else {
+                            null
+                        },
                     )
                 }
-                .filter { it.getValue("label").isNotBlank() }
-                .sortedBy { it.getValue("label").lowercase() }
                 .toList()
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    /** One app icon as base64 PNG at [ICON_PX] px, or null. */
+    private fun iconBase64(targetPackage: String): String? {
+        return try {
+            val drawable: Drawable =
+                packageManager.getApplicationIcon(targetPackage)
+            val bitmap: Bitmap = if (drawable is BitmapDrawable &&
+                drawable.bitmap != null
+            ) {
+                Bitmap.createScaledBitmap(
+                    drawable.bitmap, ICON_PX, ICON_PX, true,
+                )
+            } else {
+                // Adaptive/vector icons: draw onto a small canvas.
+                val created = Bitmap.createBitmap(
+                    ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888,
+                )
+                val canvas = Canvas(created)
+                drawable.setBounds(0, 0, ICON_PX, ICON_PX)
+                drawable.draw(canvas)
+                created
+            }
+            val stream = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            if (bitmap !== (drawable as? BitmapDrawable)?.bitmap) {
+                bitmap.recycle()
+            }
+            Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+        } catch (_: Exception) {
+            null
+        } catch (_: OutOfMemoryError) {
+            null
         }
     }
 
@@ -449,5 +508,10 @@ class MainActivity : FlutterActivity() {
         const val CHANNEL = "com.military.proton/policy"
         private const val REQUEST_LOCATION = 4101
         const val REQUEST_NOTIFICATIONS = 4102
+
+        // Picker icons: small enough to stay light over the
+        // channel, big enough to recognise the app.
+        private const val ICON_PX = 72
+        private const val MAX_ICON_APPS = 250
     }
 }
