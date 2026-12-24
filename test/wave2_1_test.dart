@@ -113,8 +113,7 @@ void main() {
         }
         expect(config['seasonal_observance'], isTrue);
 
-        final Map<String, Object?> signBody =
-            signContractRequestBody(contract);
+        final Map<String, Object?> signBody = signContractRequestBody(contract);
         final DisciplineContract restored = contractFromBackendPayload(
           <String, Object?>{
             'contract': <String, Object?>{
@@ -164,8 +163,9 @@ void main() {
     });
   });
 
-  testWidgets('P0-1 draft persistence: saved draft prefills onboarding',
-      (WidgetTester tester) async {
+  testWidgets('P0-1 draft persistence: saved draft prefills onboarding', (
+    WidgetTester tester,
+  ) async {
     _tallSurface(tester);
     final DisciplineContract draft = buildContract(
       goal: 'Draft goal survives restart',
@@ -173,9 +173,9 @@ void main() {
     _mockChannel((MethodCall call) async {
       return switch (call.method) {
         PolicyMethod.getPolicyState => <String, Object?>{
-            'signedPolicyPresent': false,
-            'restoreRequired': false,
-          },
+          'signedPolicyPresent': false,
+          'restoreRequired': false,
+        },
         PolicyMethod.loadPolicy => jsonEncode(draft.toJson()),
         _ => null,
       };
@@ -196,13 +196,16 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump();
+    await tester.tap(find.textContaining('Location'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('Draft restored'), findsOneWidget);
     expect(find.text('23.8103'), findsOneWidget);
     expect(find.text('Asia/Dhaka'), findsOneWidget);
   });
 
-  testWidgets('iOS picker button is a graceful no-op on Android',
-      (WidgetTester tester) async {
+  testWidgets('iOS picker button is a graceful no-op on Android', (
+    WidgetTester tester,
+  ) async {
     _tallSurface(tester);
     _mockChannel((MethodCall call) async {
       return switch (call.method) {
