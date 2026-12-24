@@ -183,6 +183,16 @@ class _AboutScreenState extends State<AboutScreen> {
                       'Gaming has a daily and weekly cap.',
                 ),
                 _row(
+                  CustomIconName.bell,
+                  'Notification inbox',
+                  'Notifications kept silent are stored encrypted '
+                      'on this phone only, grouped by app, so free '
+                      'time can review them. Starred ones are never '
+                      'deleted automatically. Bank codes, alarms '
+                      'and emergency notifications are never '
+                      'blocked and never stored.',
+                ),
+                _row(
                   CustomIconName.timer,
                   'Custom lock',
                   'Lock everything for a time you choose. Only '

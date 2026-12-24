@@ -92,6 +92,12 @@ enum CustomIconName {
 
   /// Tick (a checklist item marked done).
   check,
+
+  /// Star (keep a notification in the inbox).
+  star,
+
+  /// Trash (delete a notification from the inbox).
+  trash,
 }
 
 /// One custom icon, drawn by hand with paths.
@@ -452,6 +458,35 @@ class _CustomIconPainter extends CustomPainter {
             ..lineTo(9.5, 17.5)
             ..lineTo(19.5, 6.5),
         );
+      case CustomIconName.star:
+        path(
+          Path()
+            ..moveTo(12, 3.6)
+            ..lineTo(14.7, 9.1)
+            ..lineTo(20.7, 10)
+            ..lineTo(16.3, 14.2)
+            ..lineTo(17.4, 20.2)
+            ..lineTo(12, 17.3)
+            ..lineTo(6.6, 20.2)
+            ..lineTo(7.7, 14.2)
+            ..lineTo(3.3, 10)
+            ..lineTo(9.3, 9.1)
+            ..close(),
+        );
+      case CustomIconName.trash:
+        line(4, 6.5, 20, 6.5);
+        path(
+          Path()
+            ..moveTo(6.5, 6.5)
+            ..lineTo(7.6, 20)
+            ..lineTo(16.4, 20)
+            ..lineTo(17.5, 6.5),
+        );
+        line(9.5, 6.5, 9.5, 4);
+        line(9.5, 4, 14.5, 4);
+        line(14.5, 4, 14.5, 6.5);
+        line(10, 10.5, 10.4, 16.5);
+        line(14, 10.5, 13.6, 16.5);
       case CustomIconName.arrowLeft:
         line(19, 12, 5.5, 12);
         path(

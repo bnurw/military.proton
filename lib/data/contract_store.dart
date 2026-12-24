@@ -639,6 +639,64 @@ class BlockerStatus {
 /// when available.
 typedef InstalledApp = ({String label, String packageName, String? iconBase64});
 
+/// One suppressed notification kept for free-time review.
+class NotificationInboxEntry {
+  /// Creates an inbox entry.
+  const NotificationInboxEntry({
+    required this.id,
+    required this.packageName,
+    required this.title,
+    required this.text,
+    required this.postTimeMs,
+    required this.kept,
+  });
+
+  /// Parses a native inbox map; missing fields stay honest empty.
+  factory NotificationInboxEntry.fromMap(Map<Object?, Object?> map) {
+    final Object? postTime = map['postTimeMs'];
+    return NotificationInboxEntry(
+      id: map['id'] is String ? map['id']! as String : '',
+      packageName: map['packageName'] is String
+          ? map['packageName']! as String
+          : '',
+      title: map['title'] is String ? map['title']! as String : '',
+      text: map['text'] is String ? map['text']! as String : '',
+      postTimeMs: postTime is num ? postTime.toInt() : 0,
+      kept: map['kept'] == true,
+    );
+  }
+
+  /// Stable id (hash of notification key + post time).
+  final String id;
+
+  /// Source app package (internal; UI shows name + icon).
+  final String packageName;
+
+  /// Notification title, may be empty.
+  final String title;
+
+  /// Notification text, may be empty.
+  final String text;
+
+  /// When the notification was posted, epoch ms.
+  final int postTimeMs;
+
+  /// Starred by the user: never auto-deleted.
+  final bool kept;
+
+  /// Copy with a new kept flag.
+  NotificationInboxEntry copyWith({bool? kept}) {
+    return NotificationInboxEntry(
+      id: id,
+      packageName: packageName,
+      title: title,
+      text: text,
+      postTimeMs: postTimeMs,
+      kept: kept ?? this.kept,
+    );
+  }
+}
+
 class BlockerPlatform {
   /// Creates the platform bridge, optionally with an injected [channel].
   BlockerPlatform({MethodChannel? channel})
@@ -823,6 +881,59 @@ class BlockerPlatform {
       return count == null || count < 0 ? null : count;
     } on ContractStoreException {
       return null;
+    }
+  }
+
+  /// Suppressed notifications kept in the inbox for free-time
+  /// review, newest first. Empty on iOS / failure. Whitelisted
+  /// bank/OTP/alarm/emergency notifications are never stored
+  /// natively, so they can never appear here.
+  Future<List<NotificationInboxEntry>> getNotificationInbox() async {
+    try {
+      final List<Object?>? result = await _invoke<List<Object?>>(
+        PolicyMethod.getNotificationInbox,
+      );
+      if (result == null) return const <NotificationInboxEntry>[];
+      return <NotificationInboxEntry>[
+        for (final Object? raw in result)
+          if (raw is Map<Object?, Object?>) NotificationInboxEntry.fromMap(raw),
+      ];
+    } on ContractStoreException {
+      return const <NotificationInboxEntry>[];
+    }
+  }
+
+  /// Stars/unstars one inbox entry. Kept entries never
+  /// auto-delete.
+  Future<void> setNotificationKept(String id, {required bool kept}) async {
+    try {
+      await _invoke<void>(PolicyMethod.setNotificationKept, <String, Object?>{
+        'id': id,
+        'kept': kept,
+      });
+    } on ContractStoreException {
+      return;
+    }
+  }
+
+  /// Deletes one inbox entry.
+  Future<void> deleteNotificationInboxEntry(String id) async {
+    try {
+      await _invoke<void>(
+        PolicyMethod.deleteNotificationInboxEntry,
+        <String, Object?>{'id': id},
+      );
+    } on ContractStoreException {
+      return;
+    }
+  }
+
+  /// Clears all unkept inbox entries; kept entries stay.
+  Future<void> clearNotificationInbox() async {
+    try {
+      await _invoke<void>(PolicyMethod.clearNotificationInbox);
+    } on ContractStoreException {
+      return;
     }
   }
 

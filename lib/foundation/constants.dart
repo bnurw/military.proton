@@ -87,6 +87,23 @@ abstract final class PolicyMethod {
   static const String getBlockedNotificationCountToday =
       'getBlockedNotificationCountToday';
 
+  /// Suppressed notifications kept for free-time review (Nur):
+  /// `[{id, packageName, title, text, postTimeMs, kept}]`,
+  /// newest first, encrypted on-device only. Whitelisted
+  /// bank/OTP/alarm/emergency notifications are never stored.
+  static const String getNotificationInbox = 'getNotificationInbox';
+
+  /// Star/unstar one inbox entry. Args `{id: String, kept: bool}`.
+  /// Kept entries are never auto-deleted.
+  static const String setNotificationKept = 'setNotificationKept';
+
+  /// Delete one inbox entry. Args `{id: String}`.
+  static const String deleteNotificationInboxEntry =
+      'deleteNotificationInboxEntry';
+
+  /// Clear all unkept inbox entries; kept entries stay.
+  static const String clearNotificationInbox = 'clearNotificationInbox';
+
   /// Native tamper events since last clear:
   /// `[{kind, detectedAtEpochMs, detail}]`.
   static const String getTamperEvents = 'getTamperEvents';

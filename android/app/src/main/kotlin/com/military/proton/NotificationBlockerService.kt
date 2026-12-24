@@ -30,17 +30,22 @@ class NotificationBlockerService : NotificationListenerService() {
         // notifications from blocked/gaming packages suppressed inside
         // locked/notification windows. Heads-up flash before cancel
         // is a platform limit that cannot be fully prevented.
+        val whitelisted = if (policy.customLockActive(this)) {
+            Whitelist.isCustomLockWhitelisted(this, pkg)
+        } else {
+            Whitelist.isWhitelisted(this, policy, pkg)
+        }
+        // SECURITY (Nur): bank/OTP/alarm/emergency whitelist
+        // notifications are never blocked and never stored in
+        // the inbox. Return before any cancel or storage.
+        if (whitelisted) return
         val suppress = shouldSuppressNotification(
             pkg = pkg,
             category = sbn.notification?.category,
             isOngoing = sbn.isOngoing,
             // Custom lock: only emergency-path packages keep
             // notifications (call/alarm/OTP); user whitelist silent.
-            isWhitelisted = if (policy.customLockActive(this)) {
-                Whitelist.isCustomLockWhitelisted(this, pkg)
-            } else {
-                Whitelist.isWhitelisted(this, policy, pkg)
-            },
+            isWhitelisted = false,
             isSystemPackage = Whitelist.isTrustedCategoryPackage(this, pkg),
             isBlockedOrGaming = pkg in policy.blockedPackages ||
                 pkg in policy.gamingPackages,
@@ -56,6 +61,36 @@ class NotificationBlockerService : NotificationListenerService() {
         // BlockedNotificationCounter.
         val count = BlockedNotificationCounter.recordBlocked(
             this, policy, "${sbn.key}|${sbn.postTime}",
+        )
+        // Inbox (Nur): keep the suppressed notification for
+        // free-time review. Only suppressed ones reach here;
+        // whitelist returned above, so bank/OTP/alarm/emergency
+        // content is never stored.
+        // Extra storage guard: even when a user-whitelisted app
+        // is silenced by a custom lock, its content (e.g. a bank
+        // app the user whitelisted) is never written to the
+        // inbox. Same for emergency-contact apps and any
+        // call/alarm category notification.
+        val neverStore = pkg in policy.whitelistPackages ||
+            policy.emergencyContacts.any {
+                it.pkg.isNotBlank() && it.pkg == pkg
+            } ||
+            sbn.notification?.category == "call" ||
+            sbn.notification?.category == "alarm"
+        if (neverStore) {
+            Log.i(TAG, "Cancelled notification from $pkg (today $count)")
+            return
+        }
+        val extras = sbn.notification?.extras
+        val title = extras?.getCharSequence("android.title")
+            ?.toString().orEmpty()
+        val text = (extras?.getCharSequence("android.bigText")
+            ?: extras?.getCharSequence("android.text")
+            ?: extras?.getCharSequence("android.subText"))
+            ?.toString().orEmpty()
+        NotificationInboxStore.record(
+            this, "${sbn.key}|${sbn.postTime}", pkg, title, text,
+            sbn.postTime,
         )
         Log.i(TAG, "Cancelled notification from $pkg (today $count)")
     }

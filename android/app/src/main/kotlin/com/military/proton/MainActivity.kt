@@ -192,6 +192,25 @@ class MainActivity : FlutterActivity() {
                             this, PolicyStore.load(this),
                         )
                     )
+                    "getNotificationInbox" -> result.success(
+                        NotificationInboxStore.list(this)
+                    )
+                    "setNotificationKept" -> result.success(
+                        NotificationInboxStore.setKept(
+                            this,
+                            call.argument<String>("id").orEmpty(),
+                            call.argument<Boolean>("kept") ?: false,
+                        )
+                    )
+                    "deleteNotificationInboxEntry" -> result.success(
+                        NotificationInboxStore.delete(
+                            this, call.argument<String>("id").orEmpty(),
+                        )
+                    )
+                    "clearNotificationInbox" -> {
+                        NotificationInboxStore.clearUnkept(this)
+                        result.success(null)
+                    }
                     "getUsageHistoryDays" -> {
                         // 50 daily UsageStats queries: off main thread.
                         val days = (call.argument<Int>("days") ?: 50)

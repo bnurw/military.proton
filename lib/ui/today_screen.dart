@@ -25,6 +25,7 @@ import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 import 'about_screen.dart';
+import 'notification_inbox_screen.dart';
 
 /// The daily command center.
 class TodayScreen extends StatefulWidget {
@@ -852,6 +853,24 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         ),
         onTap: widget.onOpenLocked,
         destination: 'Locked',
+      ),
+      _LiveRow(
+        icon: CustomIconName.bell,
+        title: 'Notification inbox',
+        subtitle:
+            'Notifications kept silent wait here. Check them in '
+            'free time, star the ones to keep.',
+        destination: 'Open',
+        onTap: widget.platform == null
+            ? null
+            : () {
+                Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        NotificationInboxScreen(platform: widget.platform!),
+                  ),
+                );
+              },
       ),
       _LiveRow(
         icon: CustomIconName.shieldCheck,
