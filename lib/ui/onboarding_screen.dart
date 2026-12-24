@@ -2589,20 +2589,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         child: Column(
           children: <Widget>[
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: <Widget>[
-                const Text('Type MILITARY to sign', style: AppType.caption),
-                if (_signPhraseOk) ...<Widget>[
-                  const SizedBox(width: AppSpacing.sm),
-                  const Icon(
-                    Icons.check_circle,
-                    size: 18,
-                    color: AppColors.success,
-                  ),
-                ],
-              ],
-            ),
+            const Text('Type MILITARY to sign', style: AppType.caption),
             const SizedBox(height: AppSpacing.md),
             Stack(
               children: <Widget>[
