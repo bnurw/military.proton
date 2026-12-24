@@ -319,7 +319,7 @@ class _PermissionSetupState extends State<PermissionSetup>
                       triggerMode: TooltipTriggerMode.longPress,
                       child: CircleAvatar(
                         radius: 24,
-                        backgroundColor: AppColors.success,
+                        backgroundColor: AppColors.acceptedBlue,
                         child: Icon(
                           Icons.check,
                           size: 24,
@@ -389,7 +389,7 @@ class _PermissionSetupState extends State<PermissionSetup>
                     minHeight: 8,
                     backgroundColor: AppColors.surfaceRaised,
                     color: accepted == _steps.length
-                        ? AppColors.success
+                        ? AppColors.acceptedBlue
                         : AppColors.accent,
                   ),
                 ),

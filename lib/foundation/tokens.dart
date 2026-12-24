@@ -47,6 +47,8 @@ abstract final class AppColors {
   static const Color danger = Color(0xFFB3261E);
 
   /// Completed / allowed: deep green, readable on white.
+  /// Granted/accepted blue (Nur): permission icon turns blue.
+  static const Color acceptedBlue = Color(0xFF1565C0);
   static const Color success = Color(0xFF1E7A34);
 
   /// Light danger tint for error banners on white.
