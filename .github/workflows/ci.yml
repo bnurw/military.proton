@@ -54,3 +54,8 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+      # Compiles the Kotlin native layer + JVM unit tests. This is not
+      # an APK build; release APK stays workflow_dispatch/tag only.
+      - name: Android unit tests (Kotlin compile check)
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
