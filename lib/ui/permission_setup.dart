@@ -72,56 +72,56 @@ class _PermissionSetupState extends State<PermissionSetup>
     _PermissionStep(
       label: 'Accessibility blocker',
       icon: CustomIconName.eye,
-      why: 'Shows the lock screen over blocked apps in locked time.',
+      why: 'Watches which app is open. In locked time it puts the lock screen over blocked apps.',
       granted: (BlockerStatus s) => s.accessibilityEnabled,
       request: (BlockerPlatform p) => p.requestAccessibility(),
     ),
     _PermissionStep(
       label: 'Notification access',
       icon: CustomIconName.bellOff,
-      why: 'Silences notifications in locked time. Emergency and bank codes always pass.',
+      why: 'Keeps notifications silent in locked time. Emergency, alarm and bank codes always come through.',
       granted: (BlockerStatus s) => s.notificationAccessEnabled,
       request: (BlockerPlatform p) => p.requestNotificationAccess(),
     ),
     _PermissionStep(
       label: 'Usage access',
       icon: CustomIconName.chart,
-      why: 'Counts gaming time, so your gaming limit is honest.',
+      why: 'Counts how long each game runs, so your daily and weekly gaming limit is exact.',
       granted: (BlockerStatus s) => s.usageAccessEnabled,
       request: (BlockerPlatform p) => p.requestUsageAccess(),
     ),
     _PermissionStep(
       label: 'Overlay permission',
       icon: CustomIconName.layers,
-      why: 'Draws the lock screen over blocked apps.',
+      why: 'Lets the calm lock screen appear on top of a blocked app.',
       granted: (BlockerStatus s) => s.overlayEnabled,
       request: (BlockerPlatform p) => p.requestOverlay(),
     ),
     _PermissionStep(
       label: 'Device admin (uninstall guard)',
       icon: CustomIconName.shield,
-      why: 'Stops quick uninstall. Emergency use is never affected.',
+      why: 'Stops the app being uninstalled in a weak moment. Emergency use is never affected.',
       granted: (BlockerStatus s) => s.deviceAdminEnabled,
       request: (BlockerPlatform p) => p.requestDeviceAdmin(),
     ),
     _PermissionStep(
       label: 'Exact alarms',
       icon: CustomIconName.alarm,
-      why: 'Starts and ends lock time exactly on time.',
+      why: 'Starts and ends every lock window at the exact minute, even when the phone sleeps.',
       granted: (BlockerStatus s) => s.exactAlarmEnabled,
       request: (BlockerPlatform p) => p.requestExactAlarm(),
     ),
     _PermissionStep(
       label: 'Notifications',
       icon: CustomIconName.bell,
-      why: 'Warns you before lock time starts.',
+      why: 'Warns you a little before lock time starts, so nothing surprises you.',
       granted: (BlockerStatus s) => s.notificationsEnabled,
       request: (BlockerPlatform p) => p.requestNotifications(),
     ),
     _PermissionStep(
       label: 'Battery exemption',
       icon: CustomIconName.battery,
-      why: 'Keeps the lock alive after restart and battery saving.',
+      why: 'Keeps the lock working after a restart and stops battery saving from killing it.',
       granted: (BlockerStatus s) => s.batteryExempt,
       request: (BlockerPlatform p) => p.requestBatteryExemption(),
     ),
@@ -282,7 +282,13 @@ class _PermissionSetupState extends State<PermissionSetup>
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xs),
-                Text(step.why, style: AppType.caption),
+                Text(
+                  step.why,
+                  style: AppType.bodySecondary.copyWith(
+                    fontSize: 14,
+                    height: 1.45,
+                  ),
+                ),
                 const SizedBox(height: AppSpacing.md),
                 if (checking)
                   const Row(
@@ -415,7 +421,10 @@ class _PermissionSetupState extends State<PermissionSetup>
           ),
           const SizedBox(height: AppSpacing.lg),
           for (final _PermissionStep step in _steps)
-            _permissionCard(step, status),
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+              child: _permissionCard(step, status),
+            ),
         ],
         if (isIos) ...<Widget>[
           const SizedBox(height: AppSpacing.md),
