@@ -1020,7 +1020,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ),
       if (_faithMode == FaithMode.islam) ...<Widget>[
         const SectionHeader(
-          'Calculation method (locked)',
+          'Calculation method',
+          locked: true,
           icon: CustomIconName.calculator,
           subtitle: 'How prayer times are calculated.',
         ),
@@ -1076,7 +1077,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
       ),
       SectionHeader(
-        'Location & timezone (locked)',
+        'Location & timezone',
+        locked: true,
         key: _locationKey,
         number: 2,
         icon: CustomIconName.locationPin,
@@ -1372,7 +1374,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
       ),
       const SectionHeader(
-        'Always-allowed apps (signing only)',
+        'Always-allowed apps',
+        locked: true,
         number: 4,
         icon: CustomIconName.shieldCheck,
         subtitle: 'These always stay open. Locked at signing.',

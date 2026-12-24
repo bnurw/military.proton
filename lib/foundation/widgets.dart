@@ -25,6 +25,7 @@ class SectionHeader extends StatelessWidget {
     this.number,
     this.icon,
     this.subtitle,
+    this.locked = false,
   });
 
   /// Header text. Uppercase only in the plain form.
@@ -38,6 +39,9 @@ class SectionHeader extends StatelessWidget {
 
   /// Optional one-line plain-English explanation.
   final String? subtitle;
+
+  /// Shows a small lock symbol after the title (locks at signing).
+  final bool locked;
 
   @override
   Widget build(BuildContext context) {
@@ -67,7 +71,15 @@ class SectionHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text(text, style: AppType.sectionTitle),
+                Row(
+                  children: <Widget>[
+                    Flexible(child: Text(text, style: AppType.sectionTitle)),
+                    if (locked) ...<Widget>[
+                      const SizedBox(width: 6),
+                      const CustomIcon(CustomIconName.lock, size: 17),
+                    ],
+                  ],
+                ),
                 if (subtitle != null) ...<Widget>[
                   const SizedBox(height: 2),
                   Text(subtitle!, style: AppType.sectionSubtitle),
@@ -379,6 +391,7 @@ class _AppTextFieldState extends State<AppTextField> {
             hintText: widget.hint,
             hintStyle: AppType.bodySecondary.copyWith(fontSize: 14.5),
             helperText: widget.helperText,
+            helperMaxLines: 2,
             helperStyle: AppType.caption,
             counterText: '',
             isDense: true,
