@@ -83,6 +83,25 @@ class _PermissionSetupState extends State<PermissionSetup>
   String? _error;
   bool _busy = false;
 
+  /// Restricted-settings gate (Nur): the main permission first.
+  /// Android exposes no API to read "Allow restricted settings",
+  /// so the gate opens on the user's own "I allowed it" tap
+  /// (persisted), or when Accessibility / Notification access is
+  /// already granted, which proves restricted settings were
+  /// allowed. Until then every permission below is greyed and
+  /// tapping it does nothing.
+  bool _restrictedConfirmed = false;
+
+  bool get _gateOpen {
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      return true;
+    }
+    final BlockerStatus? status = _status;
+    return _restrictedConfirmed ||
+        (status != null &&
+            (status.accessibilityEnabled || status.notificationAccessEnabled));
+  }
+
   /// Labels currently being rechecked after the user returns from
   /// settings: that card spins ("Checking…") for a moment, then
   /// shows the real result (Nur).
@@ -97,8 +116,7 @@ class _PermissionSetupState extends State<PermissionSetup>
       granted: (BlockerStatus s) => s.accessibilityEnabled,
       request: (BlockerPlatform p) => p.requestAccessibility(),
       steps: <String>[
-        'First: Settings, then Apps, then Military Proton. Tap the three dots at the top and tap "Allow restricted settings". New apps need this first.',
-        'Then tap Open settings below.',
+        'Tap Open settings below.',
         'Find "Military Proton blocker" in the list and tap it.',
         'Turn the switch On and tap Allow.',
         'Come back here. The red lock turns blue.',
@@ -203,7 +221,37 @@ class _PermissionSetupState extends State<PermissionSetup>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _loadGate();
     _refresh();
+  }
+
+  Future<void> _loadGate() async {
+    final bool confirmed = await widget.platform
+        .loadRestrictedSettingsConfirmed();
+    if (mounted && confirmed) {
+      setState(() => _restrictedConfirmed = true);
+    }
+  }
+
+  Future<void> _openAppInfo() async {
+    setState(() => _busy = true);
+    try {
+      await widget.platform.openAppInfo();
+    } on ContractStoreException catch (error) {
+      if (mounted) {
+        showAppMessage(context, error.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _confirmRestricted() async {
+    setState(() => _restrictedConfirmed = true);
+    await widget.platform.saveRestrictedSettingsConfirmed();
+    await _refresh();
   }
 
   @override
@@ -330,130 +378,262 @@ class _PermissionSetupState extends State<PermissionSetup>
   Widget _permissionCard(_PermissionStep step, BlockerStatus status) {
     final bool granted = step.granted(status);
     final bool checking = _checking.contains(step.label);
+    final bool locked = !_gateOpen;
     // Flat row, Imishong Settings style: plain icon, label +
     // grey description, status icon right, hairline divider.
-    return InkWell(
-      onTap: _busy ? null : () => _openDetail(step),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 18),
-        decoration: const BoxDecoration(
-          border: Border(
-            bottom: BorderSide(color: AppColors.border, width: 0.7),
+    // Before the restricted-settings gate opens the row is
+    // washed white/grey and tapping does nothing (Nur).
+    return Opacity(
+      opacity: locked ? 0.42 : 1,
+      child: InkWell(
+        onTap: (_busy || locked) ? null : () => _openDetail(step),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 18),
+          decoration: const BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: AppColors.border, width: 0.7),
+            ),
           ),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Tooltip(
-              message: step.label,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 1),
-                child: CustomIcon(
-                  step.icon,
-                  size: 26,
-                  color: granted
-                      ? AppColors.textPrimary
-                      : AppColors.textSecondary,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Tooltip(
+                message: step.label,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: CustomIcon(
+                    step.icon,
+                    size: 26,
+                    color: granted
+                        ? AppColors.textPrimary
+                        : AppColors.textSecondary,
+                  ),
                 ),
               ),
+              const SizedBox(width: AppSpacing.lg),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      step.label,
+                      style: AppType.body.copyWith(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 16.5,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      step.why,
+                      style: AppType.bodySecondary.copyWith(
+                        fontSize: 13.5,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              // Circle AND word: blue On, red Off, spinner Checking.
+              // Colour alone never carries the meaning (Nur). The
+              // whole row is the tap target; the chevron says so.
+              Column(
+                children: <Widget>[
+                  if (checking)
+                    const SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Padding(
+                        padding: EdgeInsets.all(10),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 3,
+                          color: AppColors.accent,
+                        ),
+                      ),
+                    )
+                  else if (granted)
+                    TweenAnimationBuilder<double>(
+                      tween: Tween<double>(begin: 0.6, end: 1),
+                      duration: const Duration(milliseconds: 350),
+                      curve: Curves.easeOutBack,
+                      builder: (
+                        BuildContext context,
+                        double scale,
+                        Widget? child,
+                      ) => Transform.scale(scale: scale, child: child),
+                      child: const CircleAvatar(
+                        radius: 24,
+                        backgroundColor: AppColors.acceptedBlue,
+                        child: CustomIcon(
+                          CustomIconName.shieldCheck,
+                          size: 24,
+                          color: AppColors.onAccent,
+                        ),
+                      ),
+                    )
+                  else
+                    const CircleAvatar(
+                      radius: 24,
+                      backgroundColor: AppColors.danger,
+                      child: CustomIcon(
+                        CustomIconName.lock,
+                        color: AppColors.onAccent,
+                      ),
+                    ),
+                  const SizedBox(height: 4),
+                  Text(
+                    checking
+                        ? 'Checking'
+                        : locked
+                        ? 'Locked'
+                        : (granted ? 'On' : 'Off'),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: checking
+                          ? AppColors.textSecondary
+                          : granted
+                          ? AppColors.acceptedBlue
+                          : AppColors.danger,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 2),
+              const Padding(
+                padding: EdgeInsets.only(top: 14),
+                child: CustomIcon(
+                  CustomIconName.chevronRight,
+                  size: 18,
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// First section (Nur): the main permission. Animated drawn
+  /// guide, numbered steps, Open App info, then the user's own
+  /// confirmation unlocks everything below. Once open it
+  /// collapses to one done row.
+  Widget _restrictedGateSection() {
+    if (_gateOpen) {
+      return const Padding(
+        padding: EdgeInsets.only(bottom: AppSpacing.lg),
+        child: Row(
+          children: <Widget>[
+            CircleAvatar(
+              radius: 24,
+              backgroundColor: AppColors.acceptedBlue,
+              child: CustomIcon(
+                CustomIconName.shieldCheck,
+                size: 24,
+                color: AppColors.onAccent,
+              ),
             ),
-            const SizedBox(width: AppSpacing.lg),
+            SizedBox(width: AppSpacing.md),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    step.label,
-                    style: AppType.body.copyWith(
-                      fontWeight: FontWeight.w600,
+                    'Restricted settings allowed',
+                    style: TextStyle(
                       fontSize: 16.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 3),
+                  SizedBox(height: 3),
                   Text(
-                    step.why,
-                    style: AppType.bodySecondary.copyWith(
+                    'Main permission done. The permissions below '
+                    'now work.',
+                    style: TextStyle(
                       fontSize: 13.5,
                       height: 1.45,
+                      color: AppColors.textSecondary,
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: AppSpacing.md),
-            // Circle AND word: blue On, red Off, spinner Checking.
-            // Colour alone never carries the meaning (Nur). The
-            // whole row is the tap target; the chevron says so.
-            Column(
+          ],
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const Text(
+          'First: allow restricted settings',
+          style: AppType.sectionTitle,
+        ),
+        const SizedBox(height: 2),
+        const Text(
+          'This is the main permission. New apps need it before '
+          'the others can turn on, so the list below stays locked '
+          'until this is done.',
+          style: AppType.sectionSubtitle,
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        const _RestrictedSettingsGuide(),
+        const SizedBox(height: AppSpacing.lg),
+        for (final (int, String) step in <(int, String)>[
+          (1, 'Tap Open App info below.'),
+          (2, 'Tap the three dots at the top right.'),
+          (3, 'Tap "Allow restricted settings" and confirm.'),
+          (4, 'Come back here and tap "I allowed it".'),
+        ])
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                if (checking)
-                  const SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: Padding(
-                      padding: EdgeInsets.all(10),
-                      child: CircularProgressIndicator(
-                        strokeWidth: 3,
-                        color: AppColors.accent,
-                      ),
-                    ),
-                  )
-                else if (granted)
-                  TweenAnimationBuilder<double>(
-                    tween: Tween<double>(begin: 0.6, end: 1),
-                    duration: const Duration(milliseconds: 350),
-                    curve: Curves.easeOutBack,
-                    builder: (
-                      BuildContext context,
-                      double scale,
-                      Widget? child,
-                    ) => Transform.scale(scale: scale, child: child),
-                    child: const CircleAvatar(
-                      radius: 24,
-                      backgroundColor: AppColors.acceptedBlue,
-                      child: CustomIcon(
-                        CustomIconName.shieldCheck,
-                        size: 24,
-                        color: AppColors.onAccent,
-                      ),
-                    ),
-                  )
-                else
-                  const CircleAvatar(
-                    radius: 24,
-                    backgroundColor: AppColors.danger,
-                    child: CustomIcon(
-                      CustomIconName.lock,
+                Container(
+                  width: 30,
+                  height: 30,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppColors.selectedFill,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    '${step.$1}',
+                    style: const TextStyle(
                       color: AppColors.onAccent,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
                     ),
                   ),
-                const SizedBox(height: 4),
-                Text(
-                  checking ? 'Checking' : (granted ? 'On' : 'Off'),
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: checking
-                        ? AppColors.textSecondary
-                        : granted
-                        ? AppColors.acceptedBlue
-                        : AppColors.danger,
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(step.$2, style: AppType.body),
                   ),
                 ),
               ],
             ),
-            const SizedBox(width: 2),
-            const Padding(
-              padding: EdgeInsets.only(top: 14),
-              child: CustomIcon(
-                CustomIconName.chevronRight,
-                size: 18,
-                color: AppColors.textMuted,
-              ),
-            ),
-          ],
+          ),
+        const SizedBox(height: AppSpacing.sm),
+        PrimaryButton(
+          label: 'Open App info',
+          busy: _busy,
+          onPressed: _busy ? null : _openAppInfo,
         ),
-      ),
+        const SizedBox(height: AppSpacing.sm),
+        SecondaryButton(
+          label: 'I allowed it',
+          onPressed: _busy ? null : _confirmRestricted,
+        ),
+        const SizedBox(height: AppSpacing.xl),
+        const Divider(height: 0.7, thickness: 0.7),
+        const SizedBox(height: AppSpacing.lg),
+      ],
     );
   }
 
@@ -478,8 +658,14 @@ class _PermissionSetupState extends State<PermissionSetup>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const Text(
-          'Tap a permission. Its page shows exactly how to turn it on.',
+        if (defaultTargetPlatform != TargetPlatform.iOS)
+          _restrictedGateSection(),
+        Text(
+          _gateOpen
+              ? 'Tap a permission. Its page shows exactly how to '
+                    'turn it on.'
+              : 'Locked until restricted settings are allowed '
+                    'above.',
           style: AppType.bodySecondary,
         ),
         if (_error != null) ...<Widget>[
@@ -865,10 +1051,32 @@ class _PermissionDiagram extends StatelessWidget {
   Widget build(BuildContext context) {
     final (String semantics, Widget drawing) = switch (kind) {
       _DiagramKind.accessibility => (
-        'Diagram. First, in App info, tap the three dots at the top, '
-            'then Allow restricted settings. Then in Accessibility, '
-            'turn the Military Proton blocker switch On.',
-        _accessibility(),
+        'Diagram. In Accessibility, turn the Military Proton '
+            'blocker switch On and tap Allow.',
+        _singlePhone(
+          title: 'Accessibility',
+          captionWord: 'Then',
+          caption: 'Turn the switch On and tap Allow.',
+          rows: const <Widget>[
+            _DiagramRow(
+              icon: CustomIconName.eye,
+              label: 'Other app',
+              trailing: _DiagramToggle(on: false),
+            ),
+            _DiagramRow(
+              icon: CustomIconName.eye,
+              label: 'Military Proton blocker',
+              highlighted: true,
+              trailing: _DiagramToggle(on: true),
+            ),
+            _TapHere(),
+            _DiagramRow(
+              icon: CustomIconName.eye,
+              label: 'Another app',
+              trailing: _DiagramToggle(on: false),
+            ),
+          ],
+        ),
       ),
       _DiagramKind.notificationAccess => (
         'Diagram. In Notification access, find Military Proton and '
@@ -1004,93 +1212,6 @@ class _PermissionDiagram extends StatelessWidget {
     return Semantics(
       label: semantics,
       child: ExcludeSemantics(child: drawing),
-    );
-  }
-
-  /// Accessibility needs two screens: the restricted-settings
-  /// unlock in App info first, then the switch itself. Two small
-  /// phones side by side, read left to right.
-  Widget _accessibility() {
-    return const Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              _DiagramPhone(
-                title: 'App info',
-                trailing: _RingedDots(),
-                children: <Widget>[
-                  _DiagramRow(
-                    icon: CustomIconName.shieldPlain,
-                    label: 'Military Proton',
-                  ),
-                  SizedBox(height: AppSpacing.md),
-                  Padding(
-                    padding: EdgeInsets.only(left: 22),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        _DiagramRow(label: 'Uninstall'),
-                        _DiagramRow(
-                          label: 'Allow restricted settings',
-                          highlighted: true,
-                        ),
-                        _TapHere(),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              _DiagramCaption(
-                word: 'First',
-                text:
-                    'Three dots at the top, then '
-                    'Allow restricted settings.',
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(2, 118, 2, 0),
-          child: CustomIcon(CustomIconName.chevronRight, size: 18),
-        ),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              _DiagramPhone(
-                title: 'Accessibility',
-                children: <Widget>[
-                  _DiagramRow(
-                    icon: CustomIconName.eye,
-                    label: 'Other app',
-                    trailing: _DiagramToggle(on: false),
-                  ),
-                  SizedBox(height: AppSpacing.sm),
-                  _DiagramRow(
-                    icon: CustomIconName.eye,
-                    label: 'Military Proton blocker',
-                    highlighted: true,
-                    trailing: _DiagramToggle(on: true),
-                  ),
-                  _TapHere(),
-                  _DiagramRow(
-                    icon: CustomIconName.eye,
-                    label: 'Another app',
-                    trailing: _DiagramToggle(on: false),
-                  ),
-                ],
-              ),
-              _DiagramCaption(
-                word: 'Then',
-                text: 'Turn the switch On and tap Allow.',
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 
@@ -1563,6 +1684,189 @@ class _DiagramCaption extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Animated drawn guide for the restricted-settings gate (Nur):
+/// three stages loop in one phone — App info with the three dots
+/// ringed, the menu with "Allow restricted settings" ringed, then
+/// the blue done check. Drawn in-app, no images; reduced motion
+/// shows the menu stage still.
+class _RestrictedSettingsGuide extends StatefulWidget {
+  const _RestrictedSettingsGuide();
+
+  @override
+  State<_RestrictedSettingsGuide> createState() =>
+      _RestrictedSettingsGuideState();
+}
+
+class _RestrictedSettingsGuideState extends State<_RestrictedSettingsGuide>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 4800),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Widget _stage(int stage) {
+    return switch (stage) {
+      0 => const _DiagramPhone(
+        title: 'App info',
+        trailing: _RingedDots(),
+        children: <Widget>[
+          _DiagramRow(
+            icon: CustomIconName.shieldPlain,
+            label: 'Military Proton',
+          ),
+          _DiagramRow(label: 'Notifications'),
+          _DiagramRow(label: 'Permissions'),
+          _TapHere(),
+        ],
+      ),
+      1 => const _DiagramPhone(
+        title: 'App info',
+        trailing: _RingedDots(),
+        children: <Widget>[
+          _DiagramRow(
+            icon: CustomIconName.shieldPlain,
+            label: 'Military Proton',
+          ),
+          SizedBox(height: AppSpacing.md),
+          Padding(
+            padding: EdgeInsets.only(left: 22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                _DiagramRow(label: 'Uninstall'),
+                _DiagramRow(
+                  label: 'Allow restricted settings',
+                  highlighted: true,
+                ),
+                _TapHere(),
+              ],
+            ),
+          ),
+        ],
+      ),
+      _ => const _DiagramPhone(
+        title: 'App info',
+        children: <Widget>[
+          SizedBox(height: AppSpacing.lg),
+          Center(
+            child: CircleAvatar(
+              radius: 30,
+              backgroundColor: AppColors.acceptedBlue,
+              child: CustomIcon(
+                CustomIconName.shieldCheck,
+                size: 30,
+                color: AppColors.onAccent,
+              ),
+            ),
+          ),
+          SizedBox(height: AppSpacing.md),
+          Center(
+            child: Text(
+              'Restricted settings allowed',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ),
+          SizedBox(height: AppSpacing.sm),
+          Center(
+            child: Text(
+              'Now the permissions below unlock.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+            ),
+          ),
+          SizedBox(height: AppSpacing.lg),
+        ],
+      ),
+    };
+  }
+
+  static const List<String> _captions = <String>[
+    'In App info, tap the three dots at the top.',
+    'Tap "Allow restricted settings" and confirm.',
+    'Done. Come back and tap "I allowed it".',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final bool reduced = MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      label:
+          'Animated guide. In App info tap the three dots, then '
+          'Allow restricted settings, then come back and tap '
+          'I allowed it.',
+      child: ExcludeSemantics(
+        child: Center(
+          child: SizedBox(
+            width: 238,
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (BuildContext context, Widget? child) {
+                final int stage = reduced
+                    ? 1
+                    : (_controller.value * 3).floor().clamp(0, 2);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 350),
+                      child: KeyedSubtree(
+                        key: ValueKey<int>(stage),
+                        child: _stage(stage),
+                      ),
+                    ),
+                    _DiagramCaption(
+                      word: '${stage + 1} of 3',
+                      text: _captions[stage],
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Row(
+                      children: <Widget>[
+                        for (int i = 0; i < 3; i++) ...<Widget>[
+                          if (i > 0) const SizedBox(width: 6),
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 250),
+                            width: i == stage ? 22 : 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: i == stage
+                                  ? AppColors.textPrimary
+                                  : AppColors.border,
+                              borderRadius: BorderRadius.circular(
+                                AppRadii.pill,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
       ),
     );
   }

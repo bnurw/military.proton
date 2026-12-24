@@ -231,4 +231,41 @@ void main() {
     expect(find.text('Choose blocked apps (iOS Screen Time)'), findsNothing);
     expect(find.text('Choose gaming apps (iOS Screen Time)'), findsNothing);
   });
+
+  testWidgets('restricted-settings gate locks permissions until confirmed', (
+    WidgetTester tester,
+  ) async {
+    _tallSurface(tester);
+    _mockChannel((MethodCall call) async {
+      return switch (call.method) {
+        PolicyMethod.getStatus => <String, Object?>{},
+        PolicyMethod.loadRestrictedSettingsConfirmed => null,
+        _ => null,
+      };
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            children: <Widget>[
+              PermissionSetup(platform: BlockerPlatform(channel: _channel)),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('First: allow restricted settings'), findsOneWidget);
+    expect(find.text('Locked'), findsWidgets);
+    // Tapping a locked permission does nothing.
+    await tester.tap(find.text('Accessibility blocker'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('How to turn it on'), findsNothing);
+    await tester.tap(find.text('I allowed it'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Restricted settings allowed'), findsOneWidget);
+    expect(find.text('Locked'), findsNothing);
+  });
 }

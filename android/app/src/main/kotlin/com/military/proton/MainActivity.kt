@@ -109,6 +109,24 @@ class MainActivity : FlutterActivity() {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         result.success(null)
                     }
+                    "openAppInfo" -> {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:$packageName"),
+                            )
+                        )
+                        result.success(null)
+                    }
+                    "saveRestrictedSettingsConfirmed" -> result.success(
+                        PolicyStore.saveBlob(
+                            this, "restricted_settings",
+                            call.argument<String>("json").orEmpty(),
+                        )
+                    )
+                    "loadRestrictedSettingsConfirmed" -> result.success(
+                        PolicyStore.loadBlob(this, "restricted_settings")
+                    )
                     "requestNotificationAccess" -> {
                         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         result.success(null)

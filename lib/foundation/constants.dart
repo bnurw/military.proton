@@ -32,6 +32,20 @@ abstract final class PolicyMethod {
   /// Open the system accessibility settings for the blocker service.
   static const String requestAccessibility = 'requestAccessibility';
 
+  /// Open this app's system App info page, where the three-dot menu
+  /// holds "Allow restricted settings" (Android 13+ sideload gate).
+  static const String openAppInfo = 'openAppInfo';
+
+  /// Persist the user's restricted-settings confirmation. Android
+  /// exposes no API to read that toggle, so this records the user's
+  /// own "I allowed it" tap (encrypted native blob).
+  static const String saveRestrictedSettingsConfirmed =
+      'saveRestrictedSettingsConfirmed';
+
+  /// Load the restricted-settings confirmation, or null.
+  static const String loadRestrictedSettingsConfirmed =
+      'loadRestrictedSettingsConfirmed';
+
   /// Open the system notification-listener settings.
   static const String requestNotificationAccess = 'requestNotificationAccess';
 

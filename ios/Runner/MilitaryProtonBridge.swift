@@ -54,11 +54,13 @@ final class MilitaryProtonBridge {
                 self.openDialer(call.arguments, result)
             case "saveSession", "saveDayRecords",
                  "saveSyncQueue", "saveDeviceId", "saveUsageHistory",
-                 "saveCustomLock", "saveStudyMode":
+                 "saveCustomLock", "saveStudyMode",
+                 "saveRestrictedSettingsConfirmed":
                 self.keychainSave(call.method, call.arguments, result)
             case "loadSession", "loadDayRecords",
                  "loadSyncQueue", "loadDeviceId", "loadUsageHistory",
-                 "loadCustomLock", "loadStudyMode":
+                 "loadCustomLock", "loadStudyMode",
+                 "loadRestrictedSettingsConfirmed":
                 result(self.keychainLoad(call.method))
             case "loadEmergencyKeys":
                 result(self.loadEmergencyKeys())
@@ -100,7 +102,7 @@ final class MilitaryProtonBridge {
                     .requestAuthorization(options: [.alert, .sound]) { _, _ in
                         DispatchQueue.main.async { result(nil) }
                     }
-            case "requestAccessibility", "requestNotificationAccess",
+            case "openAppInfo", "requestAccessibility", "requestNotificationAccess",
                  "requestUsageAccess", "requestOverlay",
                  "requestDeviceAdmin", "requestBatteryExemption":
                 // Android-only permissions; on iOS the equivalent gate is
@@ -638,6 +640,8 @@ final class MilitaryProtonBridge {
         case "saveUsageHistory", "loadUsageHistory": return "usage_history"
         case "saveCustomLock", "loadCustomLock": return "custom_lock"
         case "saveStudyMode", "loadStudyMode": return "study_mode"
+        case "saveRestrictedSettingsConfirmed",
+             "loadRestrictedSettingsConfirmed": return "restricted_settings"
         case "loadEmergencyKeys", "useEmergencyKey": return "emergency_keys"
         default: return "day_records"
         }

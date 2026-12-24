@@ -815,6 +815,39 @@ class BlockerPlatform {
     return _invoke<void>(PolicyMethod.requestAccessibility);
   }
 
+  /// Opens this app's App info page (three dots, then
+  /// "Allow restricted settings").
+  Future<void> openAppInfo() {
+    return _invoke<void>(PolicyMethod.openAppInfo);
+  }
+
+  /// Whether the user confirmed restricted settings are allowed.
+  /// Android has no API for that toggle, so this is the user's own
+  /// confirmation, persisted encrypted; a granted Accessibility or
+  /// Notification access also proves it (see PermissionSetup).
+  Future<bool> loadRestrictedSettingsConfirmed() async {
+    try {
+      final String? stored = await _invoke<String>(
+        PolicyMethod.loadRestrictedSettingsConfirmed,
+      );
+      return stored == '1';
+    } on ContractStoreException {
+      return false;
+    }
+  }
+
+  /// Records the user's restricted-settings confirmation.
+  Future<void> saveRestrictedSettingsConfirmed() async {
+    try {
+      await _invoke<void>(
+        PolicyMethod.saveRestrictedSettingsConfirmed,
+        <String, Object?>{'json': '1'},
+      );
+    } on ContractStoreException {
+      // In-memory state in the UI still unlocks this session.
+    }
+  }
+
   /// Opens system notification-listener settings.
   Future<void> requestNotificationAccess() {
     return _invoke<void>(PolicyMethod.requestNotificationAccess);
