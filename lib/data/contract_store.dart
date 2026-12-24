@@ -137,7 +137,7 @@ class ContractStore {
         code: error.code,
       );
     } on MissingPluginException {
-      throw ContractStoreException(
+      throw const ContractStoreException(
         'Native policy channel is unavailable on this platform.',
         code: 'missing_plugin',
       );
@@ -273,7 +273,7 @@ class BlockerPlatform {
         code: error.code,
       );
     } on MissingPluginException {
-      throw ContractStoreException(
+      throw const ContractStoreException(
         'Native blocker channel is unavailable on this platform.',
         code: 'missing_plugin',
       );
