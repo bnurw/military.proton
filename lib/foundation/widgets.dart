@@ -57,7 +57,6 @@ class SectionHeader extends StatelessWidget {
         bottom: AppSpacing.md,
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
         children: <Widget>[
           if (number != null)
             Container(
@@ -81,8 +80,7 @@ class SectionHeader extends StatelessWidget {
             if (number != null) const SizedBox(width: AppSpacing.sm),
             Tooltip(
               message: text,
-              triggerMode: TooltipTriggerMode.longPress,
-              // Plain outline icon, no tile (Imishong Settings style).
+                // Plain outline icon, no tile (Imishong Settings style).
               child: CustomIcon(
                 icon!,
                 size: 26,
@@ -93,7 +91,6 @@ class SectionHeader extends StatelessWidget {
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(text, style: AppType.sectionTitle),
                 if (subtitle != null) ...<Widget>[
@@ -185,7 +182,6 @@ class RuleRow extends StatelessWidget {
           Text(label, style: AppType.caption),
           const SizedBox(height: 3),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Expanded(
                 child: Text(
@@ -748,8 +744,7 @@ class ToggleRow extends StatelessWidget {
           if (icon != null) ...<Widget>[
             Tooltip(
               message: label,
-              triggerMode: TooltipTriggerMode.longPress,
-              // Plain outline icon, no tile (Imishong Settings style):
+                // Plain outline icon, no tile (Imishong Settings style):
               // black when on (lock closed), grey when off (lock open).
               child: Padding(
                 padding: const EdgeInsets.only(top: 1),
@@ -766,7 +761,6 @@ class ToggleRow extends StatelessWidget {
           ],
           Expanded(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
                   label,
@@ -1037,8 +1031,7 @@ class ValueSliderRow extends StatelessWidget {
           children: <Widget>[
             Expanded(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
+                  children: <Widget>[
                   Text(
                     label,
                     style: AppType.body.copyWith(

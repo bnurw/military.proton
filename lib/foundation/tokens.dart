@@ -184,8 +184,6 @@ ThemeData buildAppTheme() {
   const ColorScheme scheme = ColorScheme.light(
     primary: AppColors.accent,
     onPrimary: AppColors.onAccent,
-    surface: AppColors.surface,
-    onSurface: AppColors.textPrimary,
     error: AppColors.danger,
   );
   return ThemeData(

@@ -680,9 +680,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       errors.add('Add at least one deep-work block.');
     }
     final String contactOne =
-        _contactOneController.text.replaceAll(RegExp(r'[^0-9+]'), '');
+        _contactOneController.text.replaceAll(RegExp('[^0-9+]'), '');
     final String contactTwo =
-        _contactTwoController.text.replaceAll(RegExp(r'[^0-9+]'), '');
+        _contactTwoController.text.replaceAll(RegExp('[^0-9+]'), '');
     if (contactOne.isNotEmpty && contactOne == contactTwo) {
       errors.add(
         'Emergency contact 1 and 2 cannot be the same number. '
@@ -933,7 +933,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ListView(
         // Keep every section built so error scrolling can always
         // reach the unfilled part.
-        cacheExtent: 6000,
+        scrollCacheExtent: const ScrollCacheExtent.pixels(6000),
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.xl,
           AppSpacing.lg,
@@ -1280,7 +1280,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             const SizedBox(height: AppSpacing.lg),
             _selectedAppChips(
               _customBlockedApps,
-              (String pkg) => _customBlockedApps.remove(pkg),
+              _customBlockedApps.remove,
             ),
             BigAddButton(
               label: 'Add custom app',
@@ -1321,7 +1321,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           children: <Widget>[
             _selectedAppChips(
               _customGamingApps,
-              (String pkg) => _customGamingApps.remove(pkg),
+              _customGamingApps.remove,
             ),
             BigAddButton(
               label: 'Add gaming app',
@@ -1379,7 +1379,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             const SizedBox(height: AppSpacing.lg),
             _selectedAppChips(
               _customWhitelistApps,
-              (String pkg) => _customWhitelistApps.remove(pkg),
+              _customWhitelistApps.remove,
             ),
             BigAddButton(
               label: 'Add always-allowed app',

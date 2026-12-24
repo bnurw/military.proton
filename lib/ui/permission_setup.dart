@@ -265,7 +265,6 @@ class _PermissionSetupState extends State<PermissionSetup>
         children: <Widget>[
           Tooltip(
             message: step.label,
-            triggerMode: TooltipTriggerMode.longPress,
             child: Padding(
               padding: const EdgeInsets.only(top: 1),
               child: CustomIcon(
@@ -307,8 +306,7 @@ class _PermissionSetupState extends State<PermissionSetup>
                 if (checking)
                   const Tooltip(
                     message: 'Checking…',
-                    triggerMode: TooltipTriggerMode.longPress,
-                    child: SizedBox(
+                            child: SizedBox(
                       width: 48,
                       height: 48,
                       child: CircularProgressIndicator(
@@ -327,8 +325,7 @@ class _PermissionSetupState extends State<PermissionSetup>
                             Transform.scale(scale: scale, child: child),
                     child: const Tooltip(
                       message: 'Accepted',
-                      triggerMode: TooltipTriggerMode.longPress,
-                      child: CircleAvatar(
+                                child: CircleAvatar(
                         radius: 24,
                         backgroundColor: AppColors.acceptedBlue,
                         child: Icon(
@@ -342,8 +339,7 @@ class _PermissionSetupState extends State<PermissionSetup>
                 else
                   Tooltip(
                     message: 'Permission',
-                    triggerMode: TooltipTriggerMode.longPress,
-                    child: InkWell(
+                            child: InkWell(
                       onTap: _busy ? null : () => _request(step),
                       customBorder: const CircleBorder(),
                       child: const CircleAvatar(
