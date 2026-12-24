@@ -26,6 +26,7 @@ class SectionHeader extends StatelessWidget {
       padding: const EdgeInsets.only(
         top: AppSpacing.xl,
         bottom: AppSpacing.md,
+        left: AppSpacing.xs,
       ),
       child: Text(text.toUpperCase(), style: AppType.sectionHeader),
     );
@@ -46,11 +47,18 @@ class AppCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: padding ?? const EdgeInsets.all(AppSpacing.lg),
+      padding: padding ?? const EdgeInsets.all(AppSpacing.xl),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppRadii.md),
+        borderRadius: BorderRadius.circular(AppRadii.lg),
         border: Border.all(color: AppColors.border),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: AppColors.shadow,
+            blurRadius: 16,
+            offset: Offset(0, 4),
+          ),
+        ],
       ),
       child: child,
     );
@@ -141,7 +149,7 @@ class PrimaryButton extends StatelessWidget {
           disabledForegroundColor: AppColors.textMuted,
           padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.md),
+            borderRadius: BorderRadius.circular(AppRadii.pill),
           ),
         ),
         child: busy
@@ -182,10 +190,11 @@ class SecondaryButton extends StatelessWidget {
         onPressed: onPressed,
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.textPrimary,
+          backgroundColor: AppColors.surface,
           side: const BorderSide(color: AppColors.border),
           padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.md),
+            borderRadius: BorderRadius.circular(AppRadii.pill),
           ),
         ),
         child: Text(
@@ -441,13 +450,26 @@ class ErrorBanner extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppRadii.md),
+        color: AppColors.dangerSurface,
+        borderRadius: BorderRadius.circular(AppRadii.lg),
         border: Border.all(color: AppColors.danger),
       ),
-      child: Text(
-        message,
-        style: AppType.body.copyWith(color: AppColors.danger),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Icon(
+            Icons.error_outline,
+            size: AppSpacing.xl,
+            color: AppColors.danger,
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Text(
+              message,
+              style: AppType.body.copyWith(color: AppColors.danger),
+            ),
+          ),
+        ],
       ),
     );
   }

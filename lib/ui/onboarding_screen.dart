@@ -82,6 +82,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   void initState() {
     super.initState();
+    // Friction cut, not a default location: the UTC offset is a fact
+    // about this device's clock, prefilled so nobody types "1" for
+    // UTC+1-style offsets. Timezone name and coordinates still must
+    // come from Detect or manual entry (FA-11 gate unchanged); a
+    // restored draft overwrites this value.
+    if (_offsetController.text.isEmpty) {
+      _offsetController.text =
+          DateTime.now().timeZoneOffset.inMinutes.toString();
+    }
     _restoreDraft();
   }
 
@@ -331,8 +340,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       _locating = true;
       _locationNote = null;
     });
-    final ({double latitude, double longitude})? location =
-        await widget.platform.getLocation();
+    final ({
+      double latitude,
+      double longitude,
+      String? timezoneId,
+      int? utcOffsetMinutes,
+      String? city,
+    })? location = await widget.platform.getLocation();
     if (!mounted) {
       return;
     }
@@ -340,15 +354,53 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       _locating = false;
       if (location == null) {
         _locationNote = 'Location unavailable or not permitted. '
-            'Enter latitude/longitude manually — they lock at signing.';
+            'If you just allowed access, tap Detect again. Or enter '
+            'your city and coordinates manually — they lock at signing.';
       } else {
         _locationDetected = true;
         _latitudeController.text = location.latitude.toStringAsFixed(4);
         _longitudeController.text = location.longitude.toStringAsFixed(4);
-        _locationNote = 'Location detected. It locks at signing so '
-            'anchor times cannot be shifted later.';
+        if (location.city != null && location.city!.isNotEmpty) {
+          _cityController.text = location.city!;
+        }
+        if (location.timezoneId != null &&
+            location.timezoneId!.isNotEmpty) {
+          _timezoneController.text = location.timezoneId!;
+        }
+        if (location.utcOffsetMinutes != null) {
+          _offsetController.text = location.utcOffsetMinutes.toString();
+        }
+        // The user pressed Detect and sees every filled value; the
+        // confirm box reflects that, and Continue is still their
+        // explicit confirmation before anything locks.
+        _timezoneConfirmed = true;
+        final List<String> parts = <String>[
+          if (location.city != null && location.city!.isNotEmpty)
+            location.city!,
+          if (location.timezoneId != null &&
+              location.timezoneId!.isNotEmpty)
+            location.timezoneId!,
+          if (location.utcOffsetMinutes != null)
+            _utcOffsetLabel(location.utcOffsetMinutes!),
+        ];
+        _locationNote = parts.isEmpty
+            ? 'Location detected. Check the values below — they lock '
+                'at signing so anchor times cannot be shifted later.'
+            : 'Location detected: ${parts.join(' · ')}. Check the '
+                'values below — they lock at signing so anchor times '
+                'cannot be shifted later.';
       }
     });
+  }
+
+  String _utcOffsetLabel(int minutes) {
+    final String sign = minutes < 0 ? '-' : '+';
+    final int abs = minutes.abs();
+    final int hours = abs ~/ 60;
+    final int rest = abs % 60;
+    return rest == 0
+        ? 'UTC$sign$hours'
+        : 'UTC$sign$hours:${rest.toString().padLeft(2, '0')}';
   }
 
   Future<void> _sign() async {
@@ -421,13 +473,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text(appName)),
       body: ListView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.xl,
+          AppSpacing.lg,
+          AppSpacing.xl,
+          AppSpacing.huge,
+        ),
         children: <Widget>[
           Text('Step $_step of 4', style: AppType.sectionHeader),
           const SizedBox(height: AppSpacing.sm),
           LinearProgressIndicator(
             value: _step / 4,
-            minHeight: 4,
+            minHeight: 6,
+            borderRadius: BorderRadius.circular(AppRadii.pill),
             backgroundColor: AppColors.surfaceRaised,
             color: AppColors.accent,
           ),
@@ -471,101 +529,157 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         style: AppType.bodySecondary,
       ),
       const SectionHeader('Faith / spiritual mode'),
-      Wrap(
-        spacing: AppSpacing.sm,
-        runSpacing: AppSpacing.sm,
-        children: <Widget>[
-          for (final FaithMode mode in FaithMode.values)
-            ChoiceChip(
-              label: Text(mode.label),
-              selected: _faithMode == mode,
-              onSelected: (bool selected) {
-                if (selected) {
-                  setState(() => _faithMode = mode);
-                }
-              },
-            ),
-        ],
-      ),
-      if (_faithMode == FaithMode.islam) ...<Widget>[
-        const SectionHeader('Calculation method (locked)'),
-        Wrap(
+      AppCard(
+        child: Wrap(
           spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
           children: <Widget>[
-            for (final IslamicCalculationMethod method
-                in IslamicCalculationMethod.values)
+            for (final FaithMode mode in FaithMode.values)
               ChoiceChip(
-                label: Text(method.label),
-                selected: _islamicMethod == method,
+                label: Text(mode.label),
+                selected: _faithMode == mode,
                 onSelected: (bool selected) {
                   if (selected) {
-                    setState(() => _islamicMethod = method);
+                    setState(() => _faithMode = mode);
                   }
                 },
               ),
           ],
         ),
-        ToggleRow(
-          label: 'Hanafi Asr (shadow factor 2)',
-          subtitle: 'Off = majority Asr (shadow factor 1). Locked.',
-          value: _hanafiAsr,
-          onChanged: (bool value) => setState(() => _hanafiAsr = value),
+      ),
+      if (_faithMode == FaithMode.islam) ...<Widget>[
+        const SectionHeader('Calculation method (locked)'),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: <Widget>[
+                  for (final IslamicCalculationMethod method
+                      in IslamicCalculationMethod.values)
+                    ChoiceChip(
+                      label: Text(method.label),
+                      selected: _islamicMethod == method,
+                      onSelected: (bool selected) {
+                        if (selected) {
+                          setState(() => _islamicMethod = method);
+                        }
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              ToggleRow(
+                label: 'Hanafi Asr (shadow factor 2)',
+                subtitle: 'Off = majority Asr (shadow factor 1). Locked.',
+                value: _hanafiAsr,
+                onChanged: (bool value) =>
+                    setState(() => _hanafiAsr = value),
+              ),
+              ToggleRow(
+                label: _faithMode.seasonalLabel,
+                subtitle: 'Can be switched on later. Never off.',
+                value: _seasonalObservance,
+                onChanged: (bool value) {
+                  setState(() => _seasonalObservance = value);
+                },
+              ),
+            ],
+          ),
+        ),
+      ] else ...<Widget>[
+        const SectionHeader('Seasonal observance'),
+        AppCard(
+          child: ToggleRow(
+            label: _faithMode.seasonalLabel,
+            subtitle: 'Can be switched on later. Never off.',
+            value: _seasonalObservance,
+            onChanged: (bool value) {
+              setState(() => _seasonalObservance = value);
+            },
+          ),
         ),
       ],
-      ToggleRow(
-        label: _faithMode.seasonalLabel,
-        subtitle: 'Can be switched on later. Never off.',
-        value: _seasonalObservance,
-        onChanged: (bool value) {
-          setState(() => _seasonalObservance = value);
-        },
-      ),
       const SectionHeader('Location & timezone (locked)'),
-      SecondaryButton(
-        label: _locating ? 'Detecting location…' : 'Detect my location',
-        onPressed: _locating ? null : _detectLocation,
-      ),
-      if (_locationNote != null) ...<Widget>[
-        const SizedBox(height: AppSpacing.sm),
-        Text(_locationNote!, style: AppType.caption),
-      ],
-      const SizedBox(height: AppSpacing.md),
-      AppTextField(
-        controller: _cityController,
-        label: 'Your city (if entering coordinates manually)',
-        hint: 'e.g. London',
-      ),
-      AppTextField(
-        controller: _timezoneController,
-        label: 'IANA timezone',
-        hint: 'e.g. Europe/London',
-      ),
-      CheckboxListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('This is my timezone and location'),
-        subtitle: const Text(
-          'Anchor times derive from these and lock at signing.',
+      AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            SecondaryButton(
+              label: _locating ? 'Detecting location…' : 'Detect my location',
+              onPressed: _locating ? null : _detectLocation,
+            ),
+            if (_locationNote != null) ...<Widget>[
+              const SizedBox(height: AppSpacing.md),
+              Text(_locationNote!, style: AppType.bodySecondary),
+            ],
+            const SizedBox(height: AppSpacing.lg),
+            AppTextField(
+              controller: _cityController,
+              label: 'Your city',
+              hint: 'e.g. London',
+              helperText: 'Filled automatically when you detect location.',
+            ),
+            AppTextField(
+              controller: _timezoneController,
+              label: 'IANA timezone',
+              hint: 'e.g. Europe/London',
+              helperText: 'Format: Region/City. Detect fills this for you.',
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text(
+                'This is my timezone and location',
+                style: AppType.body,
+              ),
+              subtitle: const Text(
+                'Anchor times derive from these and lock at signing.',
+                style: AppType.caption,
+              ),
+              value: _timezoneConfirmed,
+              onChanged: (bool? value) {
+                setState(() => _timezoneConfirmed = value ?? false);
+              },
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            AppTextField(
+              controller: _offsetController,
+              label: 'UTC offset in minutes',
+              hint: 'e.g. 360 for UTC+6',
+              helperText: 'Prefilled from this phone. 60 minutes = 1 hour.',
+              keyboardType: TextInputType.number,
+            ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Expanded(
+                  child: AppTextField(
+                    controller: _latitudeController,
+                    label: 'Latitude',
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                      signed: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: AppTextField(
+                    controller: _longitudeController,
+                    label: 'Longitude',
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                      signed: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
-        value: _timezoneConfirmed,
-        onChanged: (bool? value) {
-          setState(() => _timezoneConfirmed = value ?? false);
-        },
-      ),
-      AppTextField(
-        controller: _offsetController,
-        label: 'UTC offset in minutes',
-        hint: 'e.g. 60 for UTC+1',
-        keyboardType: TextInputType.number,
-      ),
-      AppTextField(
-        controller: _latitudeController,
-        label: 'Latitude',
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      ),
-      AppTextField(
-        controller: _longitudeController,
-        label: 'Longitude',
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
       ),
       if (previewSchedule != null) ...<Widget>[
         const SectionHeader("Today's anchors (preview)"),

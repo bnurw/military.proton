@@ -490,17 +490,36 @@ class BlockerPlatform {
   }
 
   /// One-shot device location, or null when unavailable/not permitted.
-  /// Used only during onboarding, before location is locked.
-  Future<({double latitude, double longitude})?> getLocation() async {
+  /// Used only during onboarding, before location is locked. Native
+  /// also reports the device timezone, its current UTC offset, and a
+  /// best-effort city so onboarding can auto-fill every field; older
+  /// native builds omit those keys and they come back null.
+  Future<
+      ({
+        double latitude,
+        double longitude,
+        String? timezoneId,
+        int? utcOffsetMinutes,
+        String? city,
+      })?> getLocation() async {
     try {
       final Map<Object?, Object?>? result =
           await _invoke<Map<Object?, Object?>>(PolicyMethod.getLocation);
       final Object? latitude = result?['latitude'];
       final Object? longitude = result?['longitude'];
       if (latitude is num && longitude is num) {
+        final Object? timezoneId = result?['timezoneId'];
+        final Object? utcOffsetMinutes = result?['utcOffsetMinutes'];
+        final Object? city = result?['city'];
         return (
           latitude: latitude.toDouble(),
           longitude: longitude.toDouble(),
+          timezoneId: timezoneId is String && timezoneId.isNotEmpty
+              ? timezoneId
+              : null,
+          utcOffsetMinutes:
+              utcOffsetMinutes is num ? utcOffsetMinutes.toInt() : null,
+          city: city is String && city.isNotEmpty ? city : null,
         );
       }
       return null;

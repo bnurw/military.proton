@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.Geocoder
+import android.location.Location
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
@@ -14,6 +16,8 @@ import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Platform channel `com.military.proton/policy` — the single typed
@@ -25,7 +29,8 @@ import io.flutter.plugin.common.MethodChannel
  * requestNotificationAccess, requestUsageAccess, requestOverlay,
  * requestDeviceAdmin, requestBatteryExemption, requestExactAlarm,
  * requestNotifications.
- * Data: getLocation (last known coarse, or null), getUsageBreakdown,
+ * Data: getLocation (last known coarse + timezone/offset/city, or
+ * null), getUsageBreakdown,
  * getTamperEvents, clearTamperEvents.
  */
 class MainActivity : FlutterActivity() {
@@ -254,8 +259,13 @@ class MainActivity : FlutterActivity() {
      * Last known coarse location for anchor calculation, or null.
      * Requests ACCESS_COARSE_LOCATION if not granted; Dart falls back to
      * manual city entry when this returns null.
+     *
+     * On success also returns the device IANA timezone, its UTC offset
+     * at this instant (DST included), and a best-effort city name, so
+     * onboarding can auto-fill every location field from one tap.
+     * Geocoding never blocks or fails the location result.
      */
-    private fun lastKnownLocation(): Map<String, Double>? {
+    private fun lastKnownLocation(): Map<String, Any?>? {
         if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) !=
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -275,10 +285,7 @@ class MainActivity : FlutterActivity() {
             try {
                 val location = manager.getLastKnownLocation(provider)
                 if (location != null) {
-                    return mapOf(
-                        "latitude" to location.latitude,
-                        "longitude" to location.longitude,
-                    )
+                    return locationPayload(location)
                 }
             } catch (_: SecurityException) {
                 return null
@@ -287,6 +294,35 @@ class MainActivity : FlutterActivity() {
             }
         }
         return null
+    }
+
+    private fun locationPayload(location: Location): Map<String, Any?> {
+        val timeZone = TimeZone.getDefault()
+        return mapOf(
+            "latitude" to location.latitude,
+            "longitude" to location.longitude,
+            "timezoneId" to timeZone.id,
+            "utcOffsetMinutes" to
+                timeZone.getOffset(System.currentTimeMillis()) / 60_000,
+            "city" to cityName(location),
+        )
+    }
+
+    /** Best-effort locality name; null on any failure. */
+    @Suppress("DEPRECATION")
+    private fun cityName(location: Location): String? {
+        return try {
+            if (!Geocoder.isPresent()) {
+                return null
+            }
+            val addresses = Geocoder(this, Locale.getDefault())
+                .getFromLocation(location.latitude, location.longitude, 1)
+            val address = addresses?.firstOrNull() ?: return null
+            address.locality ?: address.subAdminArea ?: address.adminArea
+        } catch (_: Exception) {
+            // No network, no backend, timeout — city stays manual.
+            null
+        }
     }
 
     private fun usageBreakdown(): List<Map<String, Any>> {

@@ -5,48 +5,55 @@
 /// (directly or through the shared widgets in `widgets.dart`). Change a
 /// token here and every screen changes with it.
 ///
-/// Design language: low-dopamine, calm, high contrast. Near-black
-/// background, warm off-white text, one muted accent, no gradients, no
-/// confetti colors, no playful shapes.
+/// Design language (owner direction 2026-12-24): light, clear, calm.
+/// Near-white background, white cards with soft shadows, black primary
+/// text, grey secondary text, black primary actions. No gradients, no
+/// confetti colors; danger/success stay muted but readable on white.
 library;
 
 import 'package:flutter/material.dart';
 
 /// Color tokens.
 abstract final class AppColors {
-  /// App background.
-  static const Color background = Color(0xFF0B0D0C);
+  /// App background: near-white.
+  static const Color background = Color(0xFFF7F7F5);
 
-  /// Card / sheet surface.
-  static const Color surface = Color(0xFF151816);
+  /// Card / sheet surface: white.
+  static const Color surface = Color(0xFFFFFFFF);
 
-  /// Raised surface (inputs, selected chips).
-  static const Color surfaceRaised = Color(0xFF1E2220);
+  /// Raised surface (inputs, selected chips, progress track).
+  static const Color surfaceRaised = Color(0xFFF0F0EC);
 
-  /// Hairline borders and dividers.
-  static const Color border = Color(0xFF2C332F);
+  /// Hairline borders and dividers: light grey.
+  static const Color border = Color(0xFFE3E3DE);
 
-  /// Primary text.
-  static const Color textPrimary = Color(0xFFF2F0E9);
+  /// Primary text: near-black.
+  static const Color textPrimary = Color(0xFF111111);
 
-  /// Secondary text.
-  static const Color textSecondary = Color(0xFFB8BDB4);
+  /// Secondary text: grey, readable on white.
+  static const Color textSecondary = Color(0xFF5C5C58);
 
   /// Muted/tertiary text.
-  static const Color textMuted = Color(0xFF8A9187);
+  static const Color textMuted = Color(0xFF8A8A84);
 
-  /// The single accent: muted brass. Used sparingly (next anchor,
-  /// primary action, selected state).
-  static const Color accent = Color(0xFFC9A86A);
+  /// The single accent: black (owner asked white/black). Used for
+  /// primary actions, selected state, progress.
+  static const Color accent = Color(0xFF111111);
 
-  /// Text on top of [accent].
-  static const Color onAccent = Color(0xFF14110A);
+  /// Text on top of [accent]: white.
+  static const Color onAccent = Color(0xFFFFFFFF);
 
-  /// Danger / broken streak / rejection.
-  static const Color danger = Color(0xFFD97B6C);
+  /// Danger / broken streak / rejection: deep red, readable on white.
+  static const Color danger = Color(0xFFB3261E);
 
-  /// Completed / allowed.
-  static const Color success = Color(0xFF8FB996);
+  /// Completed / allowed: deep green, readable on white.
+  static const Color success = Color(0xFF1E7A34);
+
+  /// Light danger tint for error banners on white.
+  static const Color dangerSurface = Color(0xFFFDECEA);
+
+  /// Soft card shadow color.
+  static const Color shadow = Color(0x14000000);
 }
 
 /// Spacing tokens (logical pixels).
@@ -73,23 +80,29 @@ abstract final class AppSpacing {
   static const double huge = 48;
 }
 
-/// Corner-radius tokens. Deliberately restrained.
+/// Corner-radius tokens: soft, rounded, friendly.
 abstract final class AppRadii {
   /// Small controls.
-  static const double sm = 6;
+  static const double sm = 10;
 
-  /// Cards and inputs.
-  static const double md = 10;
+  /// Inputs and buttons.
+  static const double md = 14;
+
+  /// Cards.
+  static const double lg = 18;
 
   /// Sheets and dialogs.
-  static const double lg = 14;
+  static const double xl = 22;
+
+  /// Pill chips.
+  static const double pill = 999;
 }
 
 /// Type scale. Large, calm, high contrast; no decorative fonts.
 abstract final class AppType {
   /// Screen titles.
   static const TextStyle title = TextStyle(
-    fontSize: 28,
+    fontSize: 30,
     fontWeight: FontWeight.w700,
     height: 1.15,
     color: AppColors.textPrimary,
@@ -100,7 +113,7 @@ abstract final class AppType {
     fontSize: 13,
     fontWeight: FontWeight.w700,
     letterSpacing: 1.6,
-    color: AppColors.textSecondary,
+    color: AppColors.textMuted,
   );
 
   /// Primary body text.
@@ -150,7 +163,7 @@ abstract final class AppType {
 
 /// The one app theme, built entirely from the tokens above.
 ThemeData buildAppTheme() {
-  const ColorScheme scheme = ColorScheme.dark(
+  const ColorScheme scheme = ColorScheme.light(
     primary: AppColors.accent,
     onPrimary: AppColors.onAccent,
     surface: AppColors.surface,
@@ -159,14 +172,20 @@ ThemeData buildAppTheme() {
   );
   return ThemeData(
     useMaterial3: true,
-    brightness: Brightness.dark,
+    brightness: Brightness.light,
     colorScheme: scheme,
     scaffoldBackgroundColor: AppColors.background,
     appBarTheme: const AppBarTheme(
       backgroundColor: AppColors.background,
       foregroundColor: AppColors.textPrimary,
       elevation: 0,
+      scrolledUnderElevation: 0,
       centerTitle: false,
+      titleTextStyle: TextStyle(
+        fontSize: 20,
+        fontWeight: FontWeight.w800,
+        color: AppColors.textPrimary,
+      ),
     ),
     navigationBarTheme: const NavigationBarThemeData(
       backgroundColor: AppColors.surface,
@@ -181,7 +200,8 @@ ThemeData buildAppTheme() {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: AppColors.surface,
-      hintStyle: AppType.bodySecondary,
+      hintStyle: AppType.bodySecondary.copyWith(color: AppColors.textMuted),
+      floatingLabelStyle: AppType.bodySecondary,
       labelStyle: AppType.bodySecondary,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadii.md),
@@ -193,16 +213,30 @@ ThemeData buildAppTheme() {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadii.md),
-        borderSide: const BorderSide(color: AppColors.accent),
+        borderSide: const BorderSide(color: AppColors.accent, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        borderSide: const BorderSide(color: AppColors.danger),
+      ),
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.lg,
       ),
     ),
     chipTheme: ChipThemeData(
       backgroundColor: AppColors.surface,
-      selectedColor: AppColors.surfaceRaised,
+      selectedColor: AppColors.accent,
+      checkmarkColor: AppColors.onAccent,
       side: const BorderSide(color: AppColors.border),
       labelStyle: AppType.body,
+      secondaryLabelStyle: AppType.body.copyWith(color: AppColors.onAccent),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadii.sm),
+        borderRadius: BorderRadius.circular(AppRadii.pill),
       ),
     ),
     sliderTheme: const SliderThemeData(
@@ -213,29 +247,44 @@ ThemeData buildAppTheme() {
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith<Color>(
         (Set<WidgetState> states) {
-          return states.contains(WidgetState.selected)
-              ? AppColors.onAccent
-              : AppColors.textMuted;
+          return AppColors.surface;
         },
       ),
       trackColor: WidgetStateProperty.resolveWith<Color>(
         (Set<WidgetState> states) {
           return states.contains(WidgetState.selected)
               ? AppColors.accent
-              : AppColors.surfaceRaised;
+              : AppColors.border;
         },
       ),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadii.lg),
+        borderRadius: BorderRadius.circular(AppRadii.xl),
       ),
     ),
-    snackBarTheme: const SnackBarThemeData(
-      backgroundColor: AppColors.surfaceRaised,
-      contentTextStyle: AppType.body,
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: AppColors.accent,
+      contentTextStyle: AppType.body.copyWith(color: AppColors.onAccent),
       behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.md),
+      ),
+    ),
+    checkboxTheme: CheckboxThemeData(
+      fillColor: WidgetStateProperty.resolveWith<Color>(
+        (Set<WidgetState> states) {
+          return states.contains(WidgetState.selected)
+              ? AppColors.accent
+              : AppColors.surface;
+        },
+      ),
+      checkColor: const WidgetStatePropertyAll<Color>(AppColors.onAccent),
+      side: const BorderSide(color: AppColors.textMuted),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(4),
+      ),
     ),
   );
 }
