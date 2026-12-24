@@ -88,6 +88,16 @@ Map<String, Object?> backendPolicy(DisciplineContract contract) {
           'daily_limit_minutes': block.durationMinutes,
         },
     ],
+    'custom_lock_windows': <Map<String, Object?>>[
+      for (final BlockWindow window in contract.customLockWindows)
+        <String, Object?>{
+          'start_minute': window.startMinute,
+          'end_minute': window.endMinute == minutesPerDay
+              ? 0
+              : window.endMinute,
+          'label': window.label,
+        },
+    ],
     'strictness': contract.strictness,
     'gaming_limit_minutes': contract.gamingLimitMinutes,
     'gaming_apps': sortedGamingApps,
@@ -266,6 +276,7 @@ DisciplineContract contractWithBackendId(
     blockShortVideo: contract.blockShortVideo,
     notificationBlockWindows: contract.notificationBlockWindows,
     deepWorkBlocks: contract.deepWorkBlocks,
+    customLockWindows: contract.customLockWindows,
     strictness: contract.strictness,
     emergencyContacts: contract.emergencyContacts,
     timezoneId: contract.timezoneId,
@@ -370,6 +381,15 @@ List<Map<String, Object?>> lockedWindowsFor(
         'endMinute': block.endMinute,
         'label': block.label,
         'kind': 'deep_work',
+      },
+    // My lock time last: prayer/deep-work win overlap in native
+    // first-match, so key rules stay prayer-first.
+    for (final BlockWindow window in contract.customLockWindows)
+      <String, Object?>{
+        'startMinute': window.startMinute,
+        'endMinute': window.endMinute == minutesPerDay ? 0 : window.endMinute,
+        'label': window.label.isEmpty ? 'My lock time' : window.label,
+        'kind': 'custom_lock',
       },
   ];
 }
@@ -532,6 +552,15 @@ DisciplineContract contractFromBackendPayload(Map<String, Object?> payload) {
   int? gamingWeekly = _asInt(policy['gaming_weekly_limit_minutes']);
   final List<BlockWindow> notificationWindows = <BlockWindow>[];
   final List<DeepWorkBlock> deepWorkBlocks = <DeepWorkBlock>[];
+  final List<BlockWindow> customLockWindows = <BlockWindow>[
+    for (final Object? raw in _asList(policy['custom_lock_windows']))
+      if (_asMap(raw) != null)
+        BlockWindow(
+          startMinute: _asInt(_asMap(raw)!['start_minute']) ?? 0,
+          endMinute: _asInt(_asMap(raw)!['end_minute']) ?? 0,
+          label: _asString(_asMap(raw)!['label']) ?? 'My lock time',
+        ),
+  ];
 
   for (final Object? raw in _asList(policy['notification_windows'])) {
     final Map<String, Object?>? window = _asMap(raw);
@@ -656,6 +685,7 @@ DisciplineContract contractFromBackendPayload(Map<String, Object?> payload) {
     blockShortVideo: policy['block_short_video'] == true,
     notificationBlockWindows: notificationWindows,
     deepWorkBlocks: deepWorkBlocks,
+    customLockWindows: customLockWindows,
     strictness:
         _asInt(policy['strictness']) ?? _asInt(contract['strictness']) ?? 3,
     emergencyContacts: contacts.take(2).toList(),

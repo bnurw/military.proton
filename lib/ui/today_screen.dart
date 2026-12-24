@@ -305,6 +305,12 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
               start: block.absoluteStartMinute,
               end: block.absoluteEndMinute,
             ),
+          for (final BlockWindow window in contract.customLockWindows)
+            (
+              label: 'My lock time',
+              start: window.startMinute,
+              end: window.startMinute + window.durationMinutes,
+            ),
         ]..sort(
           (
             ({String label, int start, int end}) a,
@@ -705,6 +711,8 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       for (final Anchor anchor in schedule.anchors)
         if (anchor.isRequired) anchor.absoluteStartMinute,
       for (final PlacedDeepWork block in placed) block.absoluteStartMinute,
+      for (final BlockWindow window in contract.customLockWindows)
+        window.startMinute,
     ]..sort();
     int? nextLockStart;
     for (final int lockStart in lockStarts) {

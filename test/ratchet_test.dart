@@ -50,6 +50,31 @@ void main() {
       expect(validateTightening(twoWindows, merged).isAllowed, isTrue);
     });
 
+    test('adding and extending my lock time', () {
+      final DisciplineContract candidate = signed.copyWith(
+        customLockWindows: <BlockWindow>[
+          BlockWindow(
+            startMinute: 19 * 60,
+            endMinute: 20 * 60,
+            label: 'My lock time',
+          ),
+        ],
+        version: 2,
+      );
+      expect(validateTightening(signed, candidate).isAllowed, isTrue);
+      final DisciplineContract extended = candidate.copyWith(
+        customLockWindows: <BlockWindow>[
+          BlockWindow(
+            startMinute: 18 * 60 + 30,
+            endMinute: 20 * 60 + 30,
+            label: 'My lock time',
+          ),
+        ],
+        version: 3,
+      );
+      expect(validateTightening(candidate, extended).isAllowed, isTrue);
+    });
+
     test('raising strictness and enabling seasonal observance', () {
       final DisciplineContract candidate = signed.copyWith(
         strictness: 5,
@@ -347,6 +372,40 @@ void main() {
       expect(
         result.violations.map((RatchetViolation v) => v.code),
         contains(RatchetViolationCode.shortVideoBlockDisabled),
+      );
+    });
+  });
+
+  group('my lock time overlap warnings', () {
+    test('prayer, deep work and night overlaps warn cleanly', () {
+      final List<String> warnings = customLockOverlapWarnings(
+        BlockWindow(startMinute: 0, endMinute: 60, label: 'My lock time'),
+        deepWorkBlocks: <DeepWorkBlock>[
+          DeepWorkBlock(startMinute: 30, durationMinutes: 60),
+        ],
+        anchorWindows: <(String, BlockWindow)>[
+          ('Fajr', BlockWindow(startMinute: 45, endMinute: 90, label: 'Fajr')),
+        ],
+      );
+      expect(warnings.length, 3);
+      expect(warnings.first, contains('Prayer lock wins'));
+    });
+
+    test('shrinking my lock time is rejected', () {
+      final DisciplineContract signed = buildContract(
+        customLockWindows: <BlockWindow>[
+          BlockWindow(startMinute: 19 * 60, endMinute: 20 * 60),
+        ],
+      );
+      final DisciplineContract candidate = signed.copyWith(
+        customLockWindows: const <BlockWindow>[],
+        version: 2,
+      );
+      final RatchetResult result = validateTightening(signed, candidate);
+      expect(result.isRejected, isTrue);
+      expect(
+        result.violations.map((RatchetViolation v) => v.code),
+        contains(RatchetViolationCode.customLockCoverageReduced),
       );
     });
   });

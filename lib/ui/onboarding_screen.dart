@@ -167,6 +167,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _deepWorkBlocks
           ..clear()
           ..addAll(draft.deepWorkBlocks);
+        _customLockWindows
+          ..clear()
+          ..addAll(draft.customLockWindows);
         _goalController.text = draft.goal;
         _contactOneController.text = draft.emergencyContacts.isNotEmpty
             ? draft.emergencyContacts.first
@@ -244,6 +247,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   int _deepWorkStartMinute = 9 * 60;
   int _deepWorkDurationMinutes = 90;
   final List<DeepWorkBlock> _deepWorkBlocks = <DeepWorkBlock>[];
+  final List<BlockWindow> _customLockWindows = <BlockWindow>[];
   bool _agreementAccepted = false;
   bool _timezoneConfirmed = false;
   bool _locationDetected = false;
@@ -981,6 +985,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         blockShortVideo: _blockShortVideo,
         notificationBlockWindows: _notificationWindows,
         deepWorkBlocks: _deepWorkBlocks,
+        customLockWindows: _customLockWindows,
         strictness: _strictness,
         emergencyContacts: _emergencyContacts,
         timezoneId: _timezoneController.text.trim(),
@@ -1972,6 +1977,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
       ),
       SettingsRow(
+        icon: CustomIconName.lock,
+        title: 'My lock time',
+        subtitle: _customLockWindows.isEmpty
+            ? 'Optional. Your own daily lock.'
+            : _windowLabel12(_customLockWindows.first) +
+                  (_customLockWindows.length > 1
+                      ? ', +${_customLockWindows.length - 1} more'
+                      : ''),
+        onTap: () => _openSection(
+          icon: CustomIconName.lock,
+          title: 'My lock time',
+          subtitle: 'Your own lock, every day. Optional.',
+          content: _customLockSection,
+        ),
+      ),
+      SettingsRow(
         icon: CustomIconName.shield,
         title: 'Strictness',
         subtitle: 'Level $_strictness, ${strictnessLabel(_strictness)}',
@@ -2651,6 +2672,129 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     ];
   }
 
+  /// My lock time (Nur): user's own daily lock, optional.
+  /// Overlap with prayer/deep/night is warned, never messy:
+  /// prayer wins, the rest lock together.
+  List<Widget> _customLockSection() {
+    final AnchorSchedule? schedule = _previewSchedule();
+    List<String> warningsFor(BlockWindow window) {
+      return customLockOverlapWarnings(
+        window,
+        deepWorkBlocks: _deepWorkBlocks,
+        anchorWindows: <(String, BlockWindow)>[
+          if (schedule != null)
+            for (final Anchor anchor in schedule.requiredAnchors)
+              (
+                anchor.name,
+                BlockWindow(
+                  startMinute: anchor.minuteOfDay,
+                  endMinute: normaliseMinute(
+                    anchor.minuteOfDay + anchor.windowDurationMinutes,
+                  ),
+                  label: anchor.name,
+                ),
+              ),
+        ],
+      );
+    }
+
+    return <Widget>[
+      const Text(
+        'Your own lock time, every day. In this time the whole '
+        'phone locks and stays silent. Only emergency calls '
+        'come through. Sit and study, or do your work. '
+        'After signing you can only add or extend it.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.xl),
+      for (int i = 0; i < _customLockWindows.length; i++) ...<Widget>[
+        if (i > 0) const SizedBox(height: AppSpacing.xl),
+        Stack(
+          clipBehavior: Clip.none,
+          children: <Widget>[
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(AppRadii.md),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: WindowPickerRow(
+                window: _customLockWindows[i],
+                onChanged: (BlockWindow window) {
+                  if (window.durationMinutes < 15 ||
+                      window.durationMinutes > 12 * 60 ||
+                      window.isFullDay) {
+                    _showError('My lock time: 15 minutes to 12 hours.');
+                    return;
+                  }
+                  _mutate(() => _customLockWindows[i] = window);
+                },
+              ),
+            ),
+            Positioned(
+              top: -16,
+              right: -12,
+              child: Material(
+                color: AppColors.danger,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () {
+                    _mutate(() => _customLockWindows.removeAt(i));
+                  },
+                  child: const SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Icon(
+                      Icons.close,
+                      size: 18,
+                      color: AppColors.onAccent,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        for (final String warning in warningsFor(_customLockWindows[i]))
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            child: Text(
+              warning,
+              style: AppType.bodySecondary.copyWith(color: AppColors.danger),
+            ),
+          ),
+      ],
+      const SizedBox(height: AppSpacing.md),
+      SecondaryButton(
+        label: 'Add my lock time',
+        onPressed: () {
+          final bool duplicate = _customLockWindows.any(
+            (BlockWindow w) =>
+                w.startMinute == 19 * 60 && w.endMinute == 20 * 60,
+          );
+          if (duplicate) {
+            _showError(
+              'This time is already added. Change its time '
+              'first, then add another.',
+            );
+            return;
+          }
+          _mutate(
+            () => _customLockWindows.add(
+              BlockWindow(
+                startMinute: 19 * 60,
+                endMinute: 20 * 60,
+                label: 'My lock time',
+              ),
+            ),
+          );
+        },
+      ),
+    ];
+  }
+
   List<Widget> _strictnessSection() {
     return <Widget>[
       const Text(
@@ -2857,6 +3001,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 '${formatMinute12(block.startMinute)} – '
                 '${formatMinute12(block.startMinute + block.durationMinutes)}'
                 ', ${formatDurationMinutes(block.durationMinutes)}',
+          ),
+        for (final BlockWindow window in contract.customLockWindows)
+          RuleRow(
+            label: 'My lock time',
+            value: '${_windowLabel12(window)}, every day',
           ),
         RuleRow(
           label: 'Strictness',

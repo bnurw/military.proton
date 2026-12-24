@@ -43,7 +43,7 @@ class ShieldConfigurationExtension: ShieldConfigurationDataSource {
         var subtitle = "This is inside a locked block window."
         if let policy, let window = policy.activeLockedWindow() {
             let remaining = policy.minutesRemainingInActiveWindow()
-            let kind = window.kind == "deep_work" ? "Deep work" : "Anchor"
+            let kind = window.kind == "deep_work" ? "Deep work" : window.kind == "custom_lock" ? "My lock time" : "Anchor"
             subtitle = "\(kind): \(window.label). \(remaining) min remaining. "
                 + "Emergency calls stay available from the Lock Screen."
         } else if let anchor = policy?.anchorName, !anchor.isEmpty {

@@ -275,7 +275,15 @@ class ShieldActivity : Activity() {
                         !current.customLockActive(this@ShieldActivity) &&
                         current.activeLockedWindow(
                             this@ShieldActivity,
-                        ) == null)
+                        ) == null) ||
+                    // My lock time / deep-work window ended with
+                    // nothing behind it: leave by itself.
+                    (!current.customLockActive(this@ShieldActivity) &&
+                        current.activeLockedWindow(
+                            this@ShieldActivity,
+                        ) == null &&
+                        intent.getStringExtra(EXTRA_REASON)
+                            ?.contains("is active") == true)
                 if (done) {
                     try {
                         stopLockTask()

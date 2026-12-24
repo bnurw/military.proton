@@ -65,6 +65,9 @@ enum RatchetViolationCode {
   /// Notification-block coverage shrank somewhere in the day.
   notificationCoverageReduced,
 
+  /// My lock time coverage shrank somewhere in the day.
+  customLockCoverageReduced,
+
   /// Strictness level decreased.
   strictnessReduced,
 
@@ -300,6 +303,17 @@ RatchetResult validateTightening(
       'Notification blocking cannot shrink; '
       '${formatMinute12(firstUncoveredMinute)} would become unblocked.',
     );
+  }
+
+  for (int minute = 0; minute < minutesPerDay; minute++) {
+    if (signed.isCustomLockAt(minute) && !candidate.isCustomLockAt(minute)) {
+      reject(
+        RatchetViolationCode.customLockCoverageReduced,
+        'My lock time can only grow; '
+        '${formatMinute12(minute)} would become unlocked.',
+      );
+      break;
+    }
   }
 
   if (candidate.whitelistApps.length != signed.whitelistApps.length ||

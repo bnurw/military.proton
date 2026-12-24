@@ -431,6 +431,7 @@ class DisciplineContract {
     this.blockShortVideo = false,
     required List<BlockWindow> notificationBlockWindows,
     required List<DeepWorkBlock> deepWorkBlocks,
+    List<BlockWindow> customLockWindows = const <BlockWindow>[],
     required this.strictness,
     required List<String> emergencyContacts,
     required this.timezoneId,
@@ -465,6 +466,7 @@ class DisciplineContract {
          notificationBlockWindows,
        ),
        deepWorkBlocks = List<DeepWorkBlock>.unmodifiable(deepWorkBlocks),
+       customLockWindows = List<BlockWindow>.unmodifiable(customLockWindows),
        emergencyContacts = List<String>.unmodifiable(
          emergencyContacts
              .map((String contact) => contact.trim())
@@ -542,6 +544,35 @@ class DisciplineContract {
     if (version < 1) {
       throw ArgumentError.value(version, 'version', 'must be >= 1');
     }
+    // My lock time (Nur): user's own daily lock, every day.
+    // Each window 15m..12h, total union max 12h, never full day,
+    // so it can never swallow the whole day by accident.
+    int customUnion = 0;
+    for (int minute = 0; minute < minutesPerDay; minute++) {
+      if (this.customLockWindows.any(
+        (BlockWindow w) => w.containsMinute(minute),
+      )) {
+        customUnion++;
+      }
+    }
+    if (customUnion > 12 * 60) {
+      throw ArgumentError.value(
+        customLockWindows,
+        'customLockWindows',
+        'my lock time max 12 hours in one day',
+      );
+    }
+    for (final BlockWindow window in this.customLockWindows) {
+      if (window.isFullDay ||
+          window.durationMinutes < 15 ||
+          window.durationMinutes > 12 * 60) {
+        throw ArgumentError.value(
+          window,
+          'customLockWindows',
+          'each my lock time window must be 15m to 12h',
+        );
+      }
+    }
     for (final MapEntry<String, int> entry
         in this.anchorOffsetsMinutes.entries) {
       if (entry.value < -180 || entry.value > 180) {
@@ -575,6 +606,12 @@ class DisciplineContract {
         json,
         'deepWorkBlocks',
       ).map(DeepWorkBlock.fromJson).toList(),
+      customLockWindows:
+          (json['customLockWindows'] == null
+                  ? const <Map<String, Object?>>[]
+                  : _requireMapList(json, 'customLockWindows'))
+              .map(BlockWindow.fromJson)
+              .toList(),
       strictness: _requireInt(json, 'strictness'),
       emergencyContacts: _requireStringList(json, 'emergencyContacts'),
       timezoneId: _requireString(json, 'timezoneId'),
@@ -637,6 +674,10 @@ class DisciplineContract {
 
   /// Locked deep-work blocks. Immutable for the contract period.
   final List<DeepWorkBlock> deepWorkBlocks;
+
+  /// My lock time (Nur): user's own daily lock windows, every
+  /// day. Coverage may only grow after signing (add/extend).
+  final List<BlockWindow> customLockWindows;
 
   /// Restriction strictness, 1 (light) to 5 (military). May only increase.
   final int strictness;
@@ -752,6 +793,16 @@ class DisciplineContract {
     return total;
   }
 
+  /// Whether my lock time is active at [minuteOfDay].
+  bool isCustomLockAt(int minuteOfDay) {
+    for (final BlockWindow window in customLockWindows) {
+      if (window.containsMinute(minuteOfDay)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// Whether notifications are blocked at [minuteOfDay].
   bool isNotificationBlockedAt(int minuteOfDay) {
     for (final BlockWindow window in notificationBlockWindows) {
@@ -800,6 +851,7 @@ class DisciplineContract {
     int? gamingWeeklyLimitMinutes,
     bool? blockShortVideo,
     List<BlockWindow>? notificationBlockWindows,
+    List<BlockWindow>? customLockWindows,
     int? strictness,
     bool? seasonalObservance,
     List<String>? emergencyContacts,
@@ -820,6 +872,7 @@ class DisciplineContract {
       notificationBlockWindows:
           notificationBlockWindows ?? this.notificationBlockWindows,
       deepWorkBlocks: deepWorkBlocks,
+      customLockWindows: customLockWindows ?? this.customLockWindows,
       strictness: strictness ?? this.strictness,
       emergencyContacts: emergencyContacts ?? this.emergencyContacts,
       timezoneId: timezoneId,
@@ -857,6 +910,9 @@ class DisciplineContract {
       'deepWorkBlocks': deepWorkBlocks
           .map((DeepWorkBlock block) => block.toJson())
           .toList(),
+      'customLockWindows': customLockWindows
+          .map((BlockWindow window) => window.toJson())
+          .toList(),
       'strictness': strictness,
       'emergencyContacts': emergencyContacts,
       'timezoneId': timezoneId,
@@ -888,6 +944,7 @@ class DisciplineContract {
         other.blockShortVideo == blockShortVideo &&
         _listEquals(other.notificationBlockWindows, notificationBlockWindows) &&
         _listEquals(other.deepWorkBlocks, deepWorkBlocks) &&
+        _listEquals(other.customLockWindows, customLockWindows) &&
         other.strictness == strictness &&
         _listEquals(other.emergencyContacts, emergencyContacts) &&
         other.timezoneId == timezoneId &&
@@ -916,6 +973,7 @@ class DisciplineContract {
       blockShortVideo,
       Object.hashAll(notificationBlockWindows),
       Object.hashAll(deepWorkBlocks),
+      Object.hashAll(customLockWindows),
       strictness,
       Object.hashAll(emergencyContacts),
       timezoneId,
@@ -1097,4 +1155,47 @@ String formatDurationMinutes(int minutes) {
   final int hours = minutes ~/ 60;
   final int rest = minutes % 60;
   return rest == 0 ? '${hours}h' : '${hours}h ${rest}m';
+}
+
+/// Overlap warnings for one my-lock-time [window] (Nur: own time
+/// must not clash or merge-mess with main app times). Overlap is
+/// allowed and handled cleanly — prayer wins, deep work and
+/// night lock simply lock together — but the user is told.
+/// [anchorWindows] is (name, window) for today's required anchors.
+List<String> customLockOverlapWarnings(
+  BlockWindow window, {
+  List<DeepWorkBlock> deepWorkBlocks = const <DeepWorkBlock>[],
+  List<(String, BlockWindow)> anchorWindows = const <(String, BlockWindow)>[],
+}) {
+  final List<String> warnings = <String>[];
+  for (final (String name, BlockWindow anchor) in anchorWindows) {
+    if (window.overlaps(anchor)) {
+      warnings.add(
+        'Overlaps $name time. Prayer lock wins there; '
+        'my lock time continues after.',
+      );
+    }
+  }
+  for (final DeepWorkBlock block in deepWorkBlocks) {
+    if (window.overlaps(block.asWindow)) {
+      warnings.add(
+        'Overlaps deep work '
+        '${formatMinute12(block.startMinute)} – '
+        '${formatMinute12(block.endMinute)}. '
+        'Both lock together; nothing breaks.',
+      );
+    }
+  }
+  final BlockWindow night = BlockWindow(
+    startMinute: 30,
+    endMinute: 180,
+    label: 'Night',
+  );
+  if (window.overlaps(night)) {
+    warnings.add(
+      'Overlaps night lock 12:30 AM – 3:00 AM. '
+      'Both lock together; nothing breaks.',
+    );
+  }
+  return warnings;
 }

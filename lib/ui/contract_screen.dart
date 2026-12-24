@@ -16,6 +16,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../data/contract_store.dart';
+import '../domain/anchors.dart';
 import '../domain/contract.dart';
 import '../domain/ratchet.dart';
 import '../foundation/constants.dart';
@@ -180,6 +181,7 @@ class _ContractScreenState extends State<ContractScreen> {
     int? gamingWeeklyLimitMinutes,
     bool? blockShortVideo,
     List<BlockWindow>? notificationBlockWindows,
+    List<BlockWindow>? customLockWindows,
     int? strictness,
     bool? seasonalObservance,
     List<String>? emergencyContacts,
@@ -191,6 +193,7 @@ class _ContractScreenState extends State<ContractScreen> {
       gamingWeeklyLimitMinutes: gamingWeeklyLimitMinutes,
       blockShortVideo: blockShortVideo,
       notificationBlockWindows: notificationBlockWindows,
+      customLockWindows: customLockWindows,
       strictness: strictness,
       seasonalObservance: seasonalObservance,
       emergencyContacts: emergencyContacts,
@@ -340,6 +343,132 @@ class _ContractScreenState extends State<ContractScreen> {
     }
     windows[index] = extended;
     await _submit(pageContext, _candidate(notificationBlockWindows: windows));
+  }
+
+  /// My lock time (Nur): add a daily window, round clock.
+  /// Tighten-only: add/extend, never remove or shrink.
+  Future<void> _addCustomLockWindow(BuildContext pageContext) async {
+    int start = 19 * 60;
+    int end = 20 * 60;
+    final BlockWindow? chosen = await showDialog<BlockWindow>(
+      context: pageContext,
+      builder: (BuildContext context) {
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadii.md),
+              ),
+              title: const Text(
+                'Add my lock time',
+                style: AppType.sectionTitle,
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const Text(
+                    'Every day. Whole phone locks and stays '
+                    'silent. Only emergency calls come through. '
+                    'This can only grow later.',
+                    style: AppType.bodySecondary,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  TimePickerRow(
+                    label: 'Starts at',
+                    minuteOfDay: start,
+                    onChanged: (int minute) {
+                      setDialogState(() => start = minute);
+                    },
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  TimePickerRow(
+                    label: 'Ends at',
+                    minuteOfDay: end,
+                    onChanged: (int minute) {
+                      setDialogState(() => end = minute);
+                    },
+                  ),
+                ],
+              ),
+              actions: <Widget>[
+                TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cancel'),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
+                  onPressed: () => Navigator.of(context).pop(
+                    BlockWindow(
+                      startMinute: start,
+                      endMinute: end,
+                      label: 'My lock time',
+                    ),
+                  ),
+                  child: const Text('Add it'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (chosen == null || !pageContext.mounted) return;
+    if (chosen.isFullDay ||
+        chosen.durationMinutes < 15 ||
+        chosen.durationMinutes > 12 * 60) {
+      showAppMessage(pageContext, 'My lock time: 15 minutes to 12 hours.');
+      return;
+    }
+    if (_contract.customLockWindows.contains(chosen)) {
+      showAppMessage(pageContext, 'This time is already added.');
+      return;
+    }
+    await _submit(
+      pageContext,
+      _candidate(
+        customLockWindows: <BlockWindow>[
+          ..._contract.customLockWindows,
+          chosen,
+        ],
+      ),
+      successMessage: 'My lock time added.',
+    );
+  }
+
+  Future<void> _extendCustomLockWindow(
+    BuildContext pageContext,
+    int index, {
+    required bool extendStart,
+  }) async {
+    final List<BlockWindow> windows = List<BlockWindow>.of(
+      _contract.customLockWindows,
+    );
+    final BlockWindow window = windows[index];
+    final BlockWindow extended = extendStart
+        ? BlockWindow(
+            startMinute: normaliseMinute(window.startMinute - 30),
+            endMinute: window.endMinute,
+            label: window.label,
+          )
+        : BlockWindow(
+            startMinute: window.startMinute,
+            endMinute: window.endMinute + 30 > minutesPerDay
+                ? minutesPerDay
+                : window.endMinute + 30,
+            label: window.label,
+          );
+    if (extended.durationMinutes > 12 * 60) {
+      showAppMessage(pageContext, 'My lock time max 12 hours.');
+      return;
+    }
+    windows[index] = extended;
+    await _submit(
+      pageContext,
+      _candidate(customLockWindows: windows),
+      successMessage: 'My lock time extended.',
+    );
   }
 
   Future<void> _lowerWeeklyGamingLimit(BuildContext pageContext) async {
@@ -638,6 +767,23 @@ class _ContractScreenState extends State<ContractScreen> {
           ),
         ),
         SettingsRow(
+          icon: CustomIconName.lock,
+          title: 'My lock time',
+          subtitle: contract.customLockWindows.isEmpty
+              ? 'Not added yet. Your own daily lock.'
+              : contract.customLockWindows.length == 1
+              ? '${blockWindowLabel(contract.customLockWindows.first)}'
+                    ', every day'
+              : '${contract.customLockWindows.length} windows, every day',
+          locked: true,
+          onTap: () => _openSection(
+            icon: CustomIconName.lock,
+            title: 'My lock time',
+            subtitle: 'Your own lock, every day. Add or extend only.',
+            children: _customLockChildren,
+          ),
+        ),
+        SettingsRow(
           icon: CustomIconName.tightenUp,
           title: 'Strictness',
           subtitle:
@@ -857,6 +1003,87 @@ class _ContractScreenState extends State<ContractScreen> {
           'They cannot be changed during the contract.',
           style: AppType.bodySecondary,
         ),
+      ),
+    ];
+  }
+
+  /// My lock time page (Nur): daily windows, overlap warnings,
+  /// add/extend in words. Prayer wins overlap; deep work and
+  /// night lock together cleanly.
+  List<Widget> _customLockChildren(
+    BuildContext pageContext,
+    DisciplineContract contract,
+    bool busy,
+  ) {
+    final AnchorSchedule schedule = scheduleFor(contract, DateTime.now());
+    List<String> warningsFor(BlockWindow window) {
+      return customLockOverlapWarnings(
+        window,
+        deepWorkBlocks: contract.deepWorkBlocks,
+        anchorWindows: <(String, BlockWindow)>[
+          for (final Anchor anchor in schedule.requiredAnchors)
+            (
+              anchor.name,
+              BlockWindow(
+                startMinute: anchor.minuteOfDay,
+                endMinute: normaliseMinute(
+                  anchor.minuteOfDay + anchor.windowDurationMinutes,
+                ),
+                label: anchor.name,
+              ),
+            ),
+        ],
+      );
+    }
+
+    return <Widget>[
+      const Text(
+        'Your own lock time, every day. Whole phone locks '
+        'and stays silent. Only emergency calls come through.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.md),
+      if (contract.customLockWindows.isEmpty)
+        _emptyLine('No my lock time yet.'),
+      for (int i = 0; i < contract.customLockWindows.length; i++) ...<Widget>[
+        RuleRow(
+          label: 'My lock time',
+          value:
+              '${blockWindowLabel(contract.customLockWindows[i])}'
+              ', every day',
+        ),
+        for (final String warning in warningsFor(contract.customLockWindows[i]))
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            child: Text(
+              warning,
+              style: AppType.bodySecondary.copyWith(color: AppColors.danger),
+            ),
+          ),
+        const SizedBox(height: AppSpacing.md),
+        SecondaryButton(
+          label: 'Extend, start 30 min earlier',
+          onPressed: busy
+              ? null
+              : () =>
+                    _extendCustomLockWindow(pageContext, i, extendStart: true),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        SecondaryButton(
+          label: 'Extend, end 30 min later',
+          onPressed: busy
+              ? null
+              : () =>
+                    _extendCustomLockWindow(pageContext, i, extendStart: false),
+        ),
+        if (i < contract.customLockWindows.length - 1)
+          const SizedBox(height: AppSpacing.xl),
+      ],
+      const SizedBox(height: AppSpacing.lg),
+      PrimaryButton(
+        label: 'Add my lock time',
+        busy: busy,
+        onPressed: busy ? null : () => _addCustomLockWindow(pageContext),
       ),
     ];
   }

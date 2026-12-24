@@ -22,6 +22,7 @@ DisciplineContract buildContract({
   bool blockShortVideo = false,
   List<BlockWindow>? notificationBlockWindows,
   List<DeepWorkBlock>? deepWorkBlocks,
+  List<BlockWindow> customLockWindows = const <BlockWindow>[],
   int strictness = 3,
   List<String> emergencyContacts = const <String>['+8801000000000'],
   String timezoneId = 'Asia/Dhaka',
@@ -45,14 +46,17 @@ DisciplineContract buildContract({
     whitelistApps: whitelistApps,
     gamingWeeklyLimitMinutes: gamingWeeklyLimitMinutes,
     blockShortVideo: blockShortVideo,
-    notificationBlockWindows: notificationBlockWindows ??
+    notificationBlockWindows:
+        notificationBlockWindows ??
         <BlockWindow>[
           BlockWindow(startMinute: 22 * 60, endMinute: 6 * 60, label: 'Night'),
         ],
-    deepWorkBlocks: deepWorkBlocks ??
+    deepWorkBlocks:
+        deepWorkBlocks ??
         <DeepWorkBlock>[
           DeepWorkBlock(startMinute: 9 * 60, durationMinutes: 90),
         ],
+    customLockWindows: customLockWindows,
     strictness: strictness,
     emergencyContacts: emergencyContacts,
     timezoneId: timezoneId,

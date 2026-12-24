@@ -177,13 +177,17 @@ class BlockerAccessibilityService : AccessibilityService() {
         // Call bypass closed: leaving the dialer/call UI for any
         // other app re-shields immediately (no debounce below).
         val customLock = policy.customLockActive(this)
-        if (customLock) {
+        val lockedWindow = policy.activeLockedWindow(this)
+        // My lock time (Nur): like custom lock session, only
+        // emergency path opens; user whitelist stays shut.
+        // Prayer window wins overlap (first match), so its
+        // normal whitelist rules apply there.
+        if (customLock || lockedWindow?.kind == "custom_lock") {
             if (Whitelist.isCustomLockWhitelisted(this, pkg)) return
         } else if (Whitelist.isWhitelisted(this, policy, pkg)) {
             return
         }
 
-        val lockedWindow = policy.activeLockedWindow(this)
         // Study mode (Nur): YouTube watch permission for one
         // session. Locked/custom windows override it below.
         val study = !customLock && lockedWindow == null &&
@@ -237,6 +241,9 @@ class BlockerAccessibilityService : AccessibilityService() {
                     "available until it ends."
             locked != null && locked.kind == "night" ->
                 "Night lock until 3:00 AM."
+            locked != null && locked.kind == "custom_lock" ->
+                "My lock time is active. Only emergency calls " +
+                    "are available until it ends."
             locked != null ->
                 "${locked.label.ifBlank { "Locked window" }} is active. " +
                     "Only emergency and whitelisted apps are available."

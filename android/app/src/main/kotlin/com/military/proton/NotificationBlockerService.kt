@@ -33,7 +33,9 @@ class NotificationBlockerService : NotificationListenerService() {
         // notifications from blocked/gaming packages suppressed inside
         // locked/notification windows. Heads-up flash before cancel
         // is a platform limit that cannot be fully prevented.
-        val whitelisted = if (policy.customLockActive(this)) {
+        val whitelisted = if (policy.customLockActive(this) ||
+            policy.activeLockedWindow(this)?.kind == "custom_lock"
+        ) {
             Whitelist.isCustomLockWhitelisted(this, pkg)
         } else {
             Whitelist.isWhitelisted(this, policy, pkg)
