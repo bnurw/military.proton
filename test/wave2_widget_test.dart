@@ -44,7 +44,7 @@ void main() {
     expect(find.text('23.8103'), findsNothing);
     expect(find.text('90.4125'), findsNothing);
     expect(find.text('Asia/Dhaka'), findsNothing);
-    await tester.scrollUntilVisible(find.text('Continue'), 200);
+    await tester.ensureVisible(find.text('Continue'));
     await tester.tap(find.text('Continue'));
     await tester.pump();
     expect(find.textContaining('real city coordinates'), findsOneWidget);
@@ -65,7 +65,7 @@ void main() {
     expect(find.textContaining('Pause'), findsNothing);
     expect(find.textContaining('Remove blocked'), findsNothing);
     expect(find.textContaining('Reset streak'), findsNothing);
-    await tester.scrollUntilVisible(find.text('Delete local data'), 300);
+    await tester.ensureVisible(find.text('Delete local data'));
     expect(find.text('Delete local data'), findsOneWidget);
     expect(find.textContaining('Type DELETE'), findsWidgets);
   });
