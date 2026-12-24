@@ -13,6 +13,13 @@ import android.view.accessibility.AccessibilityEvent
  *     remainder of the day/week.
  *  5. Short-video surface (Reels/Shorts registry) when blockShortVideo.
  *
+ * Settings is NOT whitelisted: during locked windows it is shielded
+ * like every other app, so permissions cannot be revoked mid-lock
+ * from Settings (OS-06). The notification shade / quick settings
+ * cannot be blocked by any consumer app — airplane-mode toggles from
+ * the shade are detected and logged as tamper instead (Tamper.kt),
+ * and authoritative time means airplane mode unlocks nothing.
+ *
  * canRetrieveWindowContent=true is required to receive window class /
  * description signals for rule 5 on some OEM builds; we read ONLY the
  * event's package, class name and content description — never screen
@@ -22,6 +29,25 @@ class BlockerAccessibilityService : AccessibilityService() {
 
     private var lastShieldAtMs: Long = 0L
     private var lastShieldKey: String = ""
+    // OS-16: gaming caps are usage-stats queries — compute at most
+    // once per event and reuse for 30 s across events.
+    private var cachedCaps: CapState? = null
+    private var cachedCapsAtMs: Long = 0L
+    private var cachedCapsPkg: String = ""
+    private var lastHeartbeatAtMs: Long = 0L
+
+    private fun gamingCaps(policy: Policy, pkg: String): CapState {
+        val now = System.currentTimeMillis()
+        val hit = cachedCaps
+        if (hit != null && pkg == cachedCapsPkg && now - cachedCapsAtMs < 30_000L) {
+            return hit
+        }
+        val caps = UsageStatsHelper.gamingCaps(this, policy)
+        cachedCaps = caps
+        cachedCapsAtMs = now
+        cachedCapsPkg = pkg
+        return caps
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
@@ -32,20 +58,23 @@ class BlockerAccessibilityService : AccessibilityService() {
         if (pkg.isBlank() || pkg == packageName) return
 
         val policy = PolicyStore.load(this) ?: return
-        if (!policy.signed || policy.isExpired()) return
+        if (!policy.signed || policy.isExpired(this)) return
         if (Whitelist.isWhitelisted(this, policy, pkg)) return
 
-        val locked = policy.activeLockedWindow()
+        val locked = policy.activeLockedWindow(this)
         val reason: String = when {
             locked != null ->
                 "${locked.label.ifBlank { "Locked window" }} is active. " +
                     "Only emergency and whitelisted apps are available."
-            pkg in policy.blockedPackages && policy.inBlockWindow() != null ->
+            pkg in policy.blockedPackages && policy.inBlockWindow(this) != null ->
                 "This app is inside a locked block window."
-            pkg in policy.gamingPackages &&
-                UsageStatsHelper.gamingCaps(this, policy).exceeded -> {
-                val caps = UsageStatsHelper.gamingCaps(this, policy)
-                if (caps.weeklyExceeded && !caps.dailyExceeded) {
+            pkg in policy.gamingPackages && gamingCaps(policy, pkg).exceeded -> {
+                val caps = gamingCaps(policy, pkg)
+                if (!UsageStatsHelper.hasUsageAccess(this)) {
+                    // OS-04: revoking usage access locks gaming.
+                    "Usage access is off, so gaming stays locked. " +
+                        "Re-enable usage access in Military Proton setup."
+                } else if (caps.weeklyExceeded && !caps.dailyExceeded) {
                     "Weekly gaming limit (${policy.gamingWeeklyLimitMinutes} min) " +
                         "is used up. Gaming unlocks next week."
                 } else {
@@ -69,17 +98,12 @@ class BlockerAccessibilityService : AccessibilityService() {
         if (key == lastShieldKey && now - lastShieldAtMs < 1_500L) return
         lastShieldKey = key
         lastShieldAtMs = now
-        TamperQueue.touchHeartbeat(this)
-
-        startActivity(
-            Intent(this, ShieldActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
-                putExtra(ShieldActivity.EXTRA_BLOCKED_PACKAGE, pkg)
-                putExtra(ShieldActivity.EXTRA_REASON, reason)
-            }
-        )
+        // Heartbeat file write throttled (OS-16): at most every 5 min.
+        if (now - lastHeartbeatAtMs > 300_000L) {
+            lastHeartbeatAtMs = now
+            TamperQueue.touchHeartbeat(this)
+        }
+        ShieldLauncher.launch(this, pkg, reason)
     }
 
     override fun onInterrupt() = Unit

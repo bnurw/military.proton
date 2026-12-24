@@ -43,6 +43,9 @@ enum RatchetViolationCode {
   /// Emergency-contact whitelist was altered.
   emergencyContactsChanged,
 
+  /// User whitelist apps changed after signing (locked at signing).
+  whitelistAppsChanged,
+
   /// A previously blocked app is missing from the candidate.
   blockedAppRemoved,
 
@@ -276,6 +279,14 @@ RatchetResult validateTightening(
       RatchetViolationCode.notificationCoverageReduced,
       'Notification blocking cannot shrink; '
           '${formatMinute(firstUncoveredMinute)} would become unblocked.',
+    );
+  }
+
+  if (candidate.whitelistApps.length != signed.whitelistApps.length ||
+      !candidate.whitelistApps.containsAll(signed.whitelistApps)) {
+    reject(
+      RatchetViolationCode.whitelistAppsChanged,
+      'Whitelisted apps are locked at signing and cannot change.',
     );
   }
 

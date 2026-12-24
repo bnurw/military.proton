@@ -13,6 +13,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../domain/anchors.dart';
+import '../domain/completion.dart';
 import '../domain/contract.dart';
 import '../domain/deep_work.dart';
 import '../domain/streak.dart';
@@ -31,6 +32,7 @@ class TodayScreen extends StatefulWidget {
     this.timeWarning,
     this.today,
     this.serverVerified = false,
+    this.timeTrusted = false,
     this.onOpenLockOverlay,
   });
 
@@ -55,6 +57,10 @@ class TodayScreen extends StatefulWidget {
 
   /// Whether [today] derives from server-verified time.
   final bool serverVerified;
+
+  /// Whether authoritative time is trusted; completion locks when
+  /// false (FA-02) and outside each item's window (UI-02).
+  final bool timeTrusted;
 
   /// Opens the lock overlay info screen. Null hides the action.
   final void Function(String label, Duration remaining)? onOpenLockOverlay;
@@ -272,6 +278,11 @@ class _TodayScreenState extends State<TodayScreen> {
                   label: anchor.name,
                   note: anchor.note,
                   completed: widget.completedAnchorIds.contains(anchor.id),
+                  gate: anchorCompletionGate(
+                    anchorMinute: anchor.minuteOfDay,
+                    nowMinute: nowMinute,
+                    timeTrusted: widget.timeTrusted,
+                  ),
                   onComplete: () => widget.onCompleteAnchor(anchor.id),
                 ),
               for (final PlacedDeepWork block in placed)
@@ -282,6 +293,12 @@ class _TodayScreenState extends State<TodayScreen> {
                       'anchored, cannot move',
                   completed: widget.completedAnchorIds
                       .contains('deep_work:${block.label}'),
+                  gate: deepWorkCompletionGate(
+                    startMinute: block.startMinute,
+                    endMinute: block.endMinute,
+                    nowMinute: nowMinute,
+                    timeTrusted: widget.timeTrusted,
+                  ),
                   onComplete: () {
                     widget.onCompleteAnchor('deep_work:${block.label}');
                   },
@@ -334,6 +351,7 @@ class _ChecklistRow extends StatelessWidget {
     required this.label,
     required this.note,
     required this.completed,
+    required this.gate,
     required this.onComplete,
   });
 
@@ -341,6 +359,7 @@ class _ChecklistRow extends StatelessWidget {
   final String label;
   final String note;
   final bool completed;
+  final CompletionGate gate;
   final VoidCallback onComplete;
 
   @override
@@ -375,7 +394,10 @@ class _ChecklistRow extends StatelessWidget {
               size: AppSpacing.xl,
             )
           else
-            TextButton(onPressed: onComplete, child: const Text('Done')),
+            TextButton(
+              onPressed: gate.allowed ? onComplete : null,
+              child: const Text('Done'),
+            ),
         ],
       ),
     );

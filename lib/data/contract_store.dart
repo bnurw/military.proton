@@ -24,13 +24,17 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 
 import '../domain/analytics.dart';
+import '../domain/auth_session.dart';
 import '../domain/contract.dart';
+import '../domain/hmac_sha256.dart';
 import '../domain/ratchet.dart';
 import '../domain/streak.dart';
+import '../domain/sync_queue.dart';
 import '../domain/time_guard.dart';
 import '../foundation/constants.dart';
 import 'policy_adapter.dart';
@@ -69,14 +73,21 @@ class ContractStore {
   ///
   /// Callers must have validated the contract (initial signing, or
   /// [validateTightening] for updates) before calling this.
-  Future<void> savePolicy(DisciplineContract contract) async {
+  Future<void> savePolicy(
+    DisciplineContract contract, {
+    Map<String, Object?>? serverTimeAnchor,
+  }) async {
     await _invoke<void>(
       PolicyMethod.savePolicy,
       <String, Object?>{
         'json': jsonEncode(contract.toJson()),
         'signed': true,
         'nativeJson': jsonEncode(
-          nativePolicyProjection(contract, signed: true),
+          nativePolicyProjection(
+            contract,
+            signed: true,
+            serverTimeAnchor: serverTimeAnchor,
+          ),
         ),
       },
     );
@@ -212,6 +223,97 @@ class ContractStore {
     }
   }
 
+  String? _syncQueueFallback;
+  String? _deviceIdFallback;
+
+  /// Persists the offline sync queue (encrypted native blob, UI-03).
+  Future<void> saveSyncQueue(SyncQueue queue) async {
+    _syncQueueFallback = queue.toJsonString();
+    try {
+      await _invoke<void>(
+        PolicyMethod.saveSyncQueue,
+        <String, Object?>{'json': _syncQueueFallback},
+      );
+    } on ContractStoreException {
+      return;
+    }
+  }
+
+  /// Loads the persisted sync queue; empty when none/corrupt.
+  Future<SyncQueue> loadSyncQueue() async {
+    try {
+      final String? stored =
+          await _invoke<String>(PolicyMethod.loadSyncQueue);
+      return SyncQueue.fromJsonString(stored ?? _syncQueueFallback);
+    } on ContractStoreException {
+      return SyncQueue.fromJsonString(_syncQueueFallback);
+    }
+  }
+
+  /// Returns the persisted device fingerprint, generating and
+  /// persisting one on first use (BE-03 counterpart). Stable across
+  /// restarts; a reinstall mints a new id, which the backend sees as
+  /// a device change on restore.
+  Future<String> deviceId() async {
+    try {
+      final String? stored = await _invoke<String>(PolicyMethod.loadDeviceId);
+      if (stored != null && isValidDeviceId(stored)) {
+        _deviceIdFallback = stored;
+        return stored;
+      }
+    } on ContractStoreException {
+      if (_deviceIdFallback != null) {
+        return _deviceIdFallback!;
+      }
+    }
+    final Random random = Random.secure();
+    final String generated = formatDeviceId(
+      List<int>.generate(16, (int _) => random.nextInt(256)),
+    );
+    _deviceIdFallback = generated;
+    try {
+      await _invoke<void>(
+        PolicyMethod.saveDeviceId,
+        <String, Object?>{'json': generated},
+      );
+    } on ContractStoreException {
+      return generated;
+    }
+    return generated;
+  }
+
+  /// Native policy state for the startup gate (UI-04/OS-05):
+  /// distinguishes no-contract from signed-but-unreadable.
+  Future<({bool signedPolicyPresent, bool restoreRequired})>
+      policyState() async {
+    try {
+      final Map<Object?, Object?>? result =
+          await _invoke<Map<Object?, Object?>>(PolicyMethod.getPolicyState);
+      return (
+        signedPolicyPresent: result?['signedPolicyPresent'] == true,
+        restoreRequired: result?['restoreRequired'] == true,
+      );
+    } on ContractStoreException {
+      // UI-04 fail-closed: if native state cannot even be read, we
+      // cannot prove "no contract exists" — fresh onboarding could be
+      // a clean-slate escape from a signed contract. Demand restore.
+      return (signedPolicyPresent: false, restoreRequired: true);
+    }
+  }
+
+  /// Native monotonic milliseconds (boot-based), or null when the
+  /// native method is unavailable — callers fall back to the
+  /// in-process stopwatch and treat reboot as untrusted (FA-02).
+  Future<int?> monotonicMillis() async {
+    try {
+      final int? result =
+          await _invoke<int>(PolicyMethod.getMonotonicMillis);
+      return result;
+    } on ContractStoreException {
+      return null;
+    }
+  }
+
   Future<T?> _invoke<T>(String method, [Map<String, Object?>? arguments]) async {
     try {
       return await _channel.invokeMethod<T>(method, arguments);
@@ -243,6 +345,8 @@ class BlockerStatus {
     this.notificationsEnabled = false,
     this.deviceAdminEnabled = false,
     this.batteryExempt = false,
+    this.signedPolicyPresent = false,
+    this.restoreRequired = false,
   });
 
   /// Decodes the map returned by the native `getStatus` method.
@@ -260,6 +364,8 @@ class BlockerStatus {
       notificationsEnabled: read('notifications'),
       deviceAdminEnabled: read('deviceAdmin'),
       batteryExempt: read('batteryExempt'),
+      signedPolicyPresent: read('signedPolicyPresent'),
+      restoreRequired: read('restoreRequired'),
     );
   }
 
@@ -292,6 +398,13 @@ class BlockerStatus {
 
   /// Whether the app is exempt from battery optimisation.
   final bool batteryExempt;
+
+  /// Whether native holds a signed policy (UI-04).
+  final bool signedPolicyPresent;
+
+  /// Whether native demands restore-from-server (corrupt/cleared
+  /// signed policy, OS-05). Fresh onboarding is forbidden then.
+  final bool restoreRequired;
 
   /// Whether every permission the blocker needs is granted.
   bool get allPermissionsGranted {
@@ -366,6 +479,16 @@ class BlockerPlatform {
     return _invoke<void>(PolicyMethod.requestBatteryExemption);
   }
 
+  /// Opens exact-alarm permission settings.
+  Future<void> requestExactAlarm() {
+    return _invoke<void>(PolicyMethod.requestExactAlarm);
+  }
+
+  /// Requests notification permission / opens its settings.
+  Future<void> requestNotifications() {
+    return _invoke<void>(PolicyMethod.requestNotifications);
+  }
+
   /// One-shot device location, or null when unavailable/not permitted.
   /// Used only during onboarding, before location is locked.
   Future<({double latitude, double longitude})?> getLocation() async {
@@ -431,6 +554,25 @@ class BlockerPlatform {
     }
   }
 
+  /// Presents Apple's FamilyActivityPicker (iOS Screen Time) for
+  /// [purpose] ('blocked' or 'gaming'). Returns true when the picker
+  /// was presented and a selection saved. Android / unimplemented
+  /// native returns false — a graceful no-op, never an error, because
+  /// Android selects blocked apps by package name in onboarding.
+  Future<bool> presentFamilyActivityPicker({
+    String purpose = 'blocked',
+  }) async {
+    try {
+      final bool? presented = await _invoke<bool>(
+        PolicyMethod.presentFamilyActivityPicker,
+        <String, Object?>{'purpose': purpose},
+      );
+      return presented ?? false;
+    } on ContractStoreException {
+      return false;
+    }
+  }
+
   /// Opens the phone dialer (emergency shortcut). Graceful when the
   /// native method is not implemented yet.
   Future<void> openDialer([String? phone]) async {
@@ -447,11 +589,20 @@ class BlockerPlatform {
   /// Pushes the native projection of the signed [contract] to the
   /// blocker so it can enforce blocking without the Flutter engine
   /// running. The projection shape is owned by `policy_adapter.dart`.
-  Future<void> syncPolicy(DisciplineContract contract) async {
+  Future<void> syncPolicy(
+    DisciplineContract contract, {
+    Map<String, Object?>? serverTimeAnchor,
+  }) async {
     await _invoke<void>(
       PolicyMethod.syncPolicy,
       <String, Object?>{
-        'json': jsonEncode(nativePolicyProjection(contract, signed: true)),
+        'json': jsonEncode(
+          nativePolicyProjection(
+            contract,
+            signed: true,
+            serverTimeAnchor: serverTimeAnchor,
+          ),
+        ),
       },
     );
   }
@@ -510,54 +661,45 @@ class SupabaseException implements Exception {
   String toString() => 'SupabaseException($statusCode $code): $message';
 }
 
-/// A tightening request waiting for connectivity.
-///
-/// Only ratchet-validated tightenings can enter the queue, so flushing
-/// can never weaken the contract.
-class QueuedTightening {
-  /// Creates a queued tightening from [signed] to [contract].
-  const QueuedTightening(this.signed, this.contract, this.queuedAtUtc);
-
-  /// The signed contract the tightening applies to (backend id +
-  /// expected version for the API call).
-  final DisciplineContract signed;
-
-  /// The tightened contract to submit.
-  final DisciplineContract contract;
-
-  /// When the request was queued (device UTC, for display only).
-  final DateTime queuedAtUtc;
-}
-
 /// Client for the authoritative backend (contracts Edge Function API).
 ///
-/// Configuration comes from `--dart-define` values (see [BuildConfig]);
-/// when no backend is configured the app runs local-only and this client
-/// reports [isConfigured] false instead of failing obscurely.
+/// Configuration comes from `--dart-define` values (see [BuildConfig]).
+/// There is NO local-only mode (UI-01): when unconfigured, signing and
+/// every backend call fail loudly instead of silently degrading.
+///
+/// Offline operations (completions, metrics, bypass reports,
+/// tightenings) enter a persistent [SyncQueue] backed by the native
+/// encrypted blob channel — never RAM only (UI-03).
 class SupabaseRpcClient {
-  /// Creates a client. [httpClientFactory] is injectable for tests.
+  /// Creates a client. [httpClientFactory] and [queueStore] are
+  /// injectable for tests; [queueStore] persists the sync queue.
   SupabaseRpcClient({
     String? baseUrl,
     String? anonKey,
     String? accessToken,
     HttpClient Function()? httpClientFactory,
+    ContractStore? queueStore,
     this.requestTimeout = const Duration(seconds: 20),
   })  : _baseUrl = (baseUrl ?? BuildConfig.supabaseUrl)
             .replaceAll(RegExp(r'/+$'), ''),
         _anonKey = anonKey ?? BuildConfig.supabaseAnonKey,
         _accessToken = accessToken ?? BuildConfig.supabaseAccessToken,
-        _httpClientFactory = httpClientFactory ?? HttpClient.new;
+        _httpClientFactory = httpClientFactory ?? HttpClient.new,
+        _queueStore = queueStore;
 
   final String _baseUrl;
   final String _anonKey;
   String _accessToken;
   final HttpClient Function() _httpClientFactory;
+  final ContractStore? _queueStore;
 
   /// Per-request timeout.
   final Duration requestTimeout;
 
-  final List<QueuedTightening> _queue = <QueuedTightening>[];
-  final List<BypassAttempt> _bypassQueue = <BypassAttempt>[];
+  SyncQueue _syncQueue = SyncQueue();
+  bool _queueLoaded = false;
+  AuthSession? _session;
+  String _deviceId = '';
 
   /// Whether a backend URL and key are configured.
   bool get isConfigured => _baseUrl.isNotEmpty && _anonKey.isNotEmpty;
@@ -565,38 +707,176 @@ class SupabaseRpcClient {
   /// Whether a user access token is present (logged in).
   bool get hasSession => _accessToken.isNotEmpty;
 
+  /// The parsed live session, when login/restore/refresh provided one.
+  AuthSession? get session => _session;
+
+  /// Device fingerprint sent at sign/restore (BE-03 counterpart).
+  String get deviceId => _deviceId;
+
+  /// Adopts the device fingerprint (from [ContractStore.deviceId]).
+  set deviceId(String value) {
+    _deviceId = value;
+  }
+
   /// Adopts a session access token (after login / restore).
   set accessToken(String token) {
     _accessToken = token;
   }
 
-  /// Email + password login against Supabase Auth
-  /// (`POST /auth/v1/token?grant_type=password`). Returns the session
-  /// JSON to persist via [ContractStore.saveSession]; the access token
-  /// is adopted immediately. Throws [SupabaseException] on failure —
-  /// there is no offline login, by design.
-  Future<String> login(String email, String password) async {
+  /// Signing readiness right now (UI-01/UI-07/BE-03).
+  SigningReadiness get signingReadiness {
+    return signingReadinessFor(
+      backendConfigured: isConfigured,
+      session: _session ??
+          (_accessToken.isEmpty
+              ? null
+              : AuthSession(
+                  accessToken: _accessToken,
+                  refreshToken: '',
+                  expiresAtUtc: null,
+                  emailConfirmed: false,
+                  userId: '',
+                )),
+    );
+  }
+
+  void _requireConfigured() {
     if (!isConfigured) {
       throw const SupabaseException(
         'Backend is not configured for this build '
-        '(SUPABASE_URL / SUPABASE_ANON_KEY missing).',
+        '(SUPABASE_URL / SUPABASE_ANON_KEY missing). '
+        'Signing and sync are disabled; there is no local-only mode.',
       );
     }
-    final Uri uri = Uri.parse(
-      '$_baseUrl/auth/v1/token?grant_type=password',
+  }
+
+  /// Loads the persisted sync queue once (UI-03).
+  Future<void> loadPersistedQueue() async {
+    if (_queueLoaded) {
+      return;
+    }
+    _queueLoaded = true;
+    final ContractStore? store = _queueStore;
+    if (store != null) {
+      _syncQueue = await store.loadSyncQueue();
+    }
+  }
+
+  Future<void> _persistQueue() async {
+    await _queueStore?.saveSyncQueue(_syncQueue);
+  }
+
+  /// Operations waiting to sync, oldest first.
+  List<SyncOperation> get pendingOperations => _syncQueue.operations;
+
+  /// Bypass attempts still queued (native tamper events clear only
+  /// when this reaches zero after acceptance).
+  int get pendingBypassCount {
+    return _syncQueue.operations
+        .where((SyncOperation op) => op.kind == SyncOpKind.bypassAttempt)
+        .length;
+  }
+
+  /// Email + password sign-up (`POST /auth/v1/signup`, UI-07).
+  ///
+  /// Returns the outcome and, when a session was issued immediately,
+  /// the session JSON to persist. Confirmation-pending accounts must
+  /// verify email then log in; signing stays blocked until then.
+  Future<({SignUpOutcome outcome, String? sessionJson})> signUp(
+    String email,
+    String password,
+  ) async {
+    _requireConfigured();
+    final List<String> errors = validateSignUpInput(email, password);
+    if (errors.isNotEmpty) {
+      throw SupabaseException(errors.join('\n'));
+    }
+    final String body = await _authPost(
+      '/auth/v1/signup',
+      <String, Object?>{'email': email.trim(), 'password': password},
     );
+    final SignUpOutcome outcome = signUpOutcomeFor(body);
+    if (outcome == SignUpOutcome.sessionIssued) {
+      _adoptSession(body);
+      return (outcome: outcome, sessionJson: body);
+    }
+    return (outcome: outcome, sessionJson: null);
+  }
+
+  /// Email + password login. Returns the session JSON to persist;
+  /// the parsed session is adopted immediately. No offline login.
+  Future<String> login(String email, String password) async {
+    _requireConfigured();
+    final String body = await _authPost(
+      '/auth/v1/token?grant_type=password',
+      <String, Object?>{'email': email.trim(), 'password': password},
+    );
+    _adoptSession(body);
+    return body;
+  }
+
+  void _adoptSession(String sessionJson) {
+    final AuthSession? parsed = AuthSession.tryParse(sessionJson);
+    if (parsed == null) {
+      throw const SupabaseException(
+        'Auth response did not include an access token.',
+      );
+    }
+    _session = parsed;
+    _accessToken = parsed.accessToken;
+  }
+
+  /// Restores a persisted session: adopts token + expiry + refresh
+  /// token. Returns false when unusable. Expiry is NOT ignored —
+  /// call [ensureFreshSession] before backend work (UI-06).
+  bool restoreSession(String sessionJson) {
+    final AuthSession? parsed = AuthSession.tryParse(sessionJson);
+    if (parsed == null) {
+      return false;
+    }
+    _session = parsed;
+    _accessToken = parsed.accessToken;
+    return true;
+  }
+
+  /// Refreshes the access token when expired/expiring (UI-06).
+  ///
+  /// Returns the rotated session JSON to persist, or null when the
+  /// current token is still fresh. Throws [SupabaseException] when
+  /// re-authentication is required (no refresh token, or the server
+  /// rejected it) — callers surface a re-login prompt, never proceed
+  /// with a dead token.
+  Future<String?> ensureFreshSession({DateTime? nowUtc}) async {
+    final SessionAction action =
+        sessionActionFor(_session, nowUtc ?? DateTime.now().toUtc());
+    switch (action) {
+      case SessionAction.useToken:
+        return null;
+      case SessionAction.reauthenticate:
+        throw const SupabaseException(
+          'Session expired. Log in again to continue syncing.',
+          code: 'SESSION_EXPIRED',
+        );
+      case SessionAction.refresh:
+        _requireConfigured();
+        final String body = await _authPost(
+          '/auth/v1/token?grant_type=refresh_token',
+          <String, Object?>{'refresh_token': _session!.refreshToken},
+        );
+        _adoptSession(body);
+        return body;
+    }
+  }
+
+  Future<String> _authPost(String path, Map<String, Object?> body) async {
+    final Uri uri = Uri.parse('$_baseUrl$path');
     final HttpClient client = _httpClientFactory();
     try {
       final HttpClientRequest request =
           await client.postUrl(uri).timeout(requestTimeout);
       request.headers.contentType = ContentType.json;
       request.headers.set('apikey', _anonKey);
-      request.write(
-        jsonEncode(<String, Object?>{
-          'email': email.trim(),
-          'password': password,
-        }),
-      );
+      request.write(jsonEncode(body));
       final HttpClientResponse response =
           await request.close().timeout(requestTimeout);
       final String responseBody =
@@ -606,51 +886,21 @@ class SupabaseRpcClient {
       if (response.statusCode < 200 || response.statusCode >= 300) {
         final (String? code, String? message) = _extractError(responseBody);
         throw SupabaseException(
-          message ?? 'Login failed with HTTP ${response.statusCode}.',
+          message ?? 'Auth failed with HTTP ${response.statusCode}.',
           statusCode: response.statusCode,
           code: code,
         );
       }
-      final Object? decoded = jsonDecode(responseBody);
-      final Object? token = switch (decoded) {
-        final Map<Object?, Object?> map => map['access_token'],
-        _ => null,
-      };
-      if (token is! String || token.isEmpty) {
-        throw const SupabaseException(
-          'Login response did not include an access token.',
-        );
-      }
-      _accessToken = token;
       return responseBody;
     } finally {
       client.close(force: true);
     }
   }
 
-  /// Restores a session persisted earlier: adopts its access token.
-  /// Returns false when the stored JSON carries no usable token.
-  bool restoreSession(String sessionJson) {
-    try {
-      final Object? decoded = jsonDecode(sessionJson);
-      final Object? token = switch (decoded) {
-        final Map<Object?, Object?> map => map['access_token'],
-        _ => null,
-      };
-      if (token is String && token.isNotEmpty) {
-        _accessToken = token;
-        return true;
-      }
-      return false;
-    } on FormatException {
-      return false;
-    }
-  }
-
   /// Pulls the active contract + locked rules for reinstall restore
-  /// (`GET /contracts/active`) and rebuilds the one contract model via
-  /// the adapter's reverse mapping. Returns null when the account has
-  /// no active contract.
+  /// and rebuilds the one contract model. Null = no active contract.
+  /// Sends the device fingerprint so the backend can bind/check the
+  /// device on restore (BE-03).
   Future<DisciplineContract?> fetchActiveContract() async {
     final Object? result = await _get(ApiRoute.activeContract);
     if (result == null) {
@@ -671,24 +921,20 @@ class SupabaseRpcClient {
     );
   }
 
-  /// Tightenings waiting for connectivity, oldest first.
-  List<QueuedTightening> get pendingTightenings {
-    return List<QueuedTightening>.unmodifiable(_queue);
-  }
-
-  /// Signs [contract] on the backend (`POST /contracts/sign`) and
-  /// returns the backend-issued contract id.
+  /// Signs [contract] on the backend and returns its contract id.
   ///
-  /// The caller must adopt that id (see `contractWithBackendId`) before
-  /// persisting: every later API call addresses the contract by it.
-  /// Throws [SupabaseException] when unconfigured or rejected; signing
-  /// is never queued offline, because the backend must witness the
-  /// contract start for server-time authority to mean anything. Callers
-  /// in local-only mode skip this call explicitly.
+  /// Fails loudly when unconfigured or without a verified session
+  /// (UI-01/UI-07) — there is no local-only signing fallback anywhere
+  /// in this client. Never queued offline: the backend must witness
+  /// the contract start.
   Future<String> signContract(DisciplineContract contract) async {
+    final SigningReadiness readiness = signingReadiness;
+    if (readiness != SigningReadiness.ready) {
+      throw SupabaseException(signingBlockedMessage(readiness));
+    }
     final Object? result = await _post(
       ApiRoute.signContract,
-      signContractRequestBody(contract),
+      signContractRequestBody(contract, deviceId: _deviceId),
     );
     final Object? id = switch (result) {
       final Map<Object?, Object?> map => map['id'],
@@ -702,16 +948,9 @@ class SupabaseRpcClient {
     return id;
   }
 
-  /// Submits a tightening of [signed] to [candidate]
-  /// (`POST /contracts/tighten`).
-  ///
-  /// The ratchet is validated locally first: an illegal candidate throws
-  /// [ArgumentError] with every violation and is never sent or queued.
-  /// Network failures (and backend 5xx) queue the (legal) tightening for
-  /// [flushQueue] and return normally; a backend ratchet rejection
-  /// (HTTP 403 `CONTRACT_LOCKED_NO_WEAKENING`), a version conflict, or
-  /// any other client error is rethrown and never queued, because
-  /// retrying it unchanged could only fail again.
+  /// Submits a tightening; offline/5xx queues it persistently.
+  /// Ratchet-validated first: a weakening candidate throws and is
+  /// never sent or queued. Final backend rejections rethrow.
   Future<void> tightenContract(
     DisciplineContract signed,
     DisciplineContract candidate,
@@ -722,128 +961,356 @@ class SupabaseRpcClient {
         'Refusing to submit a weakening mutation:\n${result.summary}',
       );
     }
+    await loadPersistedQueue();
+    final SyncOperation operation = SyncOperation(
+      kind: SyncOpKind.tighten,
+      dedupeKey: 'tighten:${signed.id}:v${candidate.version}',
+      payload: tightenContractRequestBody(signed, candidate),
+      queuedAtUtc: DateTime.now().toUtc(),
+    );
     try {
-      await _post(
-        ApiRoute.tightenContract,
-        tightenContractRequestBody(signed, candidate),
-      );
+      await _post(ApiRoute.tightenContract, operation.payload);
     } on SupabaseException catch (error) {
       if (!error.isRetryable) {
         rethrow;
       }
-      _queue.add(
-        QueuedTightening(signed, candidate, DateTime.now().toUtc()),
-      );
+      _syncQueue.enqueue(operation);
+      await _persistQueue();
     } on SocketException {
-      _queue.add(
-        QueuedTightening(signed, candidate, DateTime.now().toUtc()),
-      );
+      _syncQueue.enqueue(operation);
+      await _persistQueue();
     } on TimeoutException {
-      _queue.add(
-        QueuedTightening(signed, candidate, DateTime.now().toUtc()),
-      );
+      _syncQueue.enqueue(operation);
+      await _persistQueue();
     }
   }
 
-  /// Attempts to submit every queued tightening in order.
+  /// Queues an anchor completion for server recording (UI-03).
+  /// Deduped per contract/date/anchor; flushed immediately when
+  /// online. A server 403 OUTSIDE_ANCHOR_WINDOW on flush drops the
+  /// entry as final (BE-02) — it can never become valid later.
+  Future<void> queueAnchorCompletion({
+    required String contractId,
+    required String anchorName,
+    required DateTime contractLocalDate,
+    DateTime? completedAtUtc,
+  }) async {
+    await loadPersistedQueue();
+    final String date = contractLocalDateString(contractLocalDate);
+    _syncQueue.enqueue(
+      SyncOperation(
+        kind: SyncOpKind.completeAnchor,
+        dedupeKey: 'complete_anchor:$contractId:$date:$anchorName',
+        payload: completeAnchorRequestBody(
+          contractId: contractId,
+          anchorName: anchorName,
+          dateLocal: contractLocalDate,
+          completedAtUtc: completedAtUtc ?? DateTime.now().toUtc(),
+        ),
+        queuedAtUtc: DateTime.now().toUtc(),
+      ),
+    );
+    await _persistQueue();
+    await flushSyncQueue();
+  }
+
+  /// Queues today's deep-work/gaming metrics for the server (UI-03).
+  Future<void> queueDailyMetrics({
+    required String contractId,
+    required int deepWorkMinutes,
+    required int gamingMinutes,
+    required DateTime contractLocalDate,
+    DateTime? recordedAtUtc,
+  }) async {
+    await loadPersistedQueue();
+    final String date = contractLocalDateString(contractLocalDate);
+    // Metrics are monotonic server-side (greatest wins), so a later
+    // same-day update must replace the queued payload, not dedupe
+    // away — otherwise the first (smallest) numbers win forever.
+    _syncQueue.remove('daily_metrics:$contractId:$date');
+    _syncQueue.enqueue(
+      SyncOperation(
+        kind: SyncOpKind.dailyMetrics,
+        dedupeKey: 'daily_metrics:$contractId:$date',
+        payload: dailyMetricsRequestBody(
+          contractId: contractId,
+          deepWorkMinutes: deepWorkMinutes,
+          gamingMinutes: gamingMinutes,
+          dateLocal: contractLocalDate,
+          recordedAtUtc: recordedAtUtc ?? DateTime.now().toUtc(),
+        ),
+        queuedAtUtc: DateTime.now().toUtc(),
+      ),
+    );
+    await _persistQueue();
+    await flushSyncQueue();
+  }
+
+  /// Asks the server to judge elapsed days: MISSED rows + day-91
+  /// completion transition (BE-04/FA-08). Best-effort; the daily
+  /// server job is the backstop when the app never opens.
+  Future<void> evaluateStreak(String contractId) async {
+    if (!isConfigured) {
+      return;
+    }
+    try {
+      await _post(
+        ApiRoute.evaluateStreak,
+        evaluateStreakRequestBody(contractId),
+      );
+    } on SupabaseException {
+      return;
+    } on SocketException {
+      return;
+    } on TimeoutException {
+      return;
+    }
+  }
+
+  /// Queues a bypass/tamper attempt persistently and flushes.
+  Future<void> queueBypassAttempt(BypassAttempt attempt) async {
+    await loadPersistedQueue();
+    _syncQueue.enqueue(
+      SyncOperation(
+        kind: SyncOpKind.bypassAttempt,
+        dedupeKey: 'bypass:${attempt.contractId}:${attempt.kind}:'
+            '${attempt.deviceUtc.toUtc().toIso8601String()}:'
+            '${attempt.detail}',
+        payload: bypassAttemptRequestBody(attempt),
+        queuedAtUtc: DateTime.now().toUtc(),
+      ),
+    );
+    await _persistQueue();
+    await flushSyncQueue();
+  }
+
+  /// Flushes the persistent queue in order (UI-03/UI-06).
   ///
-  /// Stops at the first network failure, keeping the remainder queued.
-  /// Returns how many were successfully submitted. A final backend
-  /// rejection (403 ratchet / 409 version / other 4xx) drops that entry
-  /// — it can never succeed unchanged — and continues, because later
-  /// tightenings were validated against it locally and the backend
-  /// remains the final authority for each.
-  Future<int> flushQueue() async {
+  /// The token is refreshed FIRST when a session exists, so an expired
+  /// access token never eats queued operations. A 401 mid-flush gets
+  /// one refresh-and-retry of the same entry; a 401 that survives
+  /// refresh stops the flush with the queue intact — auth failure is
+  /// never a reason to drop owed operations. Only final 4xx
+  /// rejections (other than 401) drop their entry. Returns submitted
+  /// count. No-op when unconfigured — entries stay queued.
+  Future<int> flushSyncQueue() async {
+    await loadPersistedQueue();
+    if (!isConfigured || _syncQueue.isEmpty) {
+      return 0;
+    }
+    if (_session != null && !await _refreshSessionForFlush()) {
+      return 0;
+    }
     int submitted = 0;
-    while (_queue.isNotEmpty) {
-      final QueuedTightening next = _queue.first;
-      try {
-        await _post(
-          ApiRoute.tightenContract,
-          tightenContractRequestBody(next.signed, next.contract),
-        );
-        _queue.removeAt(0);
-        submitted++;
-      } on SupabaseException catch (error) {
-        if (error.isRetryable) {
+    while (!_syncQueue.isEmpty) {
+      final SyncOperation next = _syncQueue.operations.first;
+      final String? route = switch (next.kind) {
+        SyncOpKind.completeAnchor => ApiRoute.completeAnchor,
+        SyncOpKind.dailyMetrics => ApiRoute.recordDailyMetrics,
+        SyncOpKind.bypassAttempt => ApiRoute.bypassAttempt,
+        SyncOpKind.tighten => ApiRoute.tightenContract,
+        _ => null,
+      };
+      if (route == null) {
+        _syncQueue.remove(next.dedupeKey);
+        await _persistQueue();
+        continue;
+      }
+      bool alreadyRefreshed = false;
+      bool stopFlush = false;
+      while (true) {
+        try {
+          await _post(route, next.payload);
+          _syncQueue.remove(next.dedupeKey);
+          await _persistQueue();
+          submitted++;
+          break;
+        } on SupabaseException catch (error) {
+          final SyncFlushDecision decision = syncFlushDecisionFor(
+            error.statusCode,
+            alreadyRefreshed: alreadyRefreshed,
+          );
+          switch (decision) {
+            case SyncFlushDecision.refreshAndRetry:
+              alreadyRefreshed = true;
+              if (await _refreshSessionForFlush(force: true)) {
+                continue;
+              }
+              stopFlush = true;
+            case SyncFlushDecision.dropFinal:
+              _syncQueue.remove(next.dedupeKey);
+              await _persistQueue();
+            case SyncFlushDecision.keepAndStop:
+              stopFlush = true;
+          }
+          break;
+        } on SocketException {
+          stopFlush = true;
+          break;
+        } on TimeoutException {
+          stopFlush = true;
           break;
         }
-        _queue.removeAt(0);
-        continue;
-      } on SocketException {
-        break;
-      } on TimeoutException {
+      }
+      if (stopFlush) {
         break;
       }
     }
     return submitted;
   }
 
-  /// Bypass attempts waiting to be reported to the server.
-  List<BypassAttempt> get pendingBypassAttempts {
-    return List<BypassAttempt>.unmodifiable(_bypassQueue);
-  }
-
-  /// Queues a clock-tamper [attempt] for reporting into
-  /// `daily_logs.bypass_attempts` and tries to flush immediately.
-  ///
-  /// Reporting is best-effort and never blocks enforcement: the guard
-  /// has already failed closed locally before this is called.
-  Future<void> queueBypassAttempt(BypassAttempt attempt) async {
-    _bypassQueue.add(attempt);
-    await flushBypassAttempts();
-  }
-
-  /// Submits queued bypass attempts in order; stops at the first
-  /// network failure, keeping the remainder queued. Returns how many
-  /// were reported.
-  Future<int> flushBypassAttempts() async {
-    if (!isConfigured) {
-      return 0;
-    }
-    int reported = 0;
-    while (_bypassQueue.isNotEmpty) {
-      final BypassAttempt next = _bypassQueue.first;
-      try {
-        await _post(
-          ApiRoute.bypassAttempt,
-          bypassAttemptRequestBody(next),
+  /// Refreshes the session for queue flushing; persists any rotated
+  /// session through the queue store so rotation survives restart.
+  /// [force] refreshes even when the token looks fresh (a 401 says
+  /// otherwise). False = cannot refresh now; caller keeps the queue.
+  Future<bool> _refreshSessionForFlush({bool force = false}) async {
+    try {
+      if (force) {
+        final AuthSession? session = _session;
+        if (session == null || !session.canRefresh) {
+          return false;
+        }
+        final String body = await _authPost(
+          '/auth/v1/token?grant_type=refresh_token',
+          <String, Object?>{'refresh_token': session.refreshToken},
         );
-        _bypassQueue.removeAt(0);
-        reported++;
-      } on SupabaseException {
-        break;
-      } on SocketException {
-        break;
-      } on TimeoutException {
-        break;
+        _adoptSession(body);
+        await _queueStore?.saveSession(body);
+        return true;
       }
+      final String? rotated = await ensureFreshSession();
+      if (rotated != null) {
+        await _queueStore?.saveSession(rotated);
+      }
+      return true;
+    } on SupabaseException {
+      return false;
+    } on SocketException {
+      return false;
+    } on TimeoutException {
+      return false;
     }
-    return reported;
   }
 
-  /// Authoritative server time from the signed attestation endpoint
-  /// (`POST /server-time`), as UTC.
+  /// Verified server-time attestation (FA-02).
   ///
-  /// [timezoneId] is the locked contract timezone, echoed in the
-  /// attestation. The response carries an HMAC signature; transport is
-  /// TLS and every state-changing backend call re-derives time from the
-  /// server clock, so a forged attestation cannot unlock anything.
-  Future<DateTime> serverTime({String timezoneId = 'UTC'}) async {
+  /// Sends a real random nonce and verifies its echo. When an HMAC
+  /// secret is provisioned, the signature over the canonical payload
+  /// must verify or the attestation is rejected. Without a secret,
+  /// trust rests on TLS to the configured backend plus the nonce
+  /// echo (replay of a captured response fails the nonce check);
+  /// state-changing calls re-derive server time in Postgres anyway.
+  /// [monotonicMillis] is the native/boot monotonic reading paired
+  /// with the server epoch for native enforcement (OS-01).
+  Future<ServerTimeAttestation> serverTimeAttestation({
+    required String timezoneId,
+    required int timezoneOffsetMinutes,
+    required int monotonicMillis,
+  }) async {
+    _requireConfigured();
+    final Random random = Random.secure();
+    final String nonce = List<int>.generate(
+      16,
+      (int _) => random.nextInt(256),
+    ).map((int byte) => byte.toRadixString(16).padLeft(2, '0')).join();
     final Object? result = await _post(
       ApiRoute.serverTime,
-      <String, Object?>{'nonce': '', 'timezone_id': timezoneId},
+      <String, Object?>{'nonce': nonce, 'timezone_id': timezoneId},
     );
-    final String? iso = switch (result) {
-      final Map<Object?, Object?> map => map['server_time_utc'] as String?,
-      _ => null,
-    };
-    if (iso == null) {
-      throw SupabaseException(
-        'Unexpected server-time response: $result',
+    if (result is! Map<Object?, Object?>) {
+      throw SupabaseException('Unexpected server-time response: $result');
+    }
+    final Object? serverTimeUtc = result['server_time_utc'];
+    final Object? epochMs = result['epoch_ms'];
+    final Object? echoedNonce = result['nonce'];
+    if (serverTimeUtc is! String || epochMs is! num) {
+      throw SupabaseException('Malformed server-time response: $result');
+    }
+    if (echoedNonce != nonce) {
+      throw const SupabaseException(
+        'Server-time attestation nonce mismatch; refusing to trust it.',
+        code: 'ATTESTATION_NONCE_MISMATCH',
       );
     }
-    return DateTime.parse(iso).toUtc();
+    final String secret = BuildConfig.timeAttestationSecret;
+    if (secret.isNotEmpty) {
+      final Object? signature = result['signature'];
+      final Object? localTime = result['local_time'];
+      final Object? offsetSeconds = result['utc_offset_seconds'];
+      final String canonical = attestationCanonicalPayload(
+        serverTimeUtc: serverTimeUtc,
+        epochMs: epochMs.toInt(),
+        timezoneId: timezoneId,
+        localTime: localTime is String ? localTime : '',
+        utcOffsetSeconds: offsetSeconds is num ? offsetSeconds.toInt() : 0,
+        nonce: nonce,
+      );
+      if (signature is! String ||
+          !signaturesMatch(hmacSha256Hex(secret, canonical), signature)) {
+        throw const SupabaseException(
+          'Server-time attestation signature invalid; refusing to '
+          'trust it.',
+          code: 'ATTESTATION_SIGNATURE_INVALID',
+        );
+      }
+    }
+    return ServerTimeAttestation(
+      serverUtc: DateTime.fromMillisecondsSinceEpoch(
+        epochMs.toInt(),
+        isUtc: true,
+      ),
+      monotonicMillisAtReceipt: monotonicMillis,
+      timezoneOffsetMinutes: timezoneOffsetMinutes,
+    );
+  }
+
+  /// Deletes the account and all server data (FA-10, store policy).
+  /// DELETE /contracts/account with the session bearer + device id.
+  /// Throws [SupabaseException] on failure; local state is cleared by
+  /// the caller only after this succeeds.
+  Future<void> deleteAccount() async {
+    _requireConfigured();
+    if (_accessToken.isEmpty) {
+      throw const SupabaseException(
+        'Log in before deleting your account.',
+      );
+    }
+    final Uri uri =
+        Uri.parse('$_baseUrl/functions/v1${ApiRoute.deleteAccount}');
+    final HttpClient client = _httpClientFactory();
+    try {
+      final HttpClientRequest request =
+          await client.deleteUrl(uri).timeout(requestTimeout);
+      request.headers.set('apikey', _anonKey);
+      request.headers.set(
+        HttpHeaders.authorizationHeader,
+        'Bearer $_accessToken',
+      );
+      if (_deviceId.isNotEmpty) {
+        request.headers.set('x-device-id', _deviceId);
+      }
+      final HttpClientResponse response =
+          await request.close().timeout(requestTimeout);
+      final String responseBody =
+          await response.transform(utf8.decoder).join().timeout(
+                requestTimeout,
+              );
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final (String? code, String? message) =
+            _extractError(responseBody);
+        throw SupabaseException(
+          message ??
+              'Account deletion failed with HTTP '
+                  '${response.statusCode}.',
+          statusCode: response.statusCode,
+          code: code,
+        );
+      }
+      _accessToken = '';
+      _session = null;
+    } finally {
+      client.close(force: true);
+    }
   }
 
   /// POSTs [body] to an Edge Function [route] and decodes the JSON
@@ -867,6 +1334,9 @@ class SupabaseRpcClient {
       final String bearer =
           _accessToken.isNotEmpty ? _accessToken : _anonKey;
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearer');
+      if (_deviceId.isNotEmpty) {
+        request.headers.set('x-device-id', _deviceId);
+      }
       request.write(jsonEncode(body));
       final HttpClientResponse response =
           await request.close().timeout(requestTimeout);
@@ -910,6 +1380,9 @@ class SupabaseRpcClient {
       final String bearer =
           _accessToken.isNotEmpty ? _accessToken : _anonKey;
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearer');
+      if (_deviceId.isNotEmpty) {
+        request.headers.set('x-device-id', _deviceId);
+      }
       final HttpClientResponse response =
           await request.close().timeout(requestTimeout);
       final String responseBody =

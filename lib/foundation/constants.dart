@@ -52,6 +52,12 @@ abstract final class PolicyMethod {
   /// Open battery-optimisation exemption settings.
   static const String requestBatteryExemption = 'requestBatteryExemption';
 
+  /// Open exact-alarm permission settings (Android 12+).
+  static const String requestExactAlarm = 'requestExactAlarm';
+
+  /// Request notification posting permission / open its settings.
+  static const String requestNotifications = 'requestNotifications';
+
   /// One-shot device location: `{latitude: double, longitude: double}`
   /// or null when unavailable / not permitted.
   static const String getLocation = 'getLocation';
@@ -88,6 +94,37 @@ abstract final class PolicyMethod {
 
   /// Load day-record history JSON, or null.
   static const String loadDayRecords = 'loadDayRecords';
+
+  /// Persist the offline sync queue JSON (encrypted native blob).
+  /// Survives process death/reboot — never RAM-only (UI-03).
+  static const String saveSyncQueue = 'saveSyncQueue';
+
+  /// Load the offline sync queue JSON, or null.
+  static const String loadSyncQueue = 'loadSyncQueue';
+
+  /// Persist the device fingerprint id (BE-03 counterpart).
+  static const String saveDeviceId = 'saveDeviceId';
+
+  /// Load the persisted device fingerprint id, or null.
+  static const String loadDeviceId = 'loadDeviceId';
+
+  /// Native monotonic milliseconds (Android elapsedRealtime / iOS
+  /// mach_continuous_time), paired with server time (OS-01/FA-02).
+  static const String getMonotonicMillis = 'getMonotonicMillis';
+
+  /// Native policy state map: `{signedPolicyPresent: bool,
+  /// restoreRequired: bool}`. Lets Dart distinguish "no contract"
+  /// from "signed policy unreadable/cleared" (OS-05/UI-04).
+  static const String getPolicyState = 'getPolicyState';
+
+  /// Present Apple's FamilyActivityPicker (iOS only) so the user can
+  /// select blocked/gaming apps/categories. Arguments:
+  /// `{purpose: 'blocked' | 'gaming'}`. Returns bool. Android has no
+  /// such picker — callers treat missing/false as a graceful no-op.
+  /// While signed, native unions previously locked tokens back in
+  /// (OS-03): re-selection can only add, never clear.
+  static const String presentFamilyActivityPicker =
+      'presentFamilyActivityPicker';
 }
 
 /// Bypass / tamper kinds, shared verbatim with the native layer and the
@@ -138,7 +175,25 @@ abstract final class ApiRoute {
 
   /// Active contract + locked rules for reinstall restore (GET).
   static const String activeContract = '/contracts/active';
+
+  /// Complete today's anchor; server validates the time window and
+  /// rejects outside it with HTTP 403 `OUTSIDE_ANCHOR_WINDOW` (BE-02).
+  static const String completeAnchor = '/contracts/anchors/complete';
+
+  /// Record today's deep-work/gaming minutes (server-dated).
+  static const String recordDailyMetrics = '/contracts/metrics';
+
+  /// Judge elapsed days server-side: writes MISSED rows and runs the
+  /// ACTIVE to COMPLETED transition after day 90 (BE-04/FA-08).
+  static const String evaluateStreak = '/contracts/streak/evaluate';
+
+  /// Delete the account and all its data (DELETE, FA-10 store policy).
+  static const String deleteAccount = '/contracts/account';
 }
+
+/// Stable backend error code when an anchor completion is attempted
+/// outside its server-validated window (HTTP 403, BE-02).
+const String outsideAnchorWindowErrorCode = 'OUTSIDE_ANCHOR_WINDOW';
 
 /// Stable backend error code for a ratchet weakening rejection (HTTP 403).
 const String contractLockedErrorCode = 'CONTRACT_LOCKED_NO_WEAKENING';
@@ -152,7 +207,8 @@ const String versionConflictErrorCode = 'VERSION_CONFLICT';
 /// `flutter build apk --dart-define=SUPABASE_URL=https://x.supabase.co
 ///  --dart-define=SUPABASE_ANON_KEY=...`
 abstract final class BuildConfig {
-  /// Supabase project URL; empty means local-only mode.
+  /// Supabase project URL. Empty is a build misconfiguration: signing
+  /// fails loudly, never silently local-only (UI-01).
   static const String supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 
   /// Supabase anon/publishable key.
@@ -174,12 +230,13 @@ abstract final class BuildConfig {
   static const String crashReportUrl =
       String.fromEnvironment('CRASH_REPORT_URL');
 
-  /// Whether a backend is configured for this build.
-  static bool get hasBackend => supabaseUrl.isNotEmpty;
 }
 
 /// The exact phrase the user types to sign the agreement.
 const String signingPhrase = 'SIGN';
+
+/// Phrase typed to confirm account deletion (FA-10).
+const String deleteAccountPhrase = 'DELETE';
 
 /// Safety whitelist copy, shown identically on every surface that
 /// mentions blocking. One string, one meaning.

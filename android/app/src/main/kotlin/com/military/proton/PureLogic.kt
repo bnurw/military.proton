@@ -34,7 +34,7 @@ fun minuteOfDay(now: Calendar): Int =
     now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
 
 /** Calendar in the contract timezone (falls back to device zone if unknown). */
-fun contractCalendar(timezoneId: String, epochMs: Long = System.currentTimeMillis()): Calendar {
+fun contractCalendar(timezoneId: String, epochMs: Long): Calendar {
     val zone = try {
         if (timezoneId.isBlank()) TimeZone.getDefault() else TimeZone.getTimeZone(timezoneId)
     } catch (_: Exception) {
@@ -44,7 +44,7 @@ fun contractCalendar(timezoneId: String, epochMs: Long = System.currentTimeMilli
 }
 
 /** Epoch ms of local midnight (contract timezone) for the day containing [epochMs]. */
-fun dayStartEpochMs(timezoneId: String, epochMs: Long = System.currentTimeMillis()): Long {
+fun dayStartEpochMs(timezoneId: String, epochMs: Long): Long {
     val cal = contractCalendar(timezoneId, epochMs)
     cal.set(Calendar.HOUR_OF_DAY, 0)
     cal.set(Calendar.MINUTE, 0)
@@ -54,7 +54,7 @@ fun dayStartEpochMs(timezoneId: String, epochMs: Long = System.currentTimeMillis
 }
 
 /** Epoch ms of Monday 00:00 (ISO week start, contract timezone). */
-fun weekStartEpochMs(timezoneId: String, epochMs: Long = System.currentTimeMillis()): Long {
+fun weekStartEpochMs(timezoneId: String, epochMs: Long): Long {
     val cal = contractCalendar(timezoneId, epochMs)
     cal.set(Calendar.HOUR_OF_DAY, 0)
     cal.set(Calendar.MINUTE, 0)
@@ -238,4 +238,554 @@ data class TamperEvent(
             return out.toString().toLongOrNull()
         }
     }
+}
+
+/**
+ * Authoritative time anchor (OS-01): a verified server timestamp paired
+ * with the device monotonic clock at sync time. Effective now is derived
+ * ONLY from this pair — the wall clock is never consulted for
+ * enforcement, so changing the device clock cannot unlock anything.
+ *
+ * [bootCount] is captured natively at save time (Settings.Global
+ * BOOT_COUNT; -1 = unknown). After a reboot the monotonic clock resets,
+ * so a stored anchor from a previous boot is invalid: effective time is
+ * unknown and enforcement FAILS CLOSED (locked) until Dart re-syncs
+ * server time. The app itself is always whitelisted, so the user can
+ * always open it to re-sync; emergency/dialer/alarm whitelist also wins.
+ */
+data class ServerTimeAnchor(
+    val serverEpochMs: Long,
+    val monotonicMs: Long,
+    val bootCount: Int = -1,
+) {
+    val isValid: Boolean get() = serverEpochMs > 0 && monotonicMs >= 0
+}
+
+/**
+ * Effective epoch ms from [anchor] at monotonic reading [monotonicNowMs]
+ * in boot [bootCountNow], or null when time authority is unavailable
+ * (no anchor, boot changed, or monotonic clock went backwards = reboot).
+ * Null means FAIL CLOSED for a signed contract — never fall back to the
+ * wall clock.
+ */
+fun effectiveNowMs(
+    anchor: ServerTimeAnchor?,
+    monotonicNowMs: Long,
+    bootCountNow: Int,
+): Long? {
+    if (anchor == null || !anchor.isValid) return null
+    if (anchor.bootCount >= 0 && bootCountNow >= 0 &&
+        anchor.bootCount != bootCountNow
+    ) return null
+    if (monotonicNowMs < anchor.monotonicMs) return null
+    return anchor.serverEpochMs + (monotonicNowMs - anchor.monotonicMs)
+}
+
+/** Maximum total server-time acceleration ever accepted (P0-2). */
+const val TIME_ANCHOR_TOLERANCE_MS: Long = 300_000L
+
+/**
+ * Persisted anti-forgery state for server-time anchors (P0-2).
+ *
+ * [lastEffectiveEpochMs] is the greatest authoritative time ever
+ * observed; [cumulativeAccelerationMs] is the total amount by which
+ * accepted anchors have ever run ahead of monotonic elapsed time.
+ * Both survive saves and reboots (encrypted store), so the 300s slack
+ * cannot be re-spent on every save or after every reboot to walk the
+ * contract clock forwards in small steps.
+ */
+data class TimeAnchorGuardState(
+    val lastEffectiveEpochMs: Long = 0L,
+    val cumulativeAccelerationMs: Long = 0L,
+    val lastServerEpochMs: Long = 0L,
+    val lastMonotonicMs: Long = -1L,
+    val lastBootCount: Int = -1,
+) {
+    val hasAnchor: Boolean get() = lastServerEpochMs > 0L
+}
+
+data class TimeAnchorDecision(
+    val accepted: Boolean,
+    val state: TimeAnchorGuardState,
+    val violations: List<String>,
+)
+
+/** Record an authoritative-time observation (never moves backwards). */
+fun observeEffectiveTime(
+    state: TimeAnchorGuardState,
+    effectiveEpochMs: Long,
+): TimeAnchorGuardState =
+    if (effectiveEpochMs > state.lastEffectiveEpochMs) {
+        state.copy(lastEffectiveEpochMs = effectiveEpochMs)
+    } else {
+        state
+    }
+
+/**
+ * Validate a candidate server-time anchor (already stamped with the
+ * native monotonic reading + boot count) against persisted guard
+ * [state] and the device [wallClockMs] (P0-2):
+ *  - server time more than 300s ahead of the wall clock is a future
+ *    forgery and is rejected;
+ *  - server time more than 300s behind the greatest authoritative
+ *    time ever observed is a rewind and is rejected;
+ *  - forward acceleration beyond monotonic elapsed time is charged
+ *    against a single cumulative 300s budget persisted across saves
+ *    AND reboots. Across a reboot the only provable elapsed time is
+ *    the current boot's uptime, so a jump larger than uptime plus the
+ *    remaining budget is rejected (fail closed; a long powered-off
+ *    period therefore needs the restore path, never a silent unlock);
+ *  - the FIRST anchor is additionally bounded by the contract
+ *    start/end and must agree with the wall clock within 300s, so a
+ *    forged first sync cannot start the contract clock at expiry.
+ */
+fun evaluateTimeAnchor(
+    candidate: ServerTimeAnchor,
+    state: TimeAnchorGuardState,
+    wallClockMs: Long,
+    contractStartEpochMs: Long,
+    contractEndEpochMs: Long,
+): TimeAnchorDecision {
+    val violations = mutableListOf<String>()
+    if (!candidate.isValid) {
+        return TimeAnchorDecision(
+            false, state, listOf("server time anchor invalid"),
+        )
+    }
+    if (candidate.serverEpochMs > wallClockMs + TIME_ANCHOR_TOLERANCE_MS) {
+        violations += "server time anchor ahead of wall clock"
+    }
+    if (state.lastEffectiveEpochMs > 0L &&
+        candidate.serverEpochMs <
+        state.lastEffectiveEpochMs - TIME_ANCHOR_TOLERANCE_MS
+    ) {
+        violations += "server time anchor rewinds authoritative time"
+    }
+    var accelerationMs = 0L
+    if (!state.hasAnchor) {
+        // First anchor: bounded by contract start/end + wall clock.
+        if (kotlin.math.abs(candidate.serverEpochMs - wallClockMs) >
+            TIME_ANCHOR_TOLERANCE_MS
+        ) {
+            violations += "first server time anchor disagrees with wall clock"
+        }
+        if (contractStartEpochMs > 0L &&
+            candidate.serverEpochMs <
+            contractStartEpochMs - TIME_ANCHOR_TOLERANCE_MS
+        ) {
+            violations += "first server time anchor before contract start"
+        }
+        if (contractEndEpochMs > 0L &&
+            candidate.serverEpochMs >
+            contractEndEpochMs + TIME_ANCHOR_TOLERANCE_MS
+        ) {
+            violations += "first server time anchor after contract end"
+        }
+    } else {
+        val sameBoot = candidate.monotonicMs >= state.lastMonotonicMs &&
+            (candidate.bootCount < 0 || state.lastBootCount < 0 ||
+                candidate.bootCount == state.lastBootCount)
+        val expectedEpochMs = if (sameBoot) {
+            state.lastServerEpochMs +
+                (candidate.monotonicMs - state.lastMonotonicMs)
+        } else {
+            // Reboot: provable elapsed time is this boot's uptime only.
+            maxOf(state.lastEffectiveEpochMs, state.lastServerEpochMs) +
+                candidate.monotonicMs
+        }
+        accelerationMs =
+            maxOf(0L, candidate.serverEpochMs - expectedEpochMs)
+        if (state.cumulativeAccelerationMs + accelerationMs >
+            TIME_ANCHOR_TOLERANCE_MS
+        ) {
+            violations += "server time anchor acceleration budget exceeded"
+        }
+    }
+    if (violations.isNotEmpty()) {
+        return TimeAnchorDecision(false, state, violations)
+    }
+    return TimeAnchorDecision(
+        accepted = true,
+        state = TimeAnchorGuardState(
+            lastEffectiveEpochMs = maxOf(
+                state.lastEffectiveEpochMs, candidate.serverEpochMs,
+            ),
+            cumulativeAccelerationMs =
+                state.cumulativeAccelerationMs + accelerationMs,
+            lastServerEpochMs = candidate.serverEpochMs,
+            lastMonotonicMs = candidate.monotonicMs,
+            lastBootCount = candidate.bootCount,
+        ),
+        violations = emptyList(),
+    )
+}
+
+/** Minute coverage of [windows] over the 1440-minute circle. */
+fun windowCoverage(windows: List<BlockWindow>): BooleanArray {
+    val covered = BooleanArray(1440)
+    for (window in windows) {
+        for (minute in 0 until 1440) {
+            if (window.contains(minute)) covered[minute] = true
+        }
+    }
+    return covered
+}
+
+/** True when every minute covered by [old] is also covered by [new]. */
+fun windowsCover(old: List<BlockWindow>, new: List<BlockWindow>): Boolean {
+    val oldCoverage = windowCoverage(old)
+    val newCoverage = windowCoverage(new)
+    return (0 until 1440).all { !oldCoverage[it] || newCoverage[it] }
+}
+
+fun lockedWindowsCover(
+    old: List<LockedWindow>,
+    new: List<LockedWindow>,
+): Boolean = windowsCover(
+    old.map { BlockWindow(it.startMinute, it.endMinute, it.label) },
+    new.map { BlockWindow(it.startMinute, it.endMinute, it.label) },
+)
+
+/**
+ * Native one-way ratchet (OS-02): violations if replacing signed [old]
+ * with [new] would weaken enforcement in any way. Empty = tightening or
+ * equal, accepted. This is the OS-layer mirror of the server ratchet —
+ * a modified/buggy client cannot talk the native layer into weaker
+ * rules even if it bypasses Dart and the API.
+ *
+ * lockedWindows are recomputed daily by Dart (anchor drift), so their
+ * coverage is only enforced within the same contract day; a contract
+ * day going backwards is itself a violation. The server-time anchor
+ * may not be removed, moved backwards, or jumped forwards faster than
+ * monotonic time actually elapsed (same boot) — that would skip lock
+ * windows or fake expiry.
+ */
+fun policyWeakeningViolations(old: Policy, new: Policy): List<String> {
+    if (!old.signed) return emptyList()
+    val violations = mutableListOf<String>()
+    if (!new.signed) violations += "signed contract replaced by unsigned"
+    if (new.synthetic) violations += "synthetic policy cannot replace a policy"
+    if (old.contractId.isNotBlank() && new.contractId != old.contractId) {
+        violations += "contractId changed"
+    }
+    if (old.synthetic) {
+        // P0-4: the synthetic fail-closed policy is a lock placeholder,
+        // never a ratchet baseline. Restoring the genuine signed policy
+        // for the SAME contract is always accepted (its caps/windows
+        // are not compared against the synthetic zeros); identity and
+        // signedness above are the only checks. Time-anchor forgery is
+        // still gated separately by evaluateTimeAnchor.
+        return violations
+    }
+    if (!new.blockedPackages.containsAll(old.blockedPackages)) {
+        violations += "blocked package removed"
+    }
+    if (!new.gamingPackages.containsAll(old.gamingPackages)) {
+        violations += "gaming package removed"
+    }
+    if (!old.whitelistPackages.containsAll(new.whitelistPackages)) {
+        violations += "whitelist package added"
+    }
+    // P0-3: emergency contacts are locked at signing as exact
+    // (phone, package) pairs. A package named by a contact is
+    // whitelisted, so adding/changing a pair after signing would be a
+    // whitelist injection; removing one would break the safety path.
+    // Display-name changes are not enforcement-relevant.
+    fun contactPairs(policy: Policy): Map<Pair<String, String>, Int> =
+        policy.emergencyContacts
+            .groupingBy { it.phone to it.pkg }
+            .eachCount()
+    if (contactPairs(old) != contactPairs(new)) {
+        violations += "emergency contacts changed"
+    }
+    if (!windowsCover(old.blockWindows, new.blockWindows)) {
+        violations += "block window shortened or removed"
+    }
+    if (!windowsCover(old.notificationBlockWindows, new.notificationBlockWindows)) {
+        violations += "notification block window shortened or removed"
+    }
+    // OS-02 residuals: a contract-day increment is only believable up
+    // to the authoritative date derived from the candidate anchor, and
+    // locked windows may only be erased/recomputed when that
+    // authoritative day is exactly the claimed new day.
+    val authoritativeDay = new.serverTimeAnchor
+        ?.takeIf { it.isValid }
+        ?.let {
+            contractDayAt(
+                new.contractStartEpochMs, new.timezoneId, it.serverEpochMs,
+            )
+        }
+    if (new.contractDay < old.contractDay) {
+        violations += "contract day moved backwards"
+    }
+    if (new.contractDay > old.contractDay &&
+        (authoritativeDay == null || new.contractDay > authoritativeDay)
+    ) {
+        violations += "contract day ahead of authoritative date"
+    }
+    val dayIncrementProven = new.contractDay > old.contractDay &&
+        authoritativeDay == new.contractDay
+    if (!dayIncrementProven &&
+        !lockedWindowsCover(old.lockedWindows, new.lockedWindows)
+    ) {
+        violations += "locked window shortened or removed"
+    }
+    if (new.gamingDailyLimitMinutes > old.gamingDailyLimitMinutes) {
+        violations += "daily gaming cap raised"
+    }
+    if (new.gamingWeeklyLimitMinutes > old.gamingWeeklyLimitMinutes) {
+        violations += "weekly gaming cap raised"
+    }
+    if (old.blockShortVideo && !new.blockShortVideo) {
+        violations += "short-video block disabled"
+    }
+    if (old.contractStartEpochMs > 0 &&
+        new.contractStartEpochMs != old.contractStartEpochMs
+    ) {
+        violations += "contract start changed"
+    }
+    if (old.contractEndEpochMs > 0 && new.contractEndEpochMs < old.contractEndEpochMs) {
+        violations += "contract end moved earlier"
+    }
+    // OS-02 residual: end may not be pushed later than start + 90 days
+    // (+1 day boundary slack) — a later end would silently extend the
+    // lock, an earlier-than-start end would fake expiry.
+    val startForEnd = when {
+        new.contractStartEpochMs > 0 -> new.contractStartEpochMs
+        else -> old.contractStartEpochMs
+    }
+    if (startForEnd > 0 &&
+        new.contractEndEpochMs > startForEnd + 91L * 86_400_000L
+    ) {
+        violations += "contract end beyond start plus 90 days"
+    }
+    if (new.strictness < old.strictness) {
+        violations += "strictness lowered"
+    }
+    if (old.timezoneId.isNotBlank() && new.timezoneId != old.timezoneId) {
+        violations += "contract timezone changed"
+    }
+    val oldAnchor = old.serverTimeAnchor
+    val newAnchor = new.serverTimeAnchor
+    if (oldAnchor != null && oldAnchor.isValid) {
+        if (newAnchor == null || !newAnchor.isValid) {
+            violations += "server time anchor removed"
+        } else {
+            if (newAnchor.serverEpochMs < oldAnchor.serverEpochMs - TIME_ANCHOR_TOLERANCE_MS) {
+                violations += "server time anchor moved backwards"
+            }
+            // Same boot (monotonic still advancing): server time may not
+            // advance faster than real elapsed time (+3 min fetch slack).
+            if (newAnchor.monotonicMs >= oldAnchor.monotonicMs) {
+                val elapsed = newAnchor.monotonicMs - oldAnchor.monotonicMs
+                if (newAnchor.serverEpochMs >
+                    oldAnchor.serverEpochMs + elapsed + TIME_ANCHOR_TOLERANCE_MS
+                ) {
+                    violations += "server time anchor jumped forwards"
+                }
+            }
+        }
+    }
+    return violations
+}
+
+fun isPolicyTighteningOrEqual(old: Policy, new: Policy): Boolean =
+    policyWeakeningViolations(old, new).isEmpty()
+
+/**
+ * Gaming caps with usage-access state (OS-04): if usage access was
+ * revoked mid-contract, usage cannot be proven under the cap, so the
+ * cap is treated as EXCEEDED (fail closed) — revoking the permission
+ * locks gaming instead of unlocking it.
+ */
+fun evaluateGamingCapsWithAccess(
+    hasUsageAccess: Boolean,
+    minutesToday: Int,
+    minutesWeek: Int,
+    dailyLimitMinutes: Int,
+    weeklyLimitMinutes: Int,
+): CapState = if (!hasUsageAccess) {
+    CapState(dailyExceeded = true, weeklyExceeded = true)
+} else {
+    evaluateGamingCaps(
+        minutesToday, minutesWeek, dailyLimitMinutes, weeklyLimitMinutes,
+    )
+}
+
+/**
+ * Signed-marker / corrupt-policy resolution (OS-05): a signed marker
+ * with an unreadable policy means restore is required — never treat it
+ * as "no contract" and never drop into fresh onboarding.
+ */
+fun isRestoreRequired(signedMarkerPresent: Boolean, policyReadable: Boolean): Boolean =
+    signedMarkerPresent && !policyReadable
+
+/**
+ * Permission-revocation tamper dedupe (OS-04): record once per
+ * revocation episode, not on every worker sweep. [previouslyRevoked]
+ * is the persisted set from the last sweep; returns the permissions
+ * that newly entered the revoked state.
+ */
+fun newlyRevokedPermissions(
+    previouslyRevoked: Set<String>,
+    currentlyRevoked: Set<String>,
+): Set<String> = currentlyRevoked - previouslyRevoked
+
+/**
+ * Policy cache validity (OS-16): the decrypted policy is cached in
+ * memory and only re-read/re-decrypted when the policy or anchor file
+ * actually changed (mtime or length). The accessibility hot path then
+ * costs two stat calls, not a file read + AES-GCM decrypt + JSON parse
+ * per event.
+ */
+fun policyCacheValid(
+    cachedPolicyMtime: Long,
+    cachedPolicyLength: Long,
+    cachedAnchorMtime: Long,
+    policyMtime: Long,
+    policyLength: Long,
+    anchorMtime: Long,
+): Boolean = cachedPolicyMtime == policyMtime &&
+    cachedPolicyLength == policyLength &&
+    cachedAnchorMtime == anchorMtime
+
+/**
+ * Tamper episode dedupe for ALL kinds (OS-17): the same kind+detail
+ * inside [windowMs] is one episode, recorded once. A different detail,
+ * or the same detail after the window (or after Dart drained the queue
+ * and cleared episode state), records again.
+ */
+fun shouldRecordTamper(
+    lastKind: String?,
+    lastDetail: String?,
+    lastAtMs: Long,
+    kind: String,
+    detail: String,
+    nowMs: Long,
+    windowMs: Long = 6L * 60 * 60 * 1000,
+): Boolean = !(lastKind == kind && lastDetail == detail &&
+    nowMs - lastAtMs in 0 until windowMs)
+
+/** Contract day (1-based) containing [nowMs], from the local-midnight
+ *  start epoch in the contract timezone. 0 before start. */
+fun contractDayAt(
+    contractStartEpochMs: Long,
+    timezoneId: String,
+    nowMs: Long,
+): Int {
+    if (contractStartEpochMs <= 0 || nowMs < contractStartEpochMs) return 0
+    val startDay = dayStartEpochMs(timezoneId, contractStartEpochMs)
+    val thisDay = dayStartEpochMs(timezoneId, nowMs)
+    // Calendar-day difference via noon anchors avoids DST 23/25h days.
+    val days = ((thisDay + 12L * 3600_000) - (startDay + 12L * 3600_000)) /
+        86_400_000L
+    return (days + 1).toInt()
+}
+
+/**
+ * Rolling locked windows (OS-11): Dart computes lockedWindows for the
+ * contract day it last synced. If the app is not opened for days, the
+ * same anchor/deep-work minutes keep applying on later contract days
+ * instead of expiring — prayer times drift a few minutes over days, so
+ * this is approximate (documented drift limit), but a stale window is
+ * far safer than no window. Windows never roll past day 90.
+ */
+fun rolledLockedWindows(
+    windows: List<LockedWindow>,
+    storedContractDay: Int,
+    currentContractDay: Int,
+): List<LockedWindow> = when {
+    windows.isEmpty() -> emptyList()
+    currentContractDay < 1 -> emptyList()
+    currentContractDay > 90 -> emptyList()
+    storedContractDay in 1..90 && currentContractDay < storedContractDay ->
+        emptyList() // time moved backwards: fail closed elsewhere
+    else -> windows
+}
+
+/**
+ * Notification suppression decision (OS-12). Category spoofing guard:
+ * CATEGORY_CALL / CATEGORY_ALARM are honoured ONLY from whitelisted or
+ * system packages — any app can set those categories, so a blocked app
+ * claiming "alarm" is still suppressed. Ongoing notifications from
+ * blocked/gaming packages are suppressed during locked/notification
+ * windows (previously ongoing always survived). Heads-up leak limit:
+ * Android may flash/sound a notification before the listener cancels
+ * it; that platform behaviour cannot be fully prevented.
+ */
+fun shouldSuppressNotification(
+    pkg: String,
+    category: String?,
+    isOngoing: Boolean,
+    isWhitelisted: Boolean,
+    isSystemPackage: Boolean,
+    isBlockedOrGaming: Boolean,
+    suppressAllWindow: Boolean,
+    notificationWindow: Boolean,
+): Boolean {
+    if (isWhitelisted) return false
+    val protectedCategory = category == "call" || category == "alarm"
+    if (protectedCategory && (isWhitelisted || isSystemPackage)) return false
+    if (suppressAllWindow) return true
+    if (isBlockedOrGaming && notificationWindow) return true
+    // Ongoing from a listed package outside windows: leave it (media
+    // controls etc.); inside windows the branches above suppress it.
+    return false
+}
+
+/**
+ * OEM safety packages (OS-15): clock/alarm, dialer and emergency apps
+ * across Samsung, Xiaomi/Redmi, Oppo/Realme, Vivo/iQOO, OnePlus,
+ * Huawei/Honor, Transsion (Tecno/Infinix) and stock Android. These are
+ * ALWAYS whitelisted — an alarm or emergency call must never be
+ * shielded because the OEM renamed the package.
+ */
+object OemSafetyPackages {
+    val CLOCK = setOf(
+        "com.android.deskclock", "com.google.android.deskclock",
+        "com.sec.android.app.clockpackage", // Samsung
+        "com.miui.clock", // Xiaomi
+        "com.coloros.alarmclock", "com.oppo.alarmclock", // Oppo/Realme
+        "com.vivo.alarmclock", "com.bbk.alarmclock", // Vivo
+        "com.oneplus.deskclock", // OnePlus
+        "com.huawei.deskclock", "com.hihonor.deskclock", // Huawei/Honor
+        "com.transsion.deskclock", "com.itel.deskclock", // Transsion
+        "com.motorola.deskclock", "com.sonyericsson.organizer",
+        "com.asus.deskclock", "com.lge.clock",
+    )
+    val DIALER = setOf(
+        "com.android.dialer", "com.google.android.dialer",
+        "com.samsung.android.dialer", "com.sec.android.app.dialertab",
+        "com.miui.dialer", "com.android.contacts", // Xiaomi dialer host
+        "com.coloros.dialer", "com.oppo.dialer",
+        "com.vivo.dialer", "com.bbk.dialer",
+        "com.oneplus.dialer", "com.huawei.contacts",
+        "com.transsion.dialer", "com.motorola.dialer",
+    )
+    val EMERGENCY = setOf(
+        "com.android.emergency", "com.google.android.emergency",
+        "com.samsung.android.emergency", "com.miui.emergency",
+        "com.coloros.emergency", "com.vivo.emergency",
+    )
+    /**
+     * Messaging packages that carry SMS/RCS OTPs. Only the DEFAULT SMS
+     * app is blanket-whitelisted at runtime; these are honoured for
+     * notifications when they are the default SMS/RCS handler or when
+     * an emergency contact names the package. Bank-app push OTPs cannot
+     * be distinguished from marketing pushes by package alone — see
+     * Whitelist docs; the user can whitelist their bank app explicitly
+     * at signing (whitelistPackages), which is then ratchet-locked.
+     */
+    val MESSAGING = setOf(
+        "com.google.android.apps.messaging", // Google Messages (RCS)
+        "com.samsung.android.messaging",
+        "com.miui.mms", "com.android.mms",
+        "com.coloros.mms", "com.vivo.mms",
+        "com.oneplus.mms", "com.huawei.message",
+    )
+
+    fun isSafetyPackage(pkg: String): Boolean =
+        pkg in CLOCK || pkg in DIALER || pkg in EMERGENCY
+
+    fun isMessagingPackage(pkg: String): Boolean = pkg in MESSAGING
 }

@@ -25,7 +25,7 @@ enable_signup = true
 [auth.email]
 enable_signup = true
 double_confirm_changes = true
-enable_confirmations = false
+enable_confirmations = true
 
 [functions.server-time]
 # Time attestation carries no user data; the HMAC secret is the protection.

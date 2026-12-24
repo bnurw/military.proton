@@ -2,7 +2,10 @@ package com.military.proton
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
+import android.provider.Settings
 import android.provider.Telephony
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -24,21 +27,23 @@ import java.io.File
  *                      "label":"Fajr","kind":"anchor"}],
  *   "gamingDailyLimitMinutes": 30, "gamingWeeklyLimitMinutes": 150,
  *   "blockShortVideo": true,
- *   "emergencyContacts": [{"name":"...","phone":"+880..."}]
+ *   "serverTimeAnchor": {"serverEpochMs": 0, "monotonicMs": 0},
+ *   "emergencyContacts": [{"name":"...","phone":"+880...","package":"..."}]
  * }
  *
  * lockedWindows are TODAY's anchor/deep-work windows; Dart recomputes
  * and re-syncs daily (and on every launch). Minutes are minutes-of-day
- * in the contract timezone. Missing v2 fields default safely so a v1
- * projection still enforces its original rules.
+ * in the contract timezone. A signed projection without a valid
+ * serverTimeAnchor fails closed (locked) until Dart syncs server time.
  */
-data class EmergencyContact(val name: String, val phone: String)
+data class EmergencyContact(val name: String, val phone: String, val pkg: String = "")
 
 data class Policy(
     val signed: Boolean,
     val contractId: String,
     val contractDay: Int,
     val anchorName: String,
+    val contractStartEpochMs: Long = 0L,
     val contractEndEpochMs: Long,
     val timezoneId: String,
     val strictness: Int,
@@ -52,21 +57,73 @@ data class Policy(
     val gamingWeeklyLimitMinutes: Int,
     val blockShortVideo: Boolean,
     val emergencyContacts: List<EmergencyContact>,
+    val serverTimeAnchor: ServerTimeAnchor? = null,
+    /**
+     * True only for the native synthetic fail-closed placeholder
+     * (P0-4). Never parsed from projection JSON, so a client cannot
+     * label its own policy synthetic to dodge the ratchet.
+     */
+    val synthetic: Boolean = false,
 ) {
-    fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean =
+    /**
+     * Authoritative now (OS-01): derived only from the server-time
+     * anchor + monotonic clock. Null = time authority unavailable
+     * (no anchor yet, or reboot since last sync) — enforcement then
+     * FAILS CLOSED. The wall clock is never consulted.
+     */
+    fun effectiveNowMs(context: Context): Long? = effectiveNowMs(
+        serverTimeAnchor,
+        SystemClock.elapsedRealtime(),
+        AuthoritativeTime.bootCount(context),
+    )
+
+    /** Signed but no trustworthy time: keep everything locked. The
+     *  synthetic placeholder (P0-4) is always fail-closed, even though
+     *  it may carry the surviving anchor record for expiry proof. */
+    fun timeFailClosed(context: Context): Boolean =
+        signed && (synthetic || effectiveNowMs(context) == null)
+
+    fun isExpiredAt(nowMs: Long): Boolean =
         contractEndEpochMs > 0 && nowMs >= contractEndEpochMs
 
-    private fun nowMinute(): Int = minuteOfDay(contractCalendar(timezoneId))
+    /** Expiry is judged on authoritative time; unknown time never expires. */
+    fun isExpired(context: Context): Boolean =
+        effectiveNowMs(context)?.let { isExpiredAt(it) } ?: false
 
-    fun inBlockWindow(): BlockWindow? =
-        blockWindows.firstOrNull { it.contains(nowMinute()) }
+    private fun nowMinute(context: Context): Int? =
+        effectiveNowMs(context)?.let { minuteOfDay(contractCalendar(timezoneId, it)) }
 
-    fun inNotificationBlockWindow(): Boolean =
-        notificationBlockWindows.any { it.contains(nowMinute()) }
+    fun inBlockWindow(context: Context): BlockWindow? {
+        if (timeFailClosed(context)) {
+            return BlockWindow(0, 0, "Time sync required")
+        }
+        val minute = nowMinute(context) ?: return null
+        return blockWindows.firstOrNull { it.contains(minute) }
+    }
 
-    /** Active anchor/deep-work locked window right now, if any. */
-    fun activeLockedWindow(): LockedWindow? =
-        lockedWindows.firstOrNull { it.contains(nowMinute()) }
+    fun inNotificationBlockWindow(context: Context): Boolean {
+        if (timeFailClosed(context)) return true
+        val minute = nowMinute(context) ?: return false
+        return notificationBlockWindows.any { it.contains(minute) }
+    }
+
+    /** Active anchor/deep-work locked window right now, if any.
+     *  Fail-closed time counts as a locked window (OS-01). */
+    fun activeLockedWindow(context: Context): LockedWindow? {
+        if (timeFailClosed(context)) {
+            return LockedWindow(
+                0, 0, "Time sync required — open Military Proton", "anchor",
+            )
+        }
+        val minute = nowMinute(context) ?: return null
+        // OS-11: windows roll forward day after day when Dart is absent
+        // (same minutes; anchor drift over days is the documented
+        // limit) instead of expiring after the sync day.
+        val nowMs = effectiveNowMs(context) ?: return null
+        val today = contractDayAt(contractStartEpochMs, timezoneId, nowMs)
+        val rolled = rolledLockedWindows(lockedWindows, contractDay, today)
+        return rolled.firstOrNull { it.contains(minute) }
+    }
 
     /**
      * The one definition behind Dart `blockingActive`: signed, unexpired,
@@ -74,10 +131,10 @@ data class Policy(
      * notification window, OR gaming cap used up).
      */
     fun blockingActive(context: Context): Boolean {
-        if (!signed || isExpired()) return false
-        if (activeLockedWindow() != null) return true
-        if (blockedPackages.isNotEmpty() && inBlockWindow() != null) return true
-        if (inNotificationBlockWindow()) return true
+        if (!signed || isExpired(context)) return false
+        if (activeLockedWindow(context) != null) return true
+        if (blockedPackages.isNotEmpty() && inBlockWindow(context) != null) return true
+        if (inNotificationBlockWindow(context)) return true
         return UsageStatsHelper.gamingCaps(context, this).exceeded
     }
 
@@ -119,7 +176,7 @@ data class Policy(
                     val o = arr.optJSONObject(i) ?: return@mapNotNull null
                     val phone = o.optString("phone")
                     if (phone.isBlank()) null
-                    else EmergencyContact(o.optString("name"), phone)
+                    else EmergencyContact(o.optString("name"), phone, o.optString("package"))
                 }.take(2)
             }
             val block = windows("blockWindows")
@@ -130,6 +187,7 @@ data class Policy(
                 contractId = root.optString("contractId"),
                 contractDay = root.optInt("contractDay", 0),
                 anchorName = root.optString("anchorName"),
+                contractStartEpochMs = root.optLong("contractStartEpochMs", 0L),
                 contractEndEpochMs = root.optLong("contractEndEpochMs", 0L),
                 timezoneId = root.optString("timezoneId"),
                 strictness = root.optInt("strictness", 0),
@@ -146,6 +204,13 @@ data class Policy(
                     root.optInt("gamingWeeklyLimitMinutes", daily * 7),
                 blockShortVideo = root.optBoolean("blockShortVideo", false),
                 emergencyContacts = contacts("emergencyContacts"),
+                serverTimeAnchor = root.optJSONObject("serverTimeAnchor")?.let { a ->
+                    ServerTimeAnchor(
+                        serverEpochMs = a.optLong("serverEpochMs", 0L),
+                        monotonicMs = a.optLong("monotonicMs", -1L),
+                        bootCount = a.optInt("bootCount", -1),
+                    )
+                },
             )
         } catch (_: Exception) {
             null
@@ -154,22 +219,76 @@ data class Policy(
 }
 
 /**
- * Policy persistence: two app-private files, AES-256-GCM encrypted with
- * an Android Keystore key (see PolicyCrypto), atomic writes.
+ * Authoritative-time helpers (OS-01): monotonic clock + boot count.
+ * Wall-clock time is never an enforcement input.
+ */
+object AuthoritativeTime {
+    fun monotonicNowMs(): Long = SystemClock.elapsedRealtime()
+
+    fun bootCount(context: Context): Int = try {
+        Settings.Global.getInt(
+            context.contentResolver, Settings.Global.BOOT_COUNT, -1,
+        )
+    } catch (_: Exception) {
+        -1
+    }
+}
+
+/** Native policy state exposed to Dart (OS-05/UI-04). */
+data class PolicyState(
+    val signedPolicyPresent: Boolean,
+    val policyCorrupt: Boolean,
+    val restoreRequired: Boolean,
+)
+
+/**
+ * Policy persistence: app-private files, AES-256-GCM encrypted with an
+ * Android Keystore key (see PolicyCrypto), atomic writes.
  *  - `contract.json` — full Dart contract JSON (restart restore).
  *  - `policy.json` — native enforcement projection services read with
  *    no Flutter engine running.
- * Legacy plaintext files are read as-is and migrated on next save.
- * An unsigned document can never overwrite a signed one; a signed
- * contract can never be cleared here. On decrypt failure the last
- * good policy stays in memory for this process (fail closed).
+ *  - `signed_marker.json` — separate signed marker (contractId + end)
+ *    written on every signed save. If the policy file is corrupted or
+ *    undecryptable but the marker survives, the state is
+ *    restoreRequired (fail closed, tamper recorded) — never silently
+ *    "no contract" (OS-05). Clear-storage deletes the marker too; that
+ *    is an honest platform limit, covered by the Dart restore gate +
+ *    server contract on next login.
+ *  - `time_anchor.json` — server-time anchor stamped natively at save
+ *    (monotonic reading + boot count), so reboot invalidates it.
+ *
+ * Ratchet (OS-02): an unsigned document can never overwrite a signed
+ * one, a signed contract can never be cleared, and a signed->signed
+ * update must be tightening-or-equal per [policyWeakeningViolations]
+ * or it is rejected outright.
  */
 object PolicyStore {
     @Volatile
     private var lastGood: Policy? = null
 
+    // OS-16: decrypted-policy cache. load() stats the files (cheap)
+    // and only re-reads/decrypts/parses when mtime/length changed, so
+    // the accessibility hot path never decrypts per event.
+    @Volatile private var cachedPolicy: Policy? = null
+    @Volatile private var cachedPolicyMtime: Long = -1L
+    @Volatile private var cachedPolicyLength: Long = -1L
+    @Volatile private var cachedAnchorMtime: Long = -1L
+
+    private fun invalidateCache() {
+        cachedPolicy = null
+        cachedPolicyMtime = -1L
+        cachedPolicyLength = -1L
+        cachedAnchorMtime = -1L
+    }
+
     private fun contractFile(context: Context) = File(context.filesDir, "contract.json")
     private fun policyFile(context: Context) = File(context.filesDir, "policy.json")
+    private fun markerFile(context: Context) =
+        File(context.filesDir, "signed_marker.json")
+    private fun anchorFile(context: Context) =
+        File(context.filesDir, "time_anchor.json")
+    private fun guardFile(context: Context) =
+        File(context.filesDir, "time_guard.json")
 
     private fun writeAtomically(target: File, content: String): Boolean {
         val tmp = File(target.parentFile, target.name + ".tmp")
@@ -201,55 +320,437 @@ object PolicyStore {
         return PolicyCrypto.decrypt(raw)
     }
 
+    /**
+     * Stamp the candidate's server-time anchor with the native monotonic
+     * reading + boot count at save time, guaranteeing the pair is in one
+     * clock domain even if Dart's monotonic value came from elsewhere.
+     * Server epoch is Dart's verified fetch; the stamp delay is seconds.
+     */
+    private fun stampAnchor(context: Context, policy: Policy): Policy {
+        val anchor = policy.serverTimeAnchor?.takeIf { it.isValid } ?: return policy
+        return policy.copy(
+            serverTimeAnchor = anchor.copy(
+                monotonicMs = AuthoritativeTime.monotonicNowMs(),
+                bootCount = AuthoritativeTime.bootCount(context),
+            ),
+        )
+    }
+
+    private fun writeMarkerAndAnchor(
+        context: Context,
+        policy: Policy,
+        guardState: TimeAnchorGuardState?,
+    ) {
+        if (policy.signed && !policy.synthetic) {
+            val contacts = JSONArray()
+            for (contact in policy.emergencyContacts) {
+                contacts.put(
+                    JSONObject()
+                        .put("phone", contact.phone)
+                        .put("package", contact.pkg),
+                )
+            }
+            writeEncrypted(
+                markerFile(context),
+                JSONObject()
+                    .put("contractId", policy.contractId)
+                    .put("contractStartEpochMs", policy.contractStartEpochMs)
+                    .put("contractEndEpochMs", policy.contractEndEpochMs)
+                    .put("emergencyContacts", contacts)
+                    .toString(),
+            )
+        }
+        policy.serverTimeAnchor?.takeIf { it.isValid }?.let { anchor ->
+            writeEncrypted(
+                anchorFile(context),
+                JSONObject()
+                    .put("serverEpochMs", anchor.serverEpochMs)
+                    .put("monotonicMs", anchor.monotonicMs)
+                    .put("bootCount", anchor.bootCount)
+                    .toString(),
+            )
+        }
+        if (guardState != null) writeGuardState(context, guardState)
+    }
+
+    /** P0-2 persisted guard state (encrypted, survives reboot). */
+    private fun readGuardState(context: Context): TimeAnchorGuardState {
+        val raw = readDecrypted(guardFile(context)) ?: return TimeAnchorGuardState()
+        return try {
+            val o = JSONObject(raw)
+            TimeAnchorGuardState(
+                lastEffectiveEpochMs = o.optLong("lastEffectiveEpochMs", 0L),
+                cumulativeAccelerationMs =
+                    o.optLong("cumulativeAccelerationMs", 0L),
+                lastServerEpochMs = o.optLong("lastServerEpochMs", 0L),
+                lastMonotonicMs = o.optLong("lastMonotonicMs", -1L),
+                lastBootCount = o.optInt("lastBootCount", -1),
+            )
+        } catch (_: Exception) {
+            TimeAnchorGuardState()
+        }
+    }
+
+    private fun writeGuardState(context: Context, state: TimeAnchorGuardState) {
+        writeEncrypted(
+            guardFile(context),
+            JSONObject()
+                .put("lastEffectiveEpochMs", state.lastEffectiveEpochMs)
+                .put("cumulativeAccelerationMs", state.cumulativeAccelerationMs)
+                .put("lastServerEpochMs", state.lastServerEpochMs)
+                .put("lastMonotonicMs", state.lastMonotonicMs)
+                .put("lastBootCount", state.lastBootCount)
+                .toString(),
+        )
+    }
+
+    /**
+     * Persist the greatest authoritative time observed (P0-2), called
+     * by the periodic worker — not on the accessibility hot path.
+     */
+    fun touchTimeGuard(context: Context) {
+        val policy = load(context) ?: return
+        val effective = policy.effectiveNowMs(context) ?: return
+        val state = readGuardState(context)
+        val observed = observeEffectiveTime(state, effective)
+        if (observed != state) writeGuardState(context, observed)
+    }
+
+    private fun readAnchorRecord(context: Context): ServerTimeAnchor? {
+        val raw = readDecrypted(anchorFile(context)) ?: return null
+        return try {
+            val o = JSONObject(raw)
+            ServerTimeAnchor(
+                serverEpochMs = o.optLong("serverEpochMs", 0L),
+                monotonicMs = o.optLong("monotonicMs", -1L),
+                bootCount = o.optInt("bootCount", -1),
+            ).takeIf { it.isValid }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun markerContractId(context: Context): String? {
+        val raw = readDecrypted(markerFile(context)) ?: return null
+        return try {
+            JSONObject(raw).optString("contractId").takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun markerContractEndEpochMs(context: Context): Long {
+        val raw = readDecrypted(markerFile(context)) ?: return 0L
+        return try {
+            JSONObject(raw).optLong("contractEndEpochMs", 0L)
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    private fun markerContractStartEpochMs(context: Context): Long {
+        val raw = readDecrypted(markerFile(context)) ?: return 0L
+        return try {
+            JSONObject(raw).optLong("contractStartEpochMs", 0L)
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    /** Emergency-contact (phone, package) pairs locked in the marker
+     *  at signing (P0-3); null for pre-Wave-2.1 markers without them. */
+    private fun markerEmergencyContacts(
+        context: Context,
+    ): List<EmergencyContact>? {
+        val raw = readDecrypted(markerFile(context)) ?: return null
+        return try {
+            val arr = JSONObject(raw).optJSONArray("emergencyContacts")
+                ?: return null
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val phone = o.optString("phone")
+                if (phone.isBlank()) null
+                else EmergencyContact("", phone, o.optString("package"))
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Authoritative proof the marked contract has ended (P0-4). */
+    private fun provenExpired(context: Context): Boolean {
+        val markerEnd = markerContractEndEpochMs(context)
+        if (markerEnd <= 0L) return false
+        val provenNow = effectiveNowMs(
+            readAnchorRecord(context),
+            AuthoritativeTime.monotonicNowMs(),
+            AuthoritativeTime.bootCount(context),
+        ) ?: return false
+        return provenNow >= markerEnd
+    }
+
+    /**
+     * Synthetic fail-closed policy for cold start with a signed marker
+     * but unreadable policy (OS-05): signed, no time anchor (so
+     * timeFailClosed shields every non-whitelisted app), identity from
+     * the marker so the ratchet gate only accepts restoring the same
+     * contract. Whitelist (dialer/emergency/alarm/SMS/own app) still
+     * wins, so the user can always open the app and restore.
+     */
+    private fun failClosedPolicy(context: Context): Policy = Policy(
+        signed = true,
+        contractId = markerContractId(context).orEmpty(),
+        contractDay = 0,
+        anchorName = "",
+        contractStartEpochMs = markerContractStartEpochMs(context),
+        contractEndEpochMs = markerContractEndEpochMs(context),
+        timezoneId = "",
+        strictness = 0,
+        blockedPackages = emptySet(),
+        gamingPackages = emptySet(),
+        whitelistPackages = emptySet(),
+        blockWindows = emptyList(),
+        notificationBlockWindows = emptyList(),
+        lockedWindows = emptyList(),
+        gamingDailyLimitMinutes = 0,
+        gamingWeeklyLimitMinutes = 0,
+        blockShortVideo = false,
+        emergencyContacts = markerEmergencyContacts(context).orEmpty(),
+        serverTimeAnchor = readAnchorRecord(context),
+        synthetic = true,
+    )
+
+    fun signedMarkerPresent(context: Context): Boolean =
+        markerFile(context).exists()
+
+    private data class GateResult(
+        val policy: Policy,
+        val guardState: TimeAnchorGuardState?,
+    )
+
+    /**
+     * Gate every save through the native ratchet + time-anchor guard.
+     * Returns the stamped candidate and guard state to persist, or
+     * null to reject.
+     */
+    private fun ratchetGate(context: Context, parsed: Policy): GateResult? {
+        var candidate = stampAnchor(context, parsed)
+        val current = load(context)
+        var guardState = readGuardState(context)
+        if (!guardState.hasAnchor) {
+            // Seed from the surviving stamped anchor record so deleting
+            // or corrupting the guard file cannot reset the budget.
+            val seed = current?.serverTimeAnchor?.takeIf { it.isValid }
+                ?: readAnchorRecord(context)
+            if (seed != null) {
+                guardState = TimeAnchorGuardState(
+                    lastEffectiveEpochMs = seed.serverEpochMs,
+                    cumulativeAccelerationMs = 0L,
+                    lastServerEpochMs = seed.serverEpochMs,
+                    lastMonotonicMs = seed.monotonicMs,
+                    lastBootCount = seed.bootCount,
+                )
+            }
+        }
+        // Observe authoritative time from the current policy so a
+        // rewind below what enforcement already saw is caught (P0-2).
+        if (current != null && !current.synthetic) {
+            current.effectiveNowMs(context)?.let { effective ->
+                guardState = observeEffectiveTime(guardState, effective)
+            }
+        }
+        val candidateAnchor = candidate.serverTimeAnchor
+        val anchorIsNew = candidateAnchor != null && candidateAnchor.isValid &&
+            candidateAnchor.serverEpochMs > guardState.lastServerEpochMs
+        if (candidateAnchor != null && candidateAnchor.isValid && anchorIsNew) {
+            val decision = evaluateTimeAnchor(
+                candidate = candidateAnchor,
+                state = guardState,
+                wallClockMs = System.currentTimeMillis(),
+                contractStartEpochMs = candidate.contractStartEpochMs,
+                contractEndEpochMs = candidate.contractEndEpochMs,
+            )
+            if (!decision.accepted) return null
+            guardState = decision.state
+        } else {
+            val currentAnchor = current?.serverTimeAnchor
+            if (currentAnchor != null && currentAnchor.isValid &&
+                (candidateAnchor == null || !candidateAnchor.isValid ||
+                    candidateAnchor.serverEpochMs <=
+                    currentAnchor.serverEpochMs)
+            ) {
+                // Stale/re-sent anchor must not rewind effective time:
+                // keep the existing stamped anchor (no new acceleration).
+                candidate = candidate.copy(
+                    serverTimeAnchor = currentAnchor,
+                )
+            }
+        }
+        if (current != null && current.signed) {
+            // Includes synthetic current (P0-4): policyWeakeningViolations
+            // treats synthetic as a non-baseline and always accepts the
+            // genuine same-contract restore.
+            if (policyWeakeningViolations(current, candidate).isNotEmpty()) {
+                return null
+            }
+            return GateResult(candidate, guardState)
+        }
+        if (signedMarkerPresent(context) && !provenExpired(context)) {
+            // Policy unreadable but a signed contract existed (OS-05):
+            // only a signed restore of the SAME contract may proceed,
+            // with the marker-locked emergency contacts (P0-3).
+            if (!candidate.signed) return null
+            val markerId = markerContractId(context)
+            if (markerId != null && candidate.contractId != markerId) {
+                return null
+            }
+            val markerContacts = markerEmergencyContacts(context)
+            if (markerContacts != null &&
+                markerContacts.map { it.phone to it.pkg }.toSet() !=
+                candidate.emergencyContacts.map { it.phone to it.pkg }.toSet()
+            ) {
+                return null
+            }
+        }
+        return GateResult(candidate, guardState)
+    }
+
     fun save(
         context: Context, contractJson: String, nativeJson: String, signed: Boolean,
     ): Boolean {
         val parsed = Policy.parse(nativeJson) ?: return false
         if (parsed.signed != signed) return false
-        val current = load(context)
-        if (current != null && current.signed && !signed) return false
+        val gate = ratchetGate(context, parsed) ?: return false
+        val candidate = gate.policy
         if (!writeEncrypted(policyFile(context), nativeJson)) return false
         if (!writeEncrypted(contractFile(context), contractJson)) return false
-        lastGood = parsed
+        writeMarkerAndAnchor(context, candidate, gate.guardState)
+        invalidateCache()
+        lastGood = candidate
         return true
     }
 
     fun saveNative(context: Context, nativeJson: String): Boolean {
         val parsed = Policy.parse(nativeJson) ?: return false
-        val current = load(context)
-        if (current != null && current.signed && !parsed.signed) return false
+        val gate = ratchetGate(context, parsed) ?: return false
+        val candidate = gate.policy
         if (!writeEncrypted(policyFile(context), nativeJson)) return false
-        lastGood = parsed
+        writeMarkerAndAnchor(context, candidate, gate.guardState)
+        invalidateCache()
+        lastGood = candidate
         return true
     }
 
     fun loadJson(context: Context): String? = readDecrypted(contractFile(context))
 
-    fun load(context: Context): Policy? {
+    private fun loadFromDisk(context: Context): Policy? {
         val parsed = readDecrypted(policyFile(context))?.let { Policy.parse(it) }
+            ?: return null
+        // The natively stamped anchor record wins over the projection's
+        // copy (it carries the boot count from save time).
+        val record = readAnchorRecord(context)
+        return if (record != null) parsed.copy(serverTimeAnchor = record)
+        else parsed
+    }
+
+    fun load(context: Context): Policy? {
+        val policyF = policyFile(context)
+        val anchorF = anchorFile(context)
+        val hit = cachedPolicy
+        if (hit != null && policyCacheValid(
+                cachedPolicyMtime, cachedPolicyLength, cachedAnchorMtime,
+                policyF.lastModified(), policyF.length(),
+                anchorF.lastModified(),
+            )
+        ) {
+            return hit
+        }
+        val parsed = loadFromDisk(context)
+        if (parsed != null) {
+            cachedPolicy = parsed
+            cachedPolicyMtime = policyF.lastModified()
+            cachedPolicyLength = policyF.length()
+            cachedAnchorMtime = anchorF.lastModified()
+        }
         if (parsed != null) {
             lastGood = parsed
             return parsed
         }
-        // Decrypt/parse failure with a file present: keep enforcing the
-        // last good policy in this process instead of dropping rules.
-        if (policyFile(context).exists()) return lastGood
+        if (policyFile(context).exists() || signedMarkerPresent(context)) {
+            // Corrupt/unreadable signed policy (OS-05): record tamper
+            // once per corruption episode and keep enforcing the last
+            // good policy in this process. On cold start lastGood is
+            // null and services fail closed via policyState() +
+            // restoreRequired instead of silently unlocking.
+            // If the stamped time anchor still proves the contract has
+            // ended, corruption after expiry must not re-lock the phone.
+            if (provenExpired(context)) {
+                return null
+            }
+            recordCorruptionTamperOnce(context)
+            return lastGood ?: failClosedPolicy(context)
+        }
         return null
     }
 
+    private fun recordCorruptionTamperOnce(context: Context) {
+        val prefs = context.getSharedPreferences(
+            "military_proton_state", Context.MODE_PRIVATE,
+        )
+        val fingerprint = "${markerContractId(context)}:" +
+            "${policyFile(context).lastModified()}:${policyFile(context).length()}"
+        if (prefs.getString("corrupt_tamper_for", null) == fingerprint) return
+        prefs.edit().putString("corrupt_tamper_for", fingerprint).apply()
+        TamperQueue.recordForce(
+            context, TamperKind.FORCE_STOP_SUSPECTED,
+            "signed policy unreadable; restore required",
+        )
+    }
+
+    /** OS-05 state for Dart: distinguish no-contract from corrupt-signed. */
+    fun policyState(context: Context): PolicyState {
+        val marker = signedMarkerPresent(context)
+        val readable = loadFromDisk(context) != null
+        val expired = provenExpired(context)
+        val signedPresent = (marker && !expired) ||
+            load(context)?.signed == true
+        return PolicyState(
+            signedPolicyPresent = signedPresent,
+            policyCorrupt = marker && !readable && !expired,
+            restoreRequired =
+                isRestoreRequired(marker, readable) && !expired,
+        )
+    }
+
     fun isSignedPolicyStored(context: Context): Boolean =
-        load(context)?.signed == true
+        load(context)?.signed == true || signedMarkerPresent(context)
 
     fun clearDraftOnly(context: Context): Boolean {
         val current = load(context)
-        if (current != null && current.signed) return false
+        val expired = provenExpired(context)
+        if (!expired &&
+            ((current != null && current.signed) ||
+                signedMarkerPresent(context))
+        ) {
+            return false
+        }
         lastGood = null
+        invalidateCache()
         val contractDeleted = contractFile(context).delete() || !contractFile(context).exists()
         val policyDeleted = policyFile(context).delete() || !policyFile(context).exists()
+        anchorFile(context).delete()
+        if (expired) {
+            // P0-4: a proven-expired contract must not brick signing
+            // the next one; marker/guard reset only on expiry proof.
+            markerFile(context).delete()
+            guardFile(context).delete()
+        }
         return contractDeleted && policyDeleted
     }
-    /** Encrypted named blob (session, day records) — same Keystore
-     *  AES-GCM store as the policy; one encryption path only. */
+
+    /** Encrypted named blob (session, day records, sync queue, device
+     *  id) — same Keystore AES-GCM store as the policy; one encryption
+     *  path only. */
     fun saveBlob(context: Context, name: String, json: String): Boolean =
         writeEncrypted(File(context.filesDir, "$name.json"), json)
 
@@ -263,28 +764,62 @@ object PolicyStore {
 }
 
 /**
- * Safety whitelist — always wins over every block rule:
- * own app, system dialer, emergency, system alarms/clock, default SMS
- * app (bank OTPs), system UI, user whitelistPackages. Emergency
- * contacts are reached through the always-allowed dialer/messaging;
- * there is no package to whitelist for a phone number.
+ * Safety whitelist — always wins over every block rule (OS-15):
+ * own app, OEM clock/alarm + dialer + emergency packages
+ * (OemSafetyPackages: Samsung/Xiaomi/Oppo/Vivo/OnePlus/Huawei/
+ * Transsion/stock), system UI, default SMS/RCS handler (bank OTPs),
+ * resolved dialer, user whitelistPackages, and any package an
+ * emergency contact explicitly names. Bank-app push OTPs are NOT
+ * distinguishable from marketing pushes by package alone; the bank
+ * app must be in the sign-time whitelistPackages (ratchet-locked) —
+ * documented, not silently claimed. Dialer/SMS resolution is cached
+ * (OS-16) so the hot path does no PackageManager IPC per event.
+ * Settings is deliberately NOT whitelisted: during locked windows it
+ * is shielded like every other app (OS-06).
  */
 object Whitelist {
-    private val ALWAYS = setOf(
-        "com.android.emergency",
-        "com.android.dialer",
-        "com.google.android.dialer",
-        "com.android.deskclock",
-        "com.google.android.deskclock",
-        "com.android.systemui",
-    )
+    @Volatile private var cachedDialer: String? = null
+    @Volatile private var cachedSms: String? = null
+    @Volatile private var resolvedAtMs: Long = 0L
+
+    private fun refreshResolves(context: Context) {
+        val now = System.currentTimeMillis()
+        if (now - resolvedAtMs < 60_000L && resolvedAtMs != 0L) return
+        resolvedAtMs = now
+        cachedSms = try {
+            Telephony.Sms.getDefaultSmsPackage(context)
+        } catch (_: Exception) {
+            null
+        }
+        cachedDialer = try {
+            context.packageManager
+                .resolveActivity(Intent(Intent.ACTION_DIAL), 0)
+                ?.activityInfo?.packageName
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     fun isWhitelisted(context: Context, policy: Policy, pkg: String): Boolean {
         if (pkg == context.packageName) return true
-        if (pkg in ALWAYS || pkg in policy.whitelistPackages) return true
-        if (pkg == Telephony.Sms.getDefaultSmsPackage(context)) return true
-        val dialer = context.packageManager
-            .resolveActivity(Intent(Intent.ACTION_DIAL), 0)?.activityInfo?.packageName
-        return pkg == dialer
+        if (pkg == "com.android.systemui") return true
+        if (OemSafetyPackages.isSafetyPackage(pkg)) return true
+        if (pkg in policy.whitelistPackages) return true
+        if (policy.emergencyContacts.any { it.pkg.isNotBlank() && it.pkg == pkg }) {
+            return true
+        }
+        refreshResolves(context)
+        if (pkg == cachedSms || pkg == cachedDialer) return true
+        // RCS/SMS handler that is not the default SMS app still carries
+        // OTPs on some OEMs; honour known messaging packages only when
+        // they are the resolved default (above) — blanket-whitelisting
+        // every messaging app would open a chat bypass.
+        return false
     }
+
+    /** System packages whose call/alarm category is trusted (OS-12). */
+    fun isTrustedCategoryPackage(context: Context, pkg: String): Boolean =
+        pkg == "android" || pkg == "com.android.systemui" ||
+            OemSafetyPackages.isSafetyPackage(pkg) ||
+            pkg == context.packageName
 }

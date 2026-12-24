@@ -95,6 +95,18 @@ class _PermissionSetupState extends State<PermissionSetup>
       request: (BlockerPlatform p) => p.requestDeviceAdmin(),
     ),
     _PermissionStep(
+      label: 'Exact alarms',
+      why: 'Fires lock-window boundaries on time, even in doze.',
+      granted: (BlockerStatus s) => s.exactAlarmEnabled,
+      request: (BlockerPlatform p) => p.requestExactAlarm(),
+    ),
+    _PermissionStep(
+      label: 'Notifications',
+      why: 'Lets the app warn before a lock window starts.',
+      granted: (BlockerStatus s) => s.notificationsEnabled,
+      request: (BlockerPlatform p) => p.requestNotifications(),
+    ),
+    _PermissionStep(
       label: 'Battery exemption',
       why: 'Keeps enforcement alive across reboots and battery saving.',
       granted: (BlockerStatus s) => s.batteryExempt,
@@ -147,6 +159,26 @@ class _PermissionSetupState extends State<PermissionSetup>
     } on ContractStoreException catch (error) {
       if (mounted) {
         showAppMessage(context, error.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+    await _refresh();
+  }
+
+  Future<void> _presentPicker(String purpose) async {
+    setState(() => _busy = true);
+    try {
+      final bool presented = await widget.platform
+          .presentFamilyActivityPicker(purpose: purpose);
+      if (mounted && !presented) {
+        showAppMessage(
+          context,
+          'App picker is iOS-only. On Android, blocked and gaming '
+          'apps are selected by package name during setup.',
+        );
       }
     } finally {
       if (mounted) {
@@ -241,6 +273,23 @@ class _PermissionSetupState extends State<PermissionSetup>
                 ],
               ),
             ),
+        const SizedBox(height: AppSpacing.md),
+        // iOS Screen Time selection: blocked/gaming apps are chosen
+        // in Apple's FamilyActivityPicker, not by package name.
+        // Android returns false (graceful no-op) — there, onboarding
+        // package selection is the mechanism. While signed, native
+        // unions previously locked tokens back in (OS-03).
+        SecondaryButton(
+          label: 'Choose blocked apps (iOS Screen Time)',
+          onPressed: _busy
+              ? null
+              : () => _presentPicker('blocked'),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        SecondaryButton(
+          label: 'Choose gaming apps (iOS Screen Time)',
+          onPressed: _busy ? null : () => _presentPicker('gaming'),
+        ),
         const SizedBox(height: AppSpacing.md),
         const Text(whitelistSummary, style: AppType.bodySecondary),
         if (widget.onFinish != null) ...<Widget>[

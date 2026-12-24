@@ -13,6 +13,12 @@ import android.widget.TextView
  * Calm, low-dopamine block screen. Plain Android views, no Compose.
  * Actions: return home, or emergency call (dialer always whitelisted).
  * No countdown games, no "unlock early".
+ *
+ * OS-09: attempts lock-task (screen pinning) while shown — without
+ * device-owner provisioning Android may show the pinning prompt or
+ * refuse, so failure is graceful and the shield still stands.
+ * Split-screen/PiP entry exits to Home rather than leaving the
+ * blocked app visible beside/over the shield.
  */
 class ShieldActivity : Activity() {
 
@@ -71,6 +77,11 @@ class ShieldActivity : Activity() {
             text = "Emergency call"
             textSize = 16f
             setOnClickListener {
+                try {
+                    stopLockTask()
+                } catch (_: Exception) {
+                    // Was not in lock task.
+                }
                 startActivity(
                     Intent(Intent.ACTION_DIAL).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -82,12 +93,39 @@ class ShieldActivity : Activity() {
         setContentView(root)
     }
 
+    override fun onResume() {
+        super.onResume()
+        try {
+            startLockTask()
+        } catch (_: Exception) {
+            // Not provisioned for lock task: shield remains a plain
+            // full-screen activity (documented platform limit).
+        }
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode)
+        if (isInMultiWindowMode) goHome()
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode)
+        if (isInPictureInPictureMode) goHome()
+    }
+
     override fun onBackPressed() {
         // Back must not reveal the blocked app underneath.
         goHome()
     }
 
     private fun goHome() {
+        try {
+            stopLockTask()
+        } catch (_: Exception) {
+            // Was not in lock task.
+        }
         startActivity(
             Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_HOME)

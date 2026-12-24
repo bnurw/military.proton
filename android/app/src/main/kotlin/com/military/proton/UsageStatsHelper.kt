@@ -23,15 +23,23 @@ object UsageStatsHelper {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    /** Foreground minutes per package between [startMs] and now. */
+    /**
+     * Foreground minutes per package between [startMs] and [endMs].
+     * Callers pass authoritative (server-anchored) bounds (OS-01); the
+     * wall clock only timestamps the underlying usage buckets, which is
+     * an Android platform limit documented in the audit.
+     */
     fun foregroundMinutes(
-        context: Context, startMs: Long, packages: Set<String>? = null,
+        context: Context,
+        startMs: Long,
+        packages: Set<String>? = null,
+        endMs: Long = System.currentTimeMillis(),
     ): Map<String, Int> {
         if (!hasUsageAccess(context)) return emptyMap()
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE)
             as UsageStatsManager
         val stats = usm.queryUsageStats(
-            UsageStatsManager.INTERVAL_DAILY, startMs, System.currentTimeMillis(),
+            UsageStatsManager.INTERVAL_DAILY, startMs, endMs,
         ) ?: return emptyMap()
         val totals = HashMap<String, Long>()
         for (stat in stats) {
@@ -45,24 +53,35 @@ object UsageStatsHelper {
 
     fun foregroundMinutesToday(
         context: Context, policy: Policy, packages: Set<String>,
-    ): Int = foregroundMinutes(
-        context, dayStartEpochMs(policy.timezoneId), packages,
-    ).values.sum()
+    ): Int {
+        val now = policy.effectiveNowMs(context) ?: return 0
+        return foregroundMinutes(
+            context, dayStartEpochMs(policy.timezoneId, now), packages, now,
+        ).values.sum()
+    }
 
     fun foregroundMinutesWeek(
         context: Context, policy: Policy, packages: Set<String>,
-    ): Int = foregroundMinutes(
-        context, weekStartEpochMs(policy.timezoneId), packages,
-    ).values.sum()
+    ): Int {
+        val now = policy.effectiveNowMs(context) ?: return 0
+        return foregroundMinutes(
+            context, weekStartEpochMs(policy.timezoneId, now), packages, now,
+        ).values.sum()
+    }
 
     /**
-     * Daily + weekly gaming cap state. No gaming packages or no usage
-     * access means caps cannot be proven exceeded — but a zero cap with
-     * gaming packages listed is fully blocked regardless of stats.
+     * Daily + weekly gaming cap state, fail closed (OS-01/OS-04):
+     *  - no authoritative time (reboot without re-sync) => exceeded;
+     *  - usage access revoked => exceeded, so revoking the permission
+     *    locks gaming instead of unlocking it;
+     *  - zero cap with gaming packages listed is fully blocked.
+     * No gaming packages listed means nothing to cap.
      */
     fun gamingCaps(context: Context, policy: Policy): CapState {
         if (policy.gamingPackages.isEmpty()) return CapState(false, false)
-        return evaluateGamingCaps(
+        if (policy.timeFailClosed(context)) return CapState(true, true)
+        return evaluateGamingCapsWithAccess(
+            hasUsageAccess = hasUsageAccess(context),
             minutesToday = foregroundMinutesToday(context, policy, policy.gamingPackages),
             minutesWeek = foregroundMinutesWeek(context, policy, policy.gamingPackages),
             dailyLimitMinutes = policy.gamingDailyLimitMinutes,
@@ -85,8 +104,13 @@ object UsageStatsHelper {
      */
     fun usageBreakdown(context: Context, policy: Policy?): List<AppUsage> {
         val timezoneId = policy?.timezoneId.orEmpty()
-        val today = foregroundMinutes(context, dayStartEpochMs(timezoneId))
-        val week = foregroundMinutes(context, weekStartEpochMs(timezoneId))
+        val now = policy?.effectiveNowMs(context) ?: System.currentTimeMillis()
+        val today = foregroundMinutes(
+            context, dayStartEpochMs(timezoneId, now), null, now,
+        )
+        val week = foregroundMinutes(
+            context, weekStartEpochMs(timezoneId, now), null, now,
+        )
         val gaming = policy?.gamingPackages ?: emptySet()
         return today.entries
             .map { (pkg, minutes) ->

@@ -135,7 +135,9 @@ void main() {
     test('Ramadan mode adds Suhoor before Fajr and Iftar at Maghrib', () {
       final AnchorSchedule schedule = scheduleFor(
         buildContract(seasonalObservance: true),
-        DateTime.utc(2026, 12, 24),
+        // FA-04: Ramadan is calendar-derived (Hijri month 9), not
+        // flag-created year-round.
+        DateTime.utc(2026, 2, 20),
       );
       expect(schedule.flags, contains('ramadan'));
       expect(
@@ -359,6 +361,11 @@ void main() {
           final Map<String, Object?> entry =
               rawExpected! as Map<String, Object?>;
           final String anchorName = entry['anchor_name']! as String;
+          if (anchorName.startsWith('deep_work')) {
+            // Backend anchor-ref placement fixture; Dart placement is
+            // covered by deep-work tests (spec/deep-work.md).
+            continue;
+          }
           final Anchor? anchor = schedule.byId(anchorName);
           expect(
             anchor,

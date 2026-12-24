@@ -35,6 +35,8 @@ class DeviceActivityMonitorExtension: DeviceActivityMonitor {
         // A window ended. Lift only when no other locked window is active
         // right now; the contract itself never changes — only the clock.
         guard activity.rawValue.hasPrefix("locked-") else { return }
+        // Fail-closed time (OS-01) / corrupt policy (OS-05) counts as an
+        // active locked window, so the shield is never lifted here.
         if MilitaryProtonPolicy.load()?.activeLockedWindow() == nil {
             store.shield.applications = nil
             store.shield.applicationCategories = nil

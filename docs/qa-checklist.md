@@ -14,7 +14,10 @@ must pass or be recorded as a known residual with owner sign-off.
       FamilyControls authorization + picker (iOS), each with disclosure
       text before the system screen.
 - [ ] Safety whitelist live from minute one: emergency call, dialer,
-      alarm firing, bank/SMS OTP notification, both emergency contacts.
+      alarm firing, SMS OTP in the default SMS app, ongoing and
+      call/alarm-category notifications, both emergency contacts.
+      Bank-app push OTP behaviour verified and disclosed: it may be
+      suppressed during locked/notification-block windows.
 
 ## Enforcement
 - [ ] Blocked app opens → shield, every time, including from recents,
@@ -25,8 +28,10 @@ must pass or be recorded as a known residual with owner sign-off.
       down from server-verified time, no exit except emergency dialer.
 - [ ] Reels/Shorts surface inside a non-blocked hybrid app → shield
       (Android); whole selected app shields (iOS, documented).
-- [ ] Notifications from blocked apps suppressed in locked windows;
-      whitelist categories arrive; nothing suppressed outside windows.
+- [ ] Notifications suppressed in locked/notification-block windows
+      except ongoing, call/alarm-category and whitelisted packages
+      (dialer, clock/alarm, System UI, default SMS app); nothing
+      suppressed outside windows; notification content never read.
 - [ ] Gaming: usage accrues per gaming app; at 100% daily cap gaming
       apps lock for the rest of the day; weekly cap locks for the rest
       of the week; meters match UsageStats (Android) / threshold
@@ -57,7 +62,9 @@ must pass or be recorded as a known residual with owner sign-off.
       access off/on: app detects on launch, shows repair guide,
       `permission_revoked` logged; contract/streak unaffected.
 - [ ] Device Admin active: uninstall requires deactivation first;
-      deactivation path works; emergency functions unaffected.
+      deactivation path (Settings → Security → Device admin apps)
+      works, is logged as tamper, emergency functions unaffected;
+      admin never locks/wipes the device.
 - [ ] Safe Mode: record behaviour honestly — third-party services do
       not run; contract resumes intact on normal boot. (Residual, by
       OS design; must be stated in store copy.)
@@ -80,6 +87,14 @@ must pass or be recorded as a known residual with owner sign-off.
       scorecards remain readable, new contract can be signed.
 - [ ] Scorecard: consistency %, deep-work/gaming totals, bypass count,
       weakest window — match daily logs exactly.
+
+## Account deletion
+- [ ] Settings/Locked screen → Delete account → typed DELETE deletes
+      account + contract + records server-side; session clears only
+      after server confirmation; enforcement ends on uninstall;
+      offline/failed deletion does not unlock; deletion
+      during an active contract ends progress (disclosed, no
+      keep-account weakening path).
 
 ## Release gates
 - [ ] CI analyze + tests green; SQL ratchet suite green on disposable

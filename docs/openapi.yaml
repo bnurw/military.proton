@@ -39,8 +39,57 @@ paths:
               schema:
                 $ref: '#/components/schemas/Contract'
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403':
+          description: >-
+            Email not verified (EMAIL_NOT_VERIFIED), or a deleted
+            contract is still within its 90-day term and this email/device
+            is under DELETION_COOLDOWN (see DELETE /contracts/account)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '409': { $ref: '#/components/responses/AlreadyExists' }
         '422': { $ref: '#/components/responses/InvalidPolicy' }
+  /contracts/account:
+    delete:
+      summary: Delete own account data (FA-10, P0-5 tombstone)
+      description: |
+        Requires a recent sign-in (auth last_sign_in_at within 10
+        minutes) or returns 403 REAUTH_REQUIRED — reauthenticate first.
+        Deletes the caller's contracts, locked rules, daily anchors,
+        daily logs, contract events and profile immediately; returns a
+        deletion receipt. The auth record itself is removed via
+        Supabase admin/dashboard, whose cascade clears any remainder.
+        Deletion during an active contract is NOT an escape hatch: a
+        minimal tombstone (sha256 of the email, device fingerprint,
+        contract end — no other data) is retained until the deleted
+        contract would have ended, and signing again with the same
+        email or device before then is rejected 403 DELETION_COOLDOWN.
+        This retention is disclosed in the Privacy Policy and Terms.
+      operationId: deleteAccount
+      responses:
+        '200':
+          description: Deletion receipt
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean }
+                  user_id: { type: string, format: uuid }
+                  contracts_deleted: { type: integer }
+                  locked_rules_deleted: { type: integer }
+                  daily_logs_deleted: { type: integer }
+                  contract_events_deleted: { type: integer }
+                  auth_user_deleted: { type: boolean, description: 'false — auth record removal is admin/dashboard scope' }
+                  tombstones_written: { type: integer }
+                  deletion_cooldown_until: { type: ['string', 'null'], format: date-time, description: 'Re-signing with the same email/device is blocked until this time (null when no contract was active)' }
+                  deleted_at_utc: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403':
+          description: REAUTH_REQUIRED — sign in again within 10 minutes before deleting
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /contracts/tighten:
     post:
       summary: Tighten the policy (increase-only)
@@ -129,7 +178,12 @@ paths:
           in: query
           required: false
           schema: { type: string, format: uuid }
-          description: Omit to fetch the caller's ACTIVE contract
+          description: Omit to fetch the caller's ACTIVE contract (or most recent COMPLETED, is_active=false, after day 90 — reads judge elapsed days and auto-complete)
+        - name: device_id
+          in: query
+          required: false
+          schema: { type: string }
+          description: Current device fingerprint; response restore.device_match flags mismatch
       responses:
         '200':
           description: Contract with locked rules and policy projection
@@ -143,9 +197,13 @@ paths:
     post:
       summary: Generate and persist daily anchors for a date range
       description: |
-        Deterministic multi-faith calculation from the locked rule
-        (faith, method, lat/lng, timezone, offsets) plus deep-work blocks
-        placed between spiritual windows. Persistence is idempotent;
+        Server-side only (BE-01): the client supplies contract_id + date
+        range; the Edge Function generates anchors deterministically from
+        the locked rule (faith, method, lat/lng, timezone, offsets) plus
+        deep-work blocks placed between spiritual windows, and persists
+        via the service role. persist_daily_anchors EXECUTE is revoked
+        from authenticated — clients can never inject anchor names,
+        times or is_required flags. Persistence is idempotent;
         an existing anchor never moves (409 ANCHOR_CONFLICT if recomputation
         disagrees by more than 120 seconds).
       operationId: generateAnchors
@@ -189,8 +247,12 @@ paths:
         '422': { $ref: '#/components/responses/InvalidPolicy' }
   /contracts/anchors/complete:
     post:
-      summary: Complete today's anchor (server-stamped)
-      description: No client date/time is accepted; the server clock in the locked timezone decides the day.
+      summary: Complete today's anchor (server-stamped, window-gated)
+      description: |
+        No client date/time is accepted. Today's anchors are generated
+        server-side first, then Postgres rejects completion outside the
+        anchor's [start_utc, end_utc] window with
+        403 OUTSIDE_ANCHOR_WINDOW (BE-02).
       operationId: completeAnchor
       requestBody:
         required: true
@@ -452,7 +514,7 @@ components:
             message: { type: string }
     SignRequest:
       type: object
-      required: [faith_mode, goal, timezone, lat, lng, policy]
+      required: [faith_mode, goal, timezone, lat, lng, policy, device_id]
       properties:
         faith_mode:
           type: string
@@ -463,6 +525,16 @@ components:
         lng: { type: number, minimum: -180, maximum: 180 }
         policy: { $ref: '#/components/schemas/Policy' }
         locked_config: { $ref: '#/components/schemas/LockedConfig' }
+        device_id:
+          type: string
+          minLength: 8
+          maxLength: 200
+          description: |
+            Device fingerprint bound immutably to the contract (BE-03).
+            Signing also requires a verified email
+            (403 EMAIL_NOT_VERIFIED otherwise). Honest ceiling: a new
+            verified email is still a new identity; device binding raises
+            abandonment cost, it does not bind a person.
     Policy:
       type: object
       required: [blocked_apps, notification_windows, deep_work_blocks, strictness, gaming_limit_minutes]
@@ -493,7 +565,12 @@ components:
               label: { type: string, maxLength: 80 }
               window_start_anchor:
                 type: string
-                description: "'fajr+90' (between spiritual windows) or 'minute:540'"
+                description: >-
+                  'fajr+90' (between spiritual windows) or 'minute:540'.
+                  Validated at signing against the faith's anchor
+                  registry; seasonal refs (suhoor/iftar/dhuhr/jumuah)
+                  are valid year-round and resolve Friday/Ramadan-safely.
+                  Unknown or wrong-faith refs are rejected 422.
               window_end_anchor: { type: string, example: 'dhuhr-30' }
               start_minute: { type: integer, minimum: 0, maximum: 1439 }
               end_minute: { type: integer, minimum: 0, maximum: 1439 }
@@ -513,6 +590,15 @@ components:
         block_short_video:
           type: boolean
           description: Short-video (Reels/Shorts) interception; false -> true only, never off again
+        whitelist_apps:
+          type: array
+          maxItems: 50
+          description: >-
+            User-whitelisted packages, locked at signing (equality —
+            any tighten that adds/removes one is rejected 403). Stored
+            in locked_config and returned in the restore policy.
+          items: { type: string }
+          example: [com.example.bank]
     LockedConfig:
       type: object
       description: Immutable signed configuration; defaults filled at signing, never editable after
@@ -529,6 +615,11 @@ components:
             properties:
               name: { type: string }
               phone: { type: string }
+        whitelist_apps:
+          type: array
+          maxItems: 50
+          description: Signed user whitelist (sorted); immutable, equality-ratcheted
+          items: { type: string }
         whitelist:
           type: object
           description: All four categories must stay true forever
@@ -572,6 +663,8 @@ components:
         agreement_hash: { type: string, description: sha256 of canonical contract+rules state }
         strictness: { type: integer, minimum: 1, maximum: 5 }
         version: { type: integer, minimum: 1 }
+        device_id: { type: string, description: Device fingerprint bound at signing }
+        email_verified: { type: boolean }
         locked_config: { $ref: '#/components/schemas/LockedConfig' }
         restore:
           description: Reinstall-restore metadata (projection v2)
@@ -581,6 +674,10 @@ components:
             server_time_utc: { type: string, format: date-time }
             contract_day: { type: integer, minimum: 1, maximum: 90 }
             is_active: { type: boolean }
+            device_id: { type: string }
+            device_match:
+              type: [boolean, 'null']
+              description: Null when no device_id query param was supplied; false flags a different device on restore
         policy:
           description: Derived v2 projection of locked_rules (never stored); includes gaming_apps, gaming_weekly_limit_minutes, block_short_video
           type: object

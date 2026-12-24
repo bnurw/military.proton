@@ -280,3 +280,83 @@ test("Determinism: identical input yields identical output; range covers days", 
     "three distinct dates",
   );
 });
+
+test("FA-06 polar day/night: fixed 06:00/18:00 day, estimated, end>start", () => {
+  for (const dateLocal of ["2026-06-21", "2026-12-21"]) {
+    const anchors = computeDailyAnchors({
+      faithMode: "islam", dateLocal, timezone: "Europe/Oslo",
+      lat: 69.6492, lng: 18.9553,
+      config: { islamMethod: "karachi", asrFactor: 2 },
+    });
+    assert(anchors.length >= 5, `polar ${dateLocal} anchors present`);
+    for (const a of anchors) {
+      assert(a.estimated, `polar ${a.anchorName} estimated`);
+      assert(a.endUtc > a.startUtc, `polar ${a.anchorName} end>start`);
+    }
+    assertEquals(byName(anchors, "maghrib").startLocal, "18:00", "polar sunset fallback");
+    assertEquals(byName(anchors, "dhuhr").startLocal, "12:00", "polar noon fallback");
+  }
+});
+
+test("FA-04 seasonal calendar-derived: suhoor/iftar Ramadan only, lent_fast Lent+fasting only", () => {
+  const base = { ...DHAKA, faithMode: "islam" as const, config: { islamMethod: "karachi" as const, asrFactor: 2 as const, fasting: true } };
+  const eve = computeDailyAnchors({ ...base, dateLocal: "2026-02-17" });
+  const first = computeDailyAnchors({ ...base, dateLocal: "2026-02-18" });
+  // Ramadan 2026 begins 2026-02-18 by the arithmetic calendar (fixture case).
+  if (isRamadan("2026-02-18", "Asia/Dhaka")) {
+    assert(first.some((a) => a.anchorName === "suhoor"), "suhoor in Ramadan");
+    assert(!eve.some((a) => a.anchorName === "suhoor") || isRamadan("2026-02-17", "Asia/Dhaka"),
+      "no suhoor before Ramadan even with fasting locked");
+  }
+  const lent = computeDailyAnchors({ ...LONDON, faithMode: "christianity", dateLocal: "2026-03-01", config: { fasting: true } });
+  assert(lent.some((a) => a.anchorName === "lent_fast" && !a.isRequired), "lent_fast in Lent");
+  const notLent = computeDailyAnchors({ ...LONDON, faithMode: "christianity", dateLocal: "2026-06-01", config: { fasting: true } });
+  assert(!notLent.some((a) => a.anchorName === "lent_fast"), "no lent_fast outside Lent");
+  const noFast = computeDailyAnchors({ ...LONDON, faithMode: "christianity", dateLocal: "2026-03-01", config: {} });
+  assert(!noFast.some((a) => a.anchorName === "lent_fast"), "no lent_fast without fasting locked");
+});
+
+test("FA-05 deep work: collision truncation, equal refs skipped, cap honoured", () => {
+  const input = { ...DHAKA, faithMode: "islam" as const, dateLocal: "2026-12-24", config: { islamMethod: "karachi" as const, asrFactor: 2 as const } };
+  const anchors = computeDailyAnchors(input);
+  const blocks = generateDeepWorkBlocks(input, [
+    { label: "Deep work", windowStartAnchor: "fajr+90", windowEndAnchor: "dhuhr-30", dailyLimitMinutes: 120 },
+    { label: "Collision", windowStartAnchor: "minute:600", windowEndAnchor: "minute:1439", dailyLimitMinutes: null },
+    { label: "Invalid", windowStartAnchor: "minute:600", windowEndAnchor: "minute:600", dailyLimitMinutes: null },
+  ], anchors);
+  assertEquals(blocks.length, 2, "equal start/end block skipped");
+  const collision = byName(blocks, "deep_work_collision");
+  assertEquals(collision.endLocal, byName(anchors, "dhuhr").startLocal,
+    "block truncated at next required anchor");
+});
+
+test("Wave2.1 deep-work refs Friday/Ramadan-safe: dhuhr on Friday, suhoor/iftar outside Ramadan", () => {
+  const cfg = { islamMethod: "karachi" as const, asrFactor: 2 as const };
+  // 2026-12-25 is a Friday: no dhuhr anchor exists, jumuah replaces it.
+  const friday = { ...DHAKA, faithMode: "islam" as const, dateLocal: "2026-12-25", config: cfg };
+  const fridayAnchors = computeDailyAnchors(friday);
+  assert(fridayAnchors.some((a) => a.anchorName === "jumuah"), "jumuah on Friday");
+  assert(!fridayAnchors.some((a) => a.anchorName === "dhuhr"), "no dhuhr on Friday");
+  const fridayBlocks = generateDeepWorkBlocks(friday, [
+    { label: "Morning", windowStartAnchor: "fajr+90", windowEndAnchor: "dhuhr-30", dailyLimitMinutes: 120 },
+  ], fridayAnchors);
+  assertEquals(fridayBlocks.length, 1, "dhuhr ref resolves via jumuah on Friday");
+  // Outside Ramadan there is no suhoor/iftar anchor; refs still resolve
+  // (suhoor = fajr-60, iftar = maghrib) instead of throwing.
+  const plain = { ...DHAKA, faithMode: "islam" as const, dateLocal: "2026-12-24", config: cfg };
+  const plainAnchors = computeDailyAnchors(plain);
+  assert(!plainAnchors.some((a) => a.anchorName === "suhoor"), "no suhoor outside Ramadan");
+  const plainBlocks = generateDeepWorkBlocks(plain, [
+    { label: "Pre-dawn", windowStartAnchor: "suhoor", windowEndAnchor: "fajr", dailyLimitMinutes: 45 },
+    { label: "Evening", windowStartAnchor: "iftar+60", windowEndAnchor: "isha", dailyLimitMinutes: 60 },
+  ], plainAnchors);
+  assertEquals(plainBlocks.length, 2, "suhoor/iftar refs resolve outside Ramadan");
+  // Unknown refs still throw.
+  let threw = false;
+  try {
+    generateDeepWorkBlocks(plain, [
+      { label: "Bad", windowStartAnchor: "not_an_anchor", windowEndAnchor: "isha", dailyLimitMinutes: 30 },
+    ], plainAnchors);
+  } catch { threw = true; }
+  assert(threw, "unknown anchor ref throws");
+});

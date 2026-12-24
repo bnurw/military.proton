@@ -18,6 +18,21 @@
 // fallback: when the sun never reaches a required depression angle
 // (e.g. Fajr 18° in a London summer), the angle/60-of-night rule is used
 // and the anchor is flagged `estimated: true`.
+//
+// UNIFIED SPEC (Wave 2, FA-04/05/06 — Dart engine must match exactly,
+// golden cases in spec/anchor-fixtures.json):
+// - Seasonal anchors are CALENDAR-derived: suhoor/iftar only in Ramadan
+//   (Hijri month 9), lent_fast only in Lent + fasting locked, fast_break
+//   only fasting locked, digital_fast only digital-fast locked. Seasonal
+//   anchors are never required except suhoor/iftar in Ramadan.
+// - Polar guard: sun never crosses horizon -> sunrise 06:00, sunset
+//   18:00, solar noon 12:00 local, every anchor estimated=true, windows
+//   always end>start (clamped to start+30 if degenerate).
+// - Deep work (single algorithm): start=resolve(windowStartAnchor),
+//   end=resolve(windowEndAnchor) wrapping +1440 only if end<start,
+//   capped by dailyLimitMinutes, truncated at the next required anchor
+//   start (collision guard), skipped if <15 usable minutes remain.
+//   Equal start/end with no cap is invalid and skipped, never 24h.
 
 export type FaithMode =
   | "islam"
@@ -93,6 +108,8 @@ export interface DeepWorkRule {
 const DEG = Math.PI / 180;
 
 interface SolarDay {
+  /** True when polar fallback 06:00/18:00/12:00 was substituted. */
+  polarFallback: boolean;
   /** Minutes after contract-local midnight; may fall outside 0..1439. */
   sunrise: number;
   sunset: number;
@@ -204,24 +221,25 @@ function solarDay(input: AnchorInput): SolarDay {
   };
 
   const sunHa = hourAngleMinutes(90.833);
-  // Polar day/night: clamp to a 0/24h day so downstream math stays finite
-  // and every anchor is flagged estimated.
-  const halfDay = Number.isNaN(sunHa.minutes)
-    ? (input.lat * declRad > 0 ? 720 : 0)
-    : sunHa.minutes;
-  const sunrise = solarNoon - halfDay;
-  const sunset = solarNoon + halfDay;
-  const nightMinutes = 1440 - 2 * halfDay;
+  // FA-06 polar guard (unified with Dart): sun never crosses the horizon
+  // -> fixed conventional day 06:00/18:00, noon 12:00, all estimated.
+  const polarFallback = Number.isNaN(sunHa.minutes);
+  const halfDay = polarFallback ? 360 : sunHa.minutes;
+  const sunrise = polarFallback ? 360 : solarNoon - halfDay;
+  const sunset = polarFallback ? 1080 : solarNoon + halfDay;
+  const noon = polarFallback ? 720 : solarNoon;
+  const nightMinutes = 1440 - (sunset - sunrise);
 
   return {
+    polarFallback,
     sunrise,
     sunset,
-    solarNoon,
+    solarNoon: noon,
     depressionTime(angleDeg, morning) {
       const ha = hourAngleMinutes(90 + angleDeg);
-      if (!Number.isNaN(ha.minutes)) {
+      if (!polarFallback && !Number.isNaN(ha.minutes)) {
         return {
-          minutes: morning ? solarNoon - ha.minutes : solarNoon + ha.minutes,
+          minutes: morning ? noon - ha.minutes : noon + ha.minutes,
           estimated: false,
         };
       }
@@ -237,10 +255,10 @@ function solarDay(input: AnchorInput): SolarDay {
         1 / (shadowFactor + Math.tan(Math.abs(latRad - declRad))),
       );
       const ha = hourAngleMinutes(90 - altitudeRad / DEG);
-      if (Number.isNaN(ha.minutes)) {
-        return { minutes: solarNoon + halfDay / 2, estimated: true };
+      if (polarFallback || Number.isNaN(ha.minutes)) {
+        return { minutes: noon + halfDay / 2, estimated: true };
       }
-      return { minutes: solarNoon + ha.minutes, estimated: false };
+      return { minutes: noon + ha.minutes, estimated: false };
     },
   };
 }
@@ -318,6 +336,8 @@ function weekday(dateLocal: string): number {
 
 interface AnchorDef {
   name: string;
+  /** Default true; seasonal display anchors are not streak-deciding. */
+  isRequired?: boolean;
   /** [startLocalMinutes, endLocalMinutes, estimated] */
   window: (s: SolarDay, input: AnchorInput) => [number, number, boolean];
   seasonalMode: (input: AnchorInput) => string;
@@ -426,6 +446,13 @@ const REGISTRY: Record<FaithMode, AnchorDef[]> = {
       // Sandhya Aarti around sunset.
       window: (s) => [s.sunset - 15, s.sunset + 15, false],
     },
+    {
+      name: "fast_break",
+      isRequired: false,
+      applies: (i) => i.config?.fasting === true,
+      seasonalMode: () => "fasting",
+      window: (s) => [s.sunset, s.sunset + 30, false],
+    },
   ],
   christianity: [
     {
@@ -433,6 +460,14 @@ const REGISTRY: Record<FaithMode, AnchorDef[]> = {
       seasonalMode: (i) => christianSeasonal(i),
       // Fixed dawn window (clock-locked, not solar) per spec.
       window: () => [6 * 60, 6 * 60 + 30, false],
+    },
+    {
+      name: "lent_fast",
+      isRequired: false,
+      // Calendar-derived: Lent season AND fasting locked at signing.
+      applies: (i) => i.config?.fasting === true && isLent(i.dateLocal),
+      seasonalMode: (i) => christianSeasonal(i),
+      window: (s) => [s.solarNoon, s.solarNoon + 30, false],
     },
     {
       name: "evening_prayer",
@@ -451,6 +486,13 @@ const REGISTRY: Record<FaithMode, AnchorDef[]> = {
       seasonalMode: (i) => (i.config?.digitalFast ? "digital_fast" : "none"),
       window: (s) => [s.sunset - 30, s.sunset, false],
     },
+    {
+      name: "digital_fast",
+      isRequired: false,
+      applies: (i) => i.config?.digitalFast === true,
+      seasonalMode: () => "digital_fast",
+      window: (s) => [s.sunset, s.sunset + 30, false],
+    },
   ],
   universal: [
     {
@@ -462,6 +504,13 @@ const REGISTRY: Record<FaithMode, AnchorDef[]> = {
       name: "sunset_meditation",
       seasonalMode: (i) => (i.config?.digitalFast ? "digital_fast" : "none"),
       window: (s) => [s.sunset - 30, s.sunset, false],
+    },
+    {
+      name: "digital_fast",
+      isRequired: false,
+      applies: (i) => i.config?.digitalFast === true,
+      seasonalMode: () => "digital_fast",
+      window: (s) => [s.sunset, s.sunset + 30, false],
     },
   ],
 };
@@ -491,7 +540,8 @@ function toAnchor(
 ): DailyAnchor {
   const offset = input.config?.anchorOffsetsMinutes?.[name] ?? 0;
   const start = startMin + offset;
-  const end = endMin + offset;
+  // Invariant: every window ends after it starts (polar/degenerate guard).
+  const end = Math.max(endMin + offset, start + 30);
   return {
     anchorName: name,
     dateLocal: input.dateLocal,
@@ -523,8 +573,8 @@ export function computeDailyAnchors(input: AnchorInput): DailyAnchor[] {
         start,
         end,
         def.seasonalMode(input),
-        true,
-        estimated,
+        def.isRequired ?? true,
+        estimated || solar.polarFallback,
       );
     })
     .sort((a, b) => a.startUtc.localeCompare(b.startUtc));
@@ -559,11 +609,28 @@ export function resolveAnchorRef(
   }
   const match = ANCHOR_REF.exec(ref);
   if (!match) throw new Error(`INVALID_ANCHOR_REF: ${ref}`);
-  const anchor = anchors.find((a) => a.anchorName === match[1]);
-  if (!anchor) throw new Error(`UNKNOWN_ANCHOR_REF: ${ref}`);
-  const [hh, mm] = anchor.startLocal.split(":").map(Number);
+  const startOf = (name: string): number | null => {
+    const found = anchors.find((a) => a.anchorName === name);
+    if (!found) return null;
+    const [hh, mm] = found.startLocal.split(":").map(Number);
+    return hh * 60 + mm;
+  };
+  let base = startOf(match[1]);
+  if (base === null) {
+    // Friday/Ramadan-safe aliases: a ref locked at signing must resolve
+    // every day of the 90, including days its anchor does not occur.
+    // dhuhr<->jumuah share the solar-noon window; suhoor is fajr-60 and
+    // iftar is maghrib outside Ramadan (their in-season definitions).
+    if (match[1] === "dhuhr") base = startOf("jumuah");
+    else if (match[1] === "jumuah") base = startOf("dhuhr");
+    else if (match[1] === "suhoor") {
+      const fajr = startOf("fajr");
+      base = fajr === null ? null : fajr - 60;
+    } else if (match[1] === "iftar") base = startOf("maghrib");
+  }
+  if (base === null) throw new Error(`UNKNOWN_ANCHOR_REF: ${ref}`);
   void input;
-  return hh * 60 + mm + Number(match[2] ?? "0");
+  return base + Number(match[2] ?? "0");
 }
 
 export function generateDeepWorkBlocks(
@@ -571,19 +638,34 @@ export function generateDeepWorkBlocks(
   rules: DeepWorkRule[],
   anchors: DailyAnchor[] = computeDailyAnchors(input),
 ): DailyAnchor[] {
-  return rules.map((rule, index) => {
+  const requiredStarts = anchors
+    .filter((a) => a.isRequired)
+    .map((a) => {
+      const [hh, mm] = a.startLocal.split(":").map(Number);
+      return hh * 60 + mm;
+    })
+    .sort((a, b) => a - b);
+  const blocks: DailyAnchor[] = [];
+  rules.forEach((rule, index) => {
     const start = resolveAnchorRef(rule.windowStartAnchor, anchors, input);
     let end = resolveAnchorRef(rule.windowEndAnchor, anchors, input);
-    if (end <= start) end += 1440; // overnight block wraps past midnight
+    if (end === start && rule.dailyLimitMinutes == null) return; // invalid, never 24h
+    if (end < start) end += 1440; // overnight block wraps past midnight
     if (
       rule.dailyLimitMinutes != null &&
       start + rule.dailyLimitMinutes < end
     ) {
       end = start + rule.dailyLimitMinutes;
     }
+    // Collision guard: never overlap a required anchor window start.
+    for (const anchorStart of requiredStarts) {
+      const candidate = anchorStart <= start ? anchorStart + 1440 : anchorStart;
+      if (candidate > start && candidate < end) end = candidate;
+    }
+    if (end - start < 15) return; // no usable block today, deterministic skip
     const slug = rule.label.toLowerCase().replace(/[^a-z0-9]+/g, "_")
       .replace(/^_+|_+$/g, "") || `block_${index + 1}`;
-    return toAnchor(
+    blocks.push(toAnchor(
       input,
       `deep_work_${slug}`,
       start,
@@ -591,8 +673,9 @@ export function generateDeepWorkBlocks(
       "none",
       false,
       false,
-    );
+    ));
   });
+  return blocks;
 }
 
 /** Anchors + deep-work blocks for a whole date range (inclusive). */

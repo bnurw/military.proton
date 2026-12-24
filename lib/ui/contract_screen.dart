@@ -29,6 +29,7 @@ class ContractScreen extends StatefulWidget {
     required this.onTighten,
     super.key,
     this.auditExport,
+    this.onDeleteAccount,
   });
 
   /// The current signed contract.
@@ -40,12 +41,22 @@ class ContractScreen extends StatefulWidget {
   /// Structured audit log JSON for export, when provided.
   final String Function()? auditExport;
 
+  /// Account deletion handler (FA-10). Returns error or null.
+  final Future<String?> Function()? onDeleteAccount;
+
   @override
   State<ContractScreen> createState() => _ContractScreenState();
 }
 
 class _ContractScreenState extends State<ContractScreen> {
   bool _busy = false;
+  final TextEditingController _deleteController = TextEditingController();
+
+  @override
+  void dispose() {
+    _deleteController.dispose();
+    super.dispose();
+  }
 
   DisciplineContract get _contract => widget.contract;
 
@@ -534,6 +545,55 @@ class _ContractScreenState extends State<ContractScreen> {
                 showAppMessage(context, 'Audit log copied.');
               }
             },
+          ),
+        ],
+        if (widget.onDeleteAccount != null) ...<Widget>[
+          const SectionHeader('Delete account'),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text(
+                  'Deleting your account permanently deletes your '
+                  'account, contract, and all server data. This is '
+                  'account exit under store policy — it is not a way '
+                  'to weaken rules while keeping the account, and it '
+                  'cannot be undone. On-device enforcement ends when '
+                  'you uninstall the app after deletion.',
+                  style: AppType.bodySecondary,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                AppTextField(
+                  controller: _deleteController,
+                  label: 'Type DELETE to confirm',
+                ),
+                SecondaryButton(
+                  label: 'Delete my account permanently',
+                  onPressed: _busy
+                      ? null
+                      : () async {
+                          if (_deleteController.text.trim() !=
+                              deleteAccountPhrase) {
+                            showAppMessage(
+                              context,
+                              'Type DELETE to confirm account deletion.',
+                            );
+                            return;
+                          }
+                          setState(() => _busy = true);
+                          final String? failure =
+                              await widget.onDeleteAccount!();
+                          if (!mounted) {
+                            return;
+                          }
+                          setState(() => _busy = false);
+                          if (failure != null) {
+                            showAppMessage(context, failure);
+                          }
+                        },
+                ),
+              ],
+            ),
           ),
         ],
         const SizedBox(height: AppSpacing.huge),

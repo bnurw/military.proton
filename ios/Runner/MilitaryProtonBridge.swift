@@ -5,6 +5,7 @@ import Foundation
 import ManagedSettings
 import SwiftUI
 import UIKit
+import UserNotifications
 
 /// Flutter bridge for the iOS enforcement layer.
 ///
@@ -51,10 +52,17 @@ final class MilitaryProtonBridge {
                 self.presentPicker(call.arguments, presenter: presenter, result)
             case "openDialer":
                 self.openDialer(call.arguments, result)
-            case "saveSession", "saveDayRecords":
+            case "saveSession", "saveDayRecords",
+                 "saveSyncQueue", "saveDeviceId":
                 self.keychainSave(call.method, call.arguments, result)
-            case "loadSession", "loadDayRecords":
+            case "loadSession", "loadDayRecords",
+                 "loadSyncQueue", "loadDeviceId":
                 result(self.keychainLoad(call.method))
+            case "getMonotonicMillis":
+                // OS-01: Dart pairs this with verified server time.
+                result(Int64(MilitaryProtonPolicy.monotonicMs()))
+            case "getPolicyState":
+                result(self.policyState())
             case "clearSession":
                 self.keychainDelete("saveSession")
                 result(nil)
@@ -66,6 +74,15 @@ final class MilitaryProtonBridge {
             case "getLocation", "getUsageBreakdown":
                 // No iOS equivalent is claimed: usage is Apple-opaque.
                 result(call.method == "getLocation" ? nil : [])
+            case "requestExactAlarm":
+                // No iOS equivalent: DeviceActivity schedules are
+                // system-managed; nothing to grant. Honest no-op.
+                result(nil)
+            case "requestNotifications":
+                UNUserNotificationCenter.current()
+                    .requestAuthorization(options: [.alert, .sound]) { _, _ in
+                        DispatchQueue.main.async { result(nil) }
+                    }
             case "requestAccessibility", "requestNotificationAccess",
                  "requestUsageAccess", "requestOverlay",
                  "requestDeviceAdmin", "requestBatteryExemption":
@@ -87,6 +104,23 @@ final class MilitaryProtonBridge {
             return
         }
         let signed = args["signed"] as? Bool ?? false
+        if let native = args["nativeJson"] as? String {
+            guard let decoded = decodePolicy(native),
+                  decoded.signed == signed,
+                  let gate = ratchetGate(decoded) else {
+                result(FlutterError(
+                    code: "contract_locked",
+                    message: "native layer refused the policy document",
+                    details: nil))
+                return
+            }
+            defaults?.set(json, forKey: MilitaryProtonPolicy.contractKey)
+            defaults?.set(native, forKey: MilitaryProtonPolicy.policyKey)
+            writeMarkerAndAnchor(gate.policy, gate.guardState)
+            scheduleEnforcement()
+            result(nil)
+            return
+        }
         if !signed, MilitaryProtonPolicy.load()?.signed == true {
             result(FlutterError(code: "contract_locked",
                                 message: "an unsigned draft cannot overwrite a signed contract",
@@ -94,15 +128,13 @@ final class MilitaryProtonBridge {
             return
         }
         defaults?.set(json, forKey: MilitaryProtonPolicy.contractKey)
-        if let native = args["nativeJson"] as? String {
-            defaults?.set(native, forKey: MilitaryProtonPolicy.policyKey)
-            scheduleEnforcement()
-        }
         result(nil)
     }
 
     private func clearDraftOnly(_ result: @escaping FlutterResult) {
-        if MilitaryProtonPolicy.load()?.signed == true {
+        if !MilitaryProtonPolicy.provenExpired,
+           MilitaryProtonPolicy.load()?.signed == true
+               || MilitaryProtonPolicy.signedMarkerPresent {
             result(FlutterError(code: "contract_locked",
                                 message: "a signed contract cannot be cleared",
                                 details: nil))
@@ -110,6 +142,12 @@ final class MilitaryProtonBridge {
         }
         defaults?.removeObject(forKey: MilitaryProtonPolicy.contractKey)
         defaults?.removeObject(forKey: MilitaryProtonPolicy.policyKey)
+        if MilitaryProtonPolicy.provenExpired {
+            // P0-4: proven expiry resets marker/guard for next signing.
+            defaults?.removeObject(forKey: MilitaryProtonPolicy.markerKey)
+            defaults?.removeObject(forKey: MilitaryProtonPolicy.guardKey)
+            defaults?.removeObject(forKey: MilitaryProtonPolicy.anchorKey)
+        }
         result(nil)
     }
 
@@ -119,9 +157,173 @@ final class MilitaryProtonBridge {
             result(FlutterError(code: "invalid_args", message: "json required", details: nil))
             return
         }
+        guard let decoded = decodePolicy(json),
+              let gate = ratchetGate(decoded)
+        else {
+            result(FlutterError(
+                code: "contract_locked",
+                message: "native layer refused the policy document",
+                details: nil))
+            return
+        }
         defaults?.set(json, forKey: MilitaryProtonPolicy.policyKey)
+        writeMarkerAndAnchor(gate.policy, gate.guardState)
         scheduleEnforcement()
         result(nil)
+    }
+
+    private func decodePolicy(_ json: String) -> MilitaryProtonPolicy? {
+        guard let data = json.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(MilitaryProtonPolicy.self, from: data)
+    }
+
+    /// Stamp the candidate anchor with native monotonic + boot identity
+    /// so the pair is in one clock domain (OS-01).
+    private func stamped(_ policy: MilitaryProtonPolicy) -> MilitaryProtonPolicy {
+        var candidate = policy
+        if var anchor = candidate.serverTimeAnchor, anchor.isValid {
+            anchor.monotonicMs = MilitaryProtonPolicy.monotonicMs()
+            anchor.bootTimeEpochSec = MilitaryProtonPolicy.bootTimeEpochSec()
+            candidate.serverTimeAnchor = anchor
+        }
+        return candidate
+    }
+
+    /// Native one-way ratchet gate (OS-02/OS-05/P0-2..P0-4):
+    /// signed->signed must be tightening-or-equal; synthetic current
+    /// is a non-baseline (genuine same-contract restore always
+    /// accepted); new time anchors must pass the persisted
+    /// anti-forgery guard.
+    private func ratchetGate(
+        _ parsed: MilitaryProtonPolicy
+    ) -> (policy: MilitaryProtonPolicy,
+          guardState: MilitaryProtonPolicy.TimeAnchorGuardState)? {
+        var candidate = stamped(parsed)
+        let current = MilitaryProtonPolicy.load()
+        var guardState = MilitaryProtonPolicy.loadGuardState()
+        if !guardState.hasAnchor,
+           let seed = current?.serverTimeAnchor ?? MilitaryProtonPolicy.loadAnchorRecord(),
+           seed.isValid {
+            guardState = MilitaryProtonPolicy.TimeAnchorGuardState(
+                lastEffectiveEpochMs: seed.serverEpochMs,
+                cumulativeAccelerationMs: 0,
+                lastServerEpochMs: seed.serverEpochMs,
+                lastMonotonicMs: seed.monotonicMs,
+                lastBootTimeEpochSec: seed.bootTimeEpochSec)
+        }
+        if let current, !current.synthetic,
+           let effective = current.effectiveNowMs {
+            guardState = MilitaryProtonPolicy.observeEffectiveTime(
+                guardState, effective)
+        }
+        if let candidateAnchor = candidate.serverTimeAnchor,
+           candidateAnchor.isValid,
+           candidateAnchor.serverEpochMs > guardState.lastServerEpochMs {
+            let decision = MilitaryProtonPolicy.evaluateTimeAnchor(
+                candidate: candidateAnchor,
+                state: guardState,
+                wallClockMs: Date().timeIntervalSince1970 * 1000,
+                contractStartEpochMs: candidate.contractStartEpochMs,
+                contractEndEpochMs: candidate.contractEndEpochMs)
+            guard decision.accepted else { return nil }
+            guardState = decision.state
+        } else if let currentAnchor = current?.serverTimeAnchor,
+                  currentAnchor.isValid,
+                  candidate.serverTimeAnchor == nil
+                      || !(candidate.serverTimeAnchor?.isValid ?? false)
+                      || (candidate.serverTimeAnchor?.serverEpochMs ?? 0)
+                          <= currentAnchor.serverEpochMs {
+            candidate.serverTimeAnchor = currentAnchor
+        }
+        if let current, current.signed {
+            guard MilitaryProtonPolicy.weakeningViolations(
+                old: current, new: candidate).isEmpty
+            else { return nil }
+            return (candidate, guardState)
+        }
+        if MilitaryProtonPolicy.signedMarkerPresent,
+           !MilitaryProtonPolicy.provenExpired {
+            guard candidate.signed else { return nil }
+            let markerId = MilitaryProtonPolicy.markerContractId
+            if !markerId.isEmpty && candidate.contractId != markerId {
+                return nil
+            }
+            if let markerContacts =
+                MilitaryProtonPolicy.markerEmergencyContacts {
+                let markerPairs = Set(markerContacts.map {
+                    "\($0.phone)|\($0.package)"
+                })
+                let candidatePairs = Set(candidate.emergencyContacts.map {
+                    "\($0.phone)|\($0.package)"
+                })
+                guard markerPairs == candidatePairs else { return nil }
+            }
+        }
+        return (candidate, guardState)
+    }
+
+    private func writeMarkerAndAnchor(
+        _ candidate: MilitaryProtonPolicy,
+        _ guardState: MilitaryProtonPolicy.TimeAnchorGuardState
+    ) {
+        if candidate.signed && !candidate.synthetic {
+            let marker: [String: Any] = [
+                "contractId": candidate.contractId,
+                "contractStartEpochMs": candidate.contractStartEpochMs,
+                "contractEndEpochMs": candidate.contractEndEpochMs,
+                "emergencyContacts": candidate.emergencyContacts.map {
+                    ["phone": $0.phone, "package": $0.package]
+                },
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: marker) {
+                defaults?.set(String(data: data, encoding: .utf8),
+                              forKey: MilitaryProtonPolicy.markerKey)
+            }
+        }
+        if let anchor = candidate.serverTimeAnchor, anchor.isValid {
+            let record: [String: Any] = [
+                "serverEpochMs": anchor.serverEpochMs,
+                "monotonicMs": anchor.monotonicMs,
+                "bootCount": anchor.bootCount,
+                "bootTimeEpochSec": anchor.bootTimeEpochSec,
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: record) {
+                defaults?.set(String(data: data, encoding: .utf8),
+                              forKey: MilitaryProtonPolicy.anchorKey)
+            }
+        }
+        MilitaryProtonPolicy.saveGuardState(guardState)
+    }
+
+    private func policyState() -> [String: Any] {
+        recordCorruptionTamperOnce()
+        return [
+            "signedPolicyPresent": (MilitaryProtonPolicy.signedMarkerPresent
+                && !MilitaryProtonPolicy.provenExpired)
+                || MilitaryProtonPolicy.load()?.signed == true,
+            "policyCorrupt": MilitaryProtonPolicy.policyCorrupt,
+            "restoreRequired": MilitaryProtonPolicy.restoreRequired,
+        ]
+    }
+
+    /// OS-05: record corrupt-signed-policy tamper once per episode.
+    private func recordCorruptionTamperOnce() {
+        guard MilitaryProtonPolicy.policyCorrupt else { return }
+        let fingerprint = MilitaryProtonPolicy.markerContractId
+        if defaults?.string(forKey: "corrupt_tamper_for") == fingerprint {
+            return
+        }
+        defaults?.set(fingerprint, forKey: "corrupt_tamper_for")
+        var events = tamperEvents()
+        events.append([
+            "kind": "force_stop_suspected",
+            "detectedAtEpochMs": Date().timeIntervalSince1970 * 1000,
+            "detail": "signed policy unreadable; restore required",
+        ])
+        if let data = try? JSONSerialization.data(withJSONObject: events) {
+            defaults?.set(String(data: data, encoding: .utf8),
+                          forKey: "tamper_events")
+        }
     }
 
     // MARK: - Status
@@ -131,7 +333,14 @@ final class MilitaryProtonBridge {
             AuthorizationCenter.shared.authorizationStatus == .approved
         let policy = MilitaryProtonPolicy.load()
         let enforcing = authorized && (policy?.isEnforcing ?? false)
+        recordCorruptionTamperOnce()
         return [
+            "policyCorrupt": MilitaryProtonPolicy.policyCorrupt,
+            "restoreRequired": MilitaryProtonPolicy.restoreRequired,
+            "signedPolicyPresent": (MilitaryProtonPolicy.signedMarkerPresent
+                && !MilitaryProtonPolicy.provenExpired)
+                || policy?.signed == true,
+            "timeFailClosed": policy?.timeFailClosed ?? false,
             "authorizationStatus": "\(AuthorizationCenter.shared.authorizationStatus)",
             "accessibilityEnabled": authorized,
             "notificationAccessEnabled": authorized,
@@ -179,8 +388,22 @@ final class MilitaryProtonBridge {
                FamilyActivitySelection.self, from: data) {
             selection = existing
         }
+        let existingSelection = selection
         let picker = FamilyActivityPickerView(selection: selection) { [weak self] picked in
-            if let data = try? PropertyListEncoder().encode(picked) {
+            // OS-03: while a contract is signed, re-selection can only
+            // ADD tokens — previously locked apps/categories/domains are
+            // always unioned back in, never cleared.
+            var merged = picked
+            if MilitaryProtonPolicy.load()?.signed == true
+                || MilitaryProtonPolicy.signedMarkerPresent {
+                merged.applicationTokens.formUnion(
+                    existingSelection.applicationTokens)
+                merged.categoryTokens.formUnion(
+                    existingSelection.categoryTokens)
+                merged.webDomainTokens.formUnion(
+                    existingSelection.webDomainTokens)
+            }
+            if let data = try? PropertyListEncoder().encode(merged) {
                 self?.defaults?.set(data, forKey: key)
             }
             self?.scheduleEnforcement()
@@ -240,8 +463,9 @@ final class MilitaryProtonBridge {
                 events: [DeviceActivityEvent.Name("gaming-weekly-cap"): weeklyEvent])
         }
 
-        // If a locked window is active right now, shield immediately
-        // instead of waiting for the next boundary.
+        // If a locked window is active right now (including fail-closed
+        // time after reboot, OS-01), shield immediately instead of
+        // waiting for the next boundary.
         if policy.activeLockedWindow() != nil,
            let blocked = selection(forKey: MilitaryProtonPolicy.blockedSelectionKey) {
             store.shield.applications = blocked.applicationTokens
@@ -286,7 +510,7 @@ final class MilitaryProtonBridge {
             result(FlutterError(code: "invalid_args", message: "json required", details: nil))
             return
         }
-        let account = method == "saveSession" ? "session" : "day_records"
+        let account = Self.keychainAccount(for: method)
         keychainDelete(method)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -301,7 +525,7 @@ final class MilitaryProtonBridge {
     }
 
     private func keychainLoad(_ method: String) -> String? {
-        let account = method == "loadSession" ? "session" : "day_records"
+        let account = Self.keychainAccount(for: method)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "com.military.proton",
@@ -315,8 +539,17 @@ final class MilitaryProtonBridge {
         return String(data: data, encoding: .utf8)
     }
 
+    private static func keychainAccount(for method: String) -> String {
+        switch method {
+        case "saveSession", "loadSession", "clearSession": return "session"
+        case "saveSyncQueue", "loadSyncQueue": return "sync_queue"
+        case "saveDeviceId", "loadDeviceId": return "device_id"
+        default: return "day_records"
+        }
+    }
+
     private func keychainDelete(_ method: String) {
-        let account = method == "saveSession" ? "session" : "day_records"
+        let account = Self.keychainAccount(for: method)
         SecItemDelete([
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "com.military.proton",

@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 
 import '../data/contract_store.dart';
 import '../domain/anchors.dart';
+import '../domain/auth_session.dart';
 import '../domain/contract.dart';
 import '../foundation/constants.dart';
 import '../foundation/tokens.dart';
@@ -49,6 +50,8 @@ class OnboardingScreen extends StatefulWidget {
     required this.onRestore,
     required this.onFinished,
     super.key,
+    this.onSession,
+    this.store,
   });
 
   /// Signing handler owned by the app root (backend + persistence).
@@ -66,11 +69,99 @@ class OnboardingScreen extends StatefulWidget {
   /// Called after Step 4 (or its explicit-warning skip).
   final VoidCallback onFinished;
 
+  /// Persists a fresh auth session from sign-up/login.
+  final Future<void> Function(String sessionJson)? onSession;
+
+  /// Draft persistence (saveDraft/clearDraftOnly wiring).
+  final ContractStore? store;
+
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
 class _OnboardingScreenState extends State<OnboardingScreen> {
+  @override
+  void initState() {
+    super.initState();
+    _restoreDraft();
+  }
+
+  /// Draft persistence, read side: an unsigned draft saved at Step 2
+  /// (see [_next]) prefills the form after process death, so setup
+  /// genuinely survives restart. A signed policy is never treated as
+  /// a draft — native policy state decides, and any failure to read
+  /// it leaves the form untouched (fail-closed gate lives in main).
+  Future<void> _restoreDraft() async {
+    final ContractStore? store = widget.store;
+    if (store == null) {
+      return;
+    }
+    try {
+      final ({bool signedPolicyPresent, bool restoreRequired}) state =
+          await store.policyState();
+      if (state.signedPolicyPresent || state.restoreRequired) {
+        return;
+      }
+      final DisciplineContract? draft = await store.loadPolicy();
+      if (!mounted || draft == null || _step != 1) {
+        return;
+      }
+      // Never clobber anything the user already typed this session.
+      if (_goalController.text.isNotEmpty ||
+          _latitudeController.text.isNotEmpty) {
+        return;
+      }
+      setState(() {
+        _faithMode = draft.faithMode;
+        _strictness = draft.strictness;
+        _seasonalObservance = draft.seasonalObservance;
+        _islamicMethod = draft.islamicMethod;
+        _hanafiAsr = draft.asrShadowFactor == 2;
+        _gamingLimitMinutes = draft.gamingLimitMinutes;
+        _gamingWeeklyLimitMinutes = draft.gamingWeeklyLimitMinutes;
+        _blockShortVideo = draft.blockShortVideo;
+        _presetApps
+          ..clear()
+          ..addAll(
+            draft.blockedApps.where(socialPresetApps.values.contains),
+          );
+        _blockedAppsController.text = draft.blockedApps
+            .where((String app) => !socialPresetApps.values.contains(app))
+            .join(', ');
+        _gamingAppsController.text = draft.gamingApps.join(', ');
+        _whitelistAppsController.text = draft.whitelistApps.join(', ');
+        _notificationWindows
+          ..clear()
+          ..addAll(draft.notificationBlockWindows);
+        _deepWorkBlocks
+          ..clear()
+          ..addAll(draft.deepWorkBlocks);
+        _goalController.text = draft.goal;
+        _contactOneController.text =
+            draft.emergencyContacts.isNotEmpty
+                ? draft.emergencyContacts.first
+                : '';
+        _contactTwoController.text = draft.emergencyContacts.length > 1
+            ? draft.emergencyContacts[1]
+            : '';
+        _timezoneController.text = draft.timezoneId;
+        _latitudeController.text = draft.latitude.toString();
+        _longitudeController.text = draft.longitude.toString();
+        _offsetController.text = draft.timezoneOffsetMinutes.toString();
+        _locationDetected = true;
+        _timezoneConfirmed = true;
+        _locationNote = 'Draft restored from your last setup session. '
+            'Review every value — it all locks at signing.';
+      });
+    } on ContractStoreException {
+      // Unreadable draft: start clean in the form. A signed-but-
+      // unreadable policy never reaches here (restore gate in main).
+      return;
+    } on FormatException {
+      return;
+    }
+  }
+
   int _step = 1;
   FaithMode _faithMode = FaithMode.islam;
   int _strictness = 3;
@@ -88,6 +179,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   int _deepWorkDurationMinutes = 90;
   final List<DeepWorkBlock> _deepWorkBlocks = <DeepWorkBlock>[];
   bool _agreementAccepted = false;
+  bool _timezoneConfirmed = false;
+  bool _locationDetected = false;
   bool _signing = false;
   bool _locating = false;
   String? _error;
@@ -99,14 +192,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final TextEditingController _gamingAppsController = TextEditingController();
   final TextEditingController _contactOneController = TextEditingController();
   final TextEditingController _contactTwoController = TextEditingController();
-  final TextEditingController _timezoneController =
-      TextEditingController(text: 'Asia/Dhaka');
-  final TextEditingController _latitudeController =
-      TextEditingController(text: '23.8103');
+  // FA-11: no hardcoded city defaults. Location must be detected or
+  // entered manually and confirmed; (0, 0) is rejected.
+  final TextEditingController _cityController = TextEditingController();
+  final TextEditingController _timezoneController = TextEditingController();
+  final TextEditingController _latitudeController = TextEditingController();
   final TextEditingController _longitudeController =
-      TextEditingController(text: '90.4125');
-  final TextEditingController _offsetController =
-      TextEditingController(text: '360');
+      TextEditingController();
+  final TextEditingController _offsetController = TextEditingController();
+  final TextEditingController _whitelistAppsController =
+      TextEditingController();
   final TextEditingController _signingController = TextEditingController();
 
   @override
@@ -116,6 +211,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _gamingAppsController.dispose();
     _contactOneController.dispose();
     _contactTwoController.dispose();
+    _cityController.dispose();
+    _whitelistAppsController.dispose();
     _timezoneController.dispose();
     _latitudeController.dispose();
     _longitudeController.dispose();
@@ -137,6 +234,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Set<String> get _gamingApps => _parseApps(_gamingAppsController.text);
+
+  Set<String> get _whitelistApps =>
+      _parseApps(_whitelistAppsController.text);
 
   List<String> get _emergencyContacts {
     return <String>[
@@ -177,7 +277,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       errors.add('Timezone offset must be minutes in -720..840.');
     }
     if (_timezoneController.text.trim().isEmpty) {
-      errors.add('Timezone is required (e.g. Asia/Dhaka).');
+      errors.add('Enter your IANA timezone (e.g. Europe/London).');
+    }
+    if (!_timezoneConfirmed) {
+      errors.add('Confirm the timezone is yours — it locks at signing.');
+    }
+    if (!_locationDetected && _cityController.text.trim().isEmpty) {
+      errors.add(
+        'Detect your location or enter your city with coordinates.',
+      );
+    }
+    if (latitude == 0 && longitude == 0) {
+      errors.add('Coordinates (0, 0) are not a real location.');
     }
     if (_deepWorkBlocks.isEmpty) {
       errors.add('Add at least one deep-work block.');
@@ -195,6 +306,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         blockedApps: _blockedApps,
         gamingLimitMinutes: _gamingLimitMinutes,
         gamingApps: _gamingApps,
+        whitelistApps: _whitelistApps,
         gamingWeeklyLimitMinutes: _gamingWeeklyLimitMinutes,
         blockShortVideo: _blockShortVideo,
         notificationBlockWindows: _notificationWindows,
@@ -231,6 +343,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _locationNote = 'Location unavailable or not permitted. '
             'Enter latitude/longitude manually — they lock at signing.';
       } else {
+        _locationDetected = true;
         _latitudeController.text = location.latitude.toStringAsFixed(4);
         _longitudeController.text = location.longitude.toStringAsFixed(4);
         _locationNote = 'Location detected. It locks at signing so '
@@ -264,6 +377,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       _signing = false;
       _error = failure;
       if (failure == null) {
+        widget.store?.clearDraftOnly();
         _step = 4;
       }
     });
@@ -271,8 +385,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   void _next() {
     final List<String> errors = <String>[];
+    if (_step == 1) {
+      // FA-11 gate before leaving location step.
+      final double? lat = double.tryParse(_latitudeController.text.trim());
+      final double? lng =
+          double.tryParse(_longitudeController.text.trim());
+      if (lat == null || lng == null || (lat == 0 && lng == 0)) {
+        errors.add(
+          'Detect your location or enter real city coordinates first.',
+        );
+      }
+      if (_timezoneController.text.trim().isEmpty ||
+          !_timezoneConfirmed) {
+        errors.add('Enter and confirm your IANA timezone.');
+      }
+    }
     if (_step == 2) {
-      _buildContract(errors);
+      final DisciplineContract? draft = _buildContract(errors);
+      if (draft != null && errors.isEmpty) {
+        // Persist unsigned draft so setup survives process death.
+        widget.store?.saveDraft(draft);
+      }
     }
     if (errors.isNotEmpty) {
       setState(() => _error = errors.join('\n'));
@@ -322,6 +455,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         return LoginScreen(
                           backend: widget.backend,
                           onRestore: widget.onRestore,
+                          onSession: widget.onSession,
                         );
                       },
                     ),
@@ -417,14 +551,30 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ],
       const SizedBox(height: AppSpacing.md),
       AppTextField(
+        controller: _cityController,
+        label: 'Your city (if entering coordinates manually)',
+        hint: 'e.g. London',
+      ),
+      AppTextField(
         controller: _timezoneController,
         label: 'IANA timezone',
-        hint: 'Asia/Dhaka',
+        hint: 'e.g. Europe/London',
+      ),
+      CheckboxListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('This is my timezone and location'),
+        subtitle: const Text(
+          'Anchor times derive from these and lock at signing.',
+        ),
+        value: _timezoneConfirmed,
+        onChanged: (bool? value) {
+          setState(() => _timezoneConfirmed = value ?? false);
+        },
       ),
       AppTextField(
         controller: _offsetController,
         label: 'UTC offset in minutes',
-        hint: '360 for UTC+6',
+        hint: 'e.g. 60 for UTC+1',
         keyboardType: TextInputType.number,
       ),
       AppTextField(
@@ -507,6 +657,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         hint: 'com.example.game',
         helperText: 'Caps apply to their combined foreground time.',
         maxLines: 3,
+      ),
+      const SectionHeader('Always-allowed apps (signing only)'),
+      AppTextField(
+        controller: _whitelistAppsController,
+        label: 'Whitelist package names, one per line',
+        hint: 'com.example.banking',
+        helperText: 'Chosen only now and locked at signing — '
+            'whitelist can never be widened later.',
+        maxLines: 2,
       ),
       RuleRow(
         label: 'Maximum gaming per day',
@@ -659,9 +818,33 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   List<Widget> _stepThree() {
     final List<String> errors = <String>[];
     final DisciplineContract? contract = _buildContract(errors);
+    final SigningReadiness readiness = widget.backend.signingReadiness;
     return <Widget>[
       const Text('The binding agreement', style: AppType.title),
       const SizedBox(height: AppSpacing.md),
+      // UI-01/UI-07: warn BEFORE signing, not after a silent
+      // local-only fallback. Signing stays disabled until ready.
+      if (readiness != SigningReadiness.ready) ...<Widget>[
+        ErrorBanner(signingBlockedMessage(readiness)),
+        const SizedBox(height: AppSpacing.md),
+        SecondaryButton(
+          label: 'Create account / log in',
+          onPressed: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (BuildContext context) {
+                  return LoginScreen(
+                    backend: widget.backend,
+                    onRestore: widget.onRestore,
+                    onSession: widget.onSession,
+                  );
+                },
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: AppSpacing.md),
+      ],
       const ErrorBanner(
         'Rules can ONLY be tightened, NEVER weakened or time-shifted for 90 days',
       ),
@@ -774,7 +957,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       PrimaryButton(
         label: 'Sign the 90-day contract',
         busy: _signing,
-        onPressed: _sign,
+        onPressed:
+            readiness == SigningReadiness.ready ? _sign : null,
       ),
     ];
   }

@@ -391,6 +391,19 @@ String formatMinute(int minuteOfDay) {
   return '$hours:$minutes';
 }
 
+/// Contract-local calendar date (UTC date-only value) containing the
+/// UTC instant [utcInstant] under a fixed [timezoneOffsetMinutes].
+///
+/// This is the one conversion used at signing, restore, and day
+/// rollover, so a backend `start_date_utc` (local midnight expressed
+/// in UTC) maps back to the same local date it was derived from —
+/// Dhaka +6: Dec 23 18:00Z is Dec 24 local, not Dec 23 (FA-01).
+DateTime contractLocalDate(DateTime utcInstant, int timezoneOffsetMinutes) {
+  final DateTime shifted =
+      utcInstant.toUtc().add(Duration(minutes: timezoneOffsetMinutes));
+  return DateTime.utc(shifted.year, shifted.month, shifted.day);
+}
+
 /// The signed 90-day discipline contract.
 ///
 /// All fields are final and all collections are unmodifiable copies.
@@ -412,6 +425,7 @@ class DisciplineContract {
     required Set<String> blockedApps,
     required this.gamingLimitMinutes,
     Set<String> gamingApps = const <String>{},
+    Set<String> whitelistApps = const <String>{},
     int? gamingWeeklyLimitMinutes,
     this.blockShortVideo = false,
     required List<BlockWindow> notificationBlockWindows,
@@ -436,6 +450,11 @@ class DisciplineContract {
         ),
         gamingApps = Set<String>.unmodifiable(
           gamingApps
+              .map((String app) => app.trim().toLowerCase())
+              .where((String app) => app.isNotEmpty),
+        ),
+        whitelistApps = Set<String>.unmodifiable(
+          whitelistApps
               .map((String app) => app.trim().toLowerCase())
               .where((String app) => app.isNotEmpty),
         ),
@@ -495,6 +514,18 @@ class DisciplineContract {
     if (latitude < -90 || latitude > 90) {
       throw ArgumentError.value(latitude, 'latitude', 'must be in -90..90');
     }
+    if (latitude == 0 && longitude == 0) {
+      throw ArgumentError(
+        'coordinates (0, 0) are not a real location; '
+        'detect GPS or enter your city coordinates (FA-11)',
+      );
+    }
+    if (this.whitelistApps.intersection(this.blockedApps).isNotEmpty ||
+        this.whitelistApps.intersection(this.gamingApps).isNotEmpty) {
+      throw ArgumentError(
+        'whitelistApps cannot overlap blocked or gaming apps',
+      );
+    }
     if (longitude < -180 || longitude > 180) {
       throw ArgumentError.value(
         longitude,
@@ -533,6 +564,7 @@ class DisciplineContract {
       blockedApps: _requireStringList(json, 'blockedApps').toSet(),
       gamingLimitMinutes: _requireInt(json, 'gamingLimitMinutes'),
       gamingApps: _optionalStringList(json, 'gamingApps').toSet(),
+      whitelistApps: _optionalStringList(json, 'whitelistApps').toSet(),
       gamingWeeklyLimitMinutes:
           _optionalInt(json, 'gamingWeeklyLimitMinutes'),
       blockShortVideo: _optionalBool(json, 'blockShortVideo') ?? false,
@@ -569,7 +601,9 @@ class DisciplineContract {
   /// The user's stated 90-day goal, locked at signing.
   final String goal;
 
-  /// First contract day (UTC date, time discarded).
+  /// First contract day: the contract-LOCAL calendar date, stored as
+  /// a date-only value. Epoch boundaries derive via [startInstantUtc]
+  /// / [endInstantUtc] using the locked timezone offset.
   final DateTime startDate;
 
   /// Package names / bundle identifiers of blocked apps (lowercase).
@@ -583,6 +617,11 @@ class DisciplineContract {
   /// Package names categorised as gaming. The ratchet only allows this
   /// set to grow; the daily/weekly caps apply to their combined usage.
   final Set<String> gamingApps;
+
+  /// User-selected always-allowed apps, chosen ONLY at signing and
+  /// locked thereafter (adding later would be a weakening path).
+  /// Safety whitelist (dialer/alarm/OTP) is separate and fixed native.
+  final Set<String> whitelistApps;
 
   /// Maximum gaming minutes allowed per week. May only decrease.
   /// Defaults to seven times the daily cap for pre-Phase-2 contracts.
@@ -643,9 +682,47 @@ class DisciplineContract {
   /// Monotonic policy version; +1 per accepted tightening.
   final int version;
 
-  /// The day after the final contract day (exclusive end).
+  /// The day after the final contract day (exclusive end), as a
+  /// contract-local calendar date stored date-only.
   DateTime get endDateExclusive {
     return startDate.add(const Duration(days: contractLengthDays));
+  }
+
+  /// UTC instant of contract-local midnight on day 1 (FA-01).
+  ///
+  /// [startDate] is the contract-LOCAL calendar date. The backend
+  /// derives day 1 from local midnight in the locked timezone, so the
+  /// epoch boundary is local midnight converted to UTC — never UTC
+  /// midnight of the stored date (that shifted enforcement by the
+  /// full timezone offset: early unlock west of UTC, late unlock east).
+  DateTime get startInstantUtc {
+    return startDate.subtract(Duration(minutes: timezoneOffsetMinutes));
+  }
+
+  /// UTC instant of contract-local midnight on day 91: enforcement
+  /// stops exactly here, in every timezone (FA-01).
+  DateTime get endInstantUtc {
+    return endDateExclusive
+        .subtract(Duration(minutes: timezoneOffsetMinutes));
+  }
+
+  /// Epoch milliseconds of [startInstantUtc] for the native layer.
+  int get contractStartEpochMs => startInstantUtc.millisecondsSinceEpoch;
+
+  /// Epoch milliseconds of [endInstantUtc] for the native layer.
+  int get contractEndEpochMs => endInstantUtc.millisecondsSinceEpoch;
+
+  /// Whether [utcInstant] is inside [day1 local midnight, day91 local
+  /// midnight).
+  bool isActiveAtUtc(DateTime utcInstant) {
+    final DateTime utc = utcInstant.toUtc();
+    return !utc.isBefore(startInstantUtc) && utc.isBefore(endInstantUtc);
+  }
+
+  /// Contract-local calendar date (date-only) containing [utcInstant]
+  /// under this contract's locked offset.
+  DateTime localDateOfUtc(DateTime utcInstant) {
+    return contractLocalDate(utcInstant, timezoneOffsetMinutes);
   }
 
   /// The final (90th) contract day.
@@ -692,6 +769,19 @@ class DisciplineContract {
     return blockedApps.contains(packageName.trim().toLowerCase());
   }
 
+  /// Strictness behaviour (Wave 2): level 4+ locks the FULL backend
+  /// anchor window; level 5 also silences notifications all day and
+  /// forces short-video blocking. Below 4 the anchor lock is capped
+  /// (see policy_adapter). Raising strictness therefore changes
+  /// enforcement, not just a label.
+  bool get fullAnchorLock => strictness >= 4;
+
+  /// Whether strictness forces all-day notification silence.
+  bool get allDayNotificationBlock => strictness >= 5;
+
+  /// Effective short-video blocking incl. strictness 5 forcing.
+  bool get effectiveBlockShortVideo => blockShortVideo || strictness >= 5;
+
   /// Whether [packageName] is categorised as gaming.
   bool isGamingApp(String packageName) {
     return gamingApps.contains(packageName.trim().toLowerCase());
@@ -722,6 +812,7 @@ class DisciplineContract {
       blockedApps: blockedApps ?? this.blockedApps,
       gamingLimitMinutes: gamingLimitMinutes ?? this.gamingLimitMinutes,
       gamingApps: gamingApps ?? this.gamingApps,
+      whitelistApps: whitelistApps,
       gamingWeeklyLimitMinutes:
           gamingWeeklyLimitMinutes ?? this.gamingWeeklyLimitMinutes,
       blockShortVideo: blockShortVideo ?? this.blockShortVideo,
@@ -746,6 +837,7 @@ class DisciplineContract {
   Map<String, Object?> toJson() {
     final List<String> sortedApps = blockedApps.toList()..sort();
     final List<String> sortedGamingApps = gamingApps.toList()..sort();
+    final List<String> sortedWhitelist = whitelistApps.toList()..sort();
     return <String, Object?>{
       'id': id,
       'faithMode': faithMode.name,
@@ -755,6 +847,7 @@ class DisciplineContract {
       'blockedApps': sortedApps,
       'gamingLimitMinutes': gamingLimitMinutes,
       'gamingApps': sortedGamingApps,
+      'whitelistApps': sortedWhitelist,
       'gamingWeeklyLimitMinutes': gamingWeeklyLimitMinutes,
       'blockShortVideo': blockShortVideo,
       'notificationBlockWindows': notificationBlockWindows
@@ -789,6 +882,7 @@ class DisciplineContract {
         _setEquals(other.blockedApps, blockedApps) &&
         other.gamingLimitMinutes == gamingLimitMinutes &&
         _setEquals(other.gamingApps, gamingApps) &&
+        _setEquals(other.whitelistApps, whitelistApps) &&
         other.gamingWeeklyLimitMinutes == gamingWeeklyLimitMinutes &&
         other.blockShortVideo == blockShortVideo &&
         _listEquals(
@@ -819,6 +913,7 @@ class DisciplineContract {
       Object.hashAllUnordered(blockedApps),
       gamingLimitMinutes,
       Object.hashAllUnordered(gamingApps),
+      Object.hashAllUnordered(whitelistApps),
       gamingWeeklyLimitMinutes,
       blockShortVideo,
       Object.hashAll(notificationBlockWindows),

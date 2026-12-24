@@ -168,7 +168,7 @@ void main() {
       }
       expect(
         projection['contractEndEpochMs'],
-        contract.endDateExclusive.millisecondsSinceEpoch,
+        contract.contractEndEpochMs, // FA-01 local-midnight boundary
       );
       final List<Object?> blockWindows =
           projection['blockWindows']! as List<Object?>;

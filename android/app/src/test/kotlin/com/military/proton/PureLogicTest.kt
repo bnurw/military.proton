@@ -111,4 +111,540 @@ class PureLogicTest {
         val deepWork = LockedWindow(540, 660, "Deep Work", "deep_work")
         assertTrue(deepWork.contains(600))
     }
+
+    // ---- Wave 1 regression tests (Phase 4 audit P0s) ----
+
+    private fun signedPolicy(
+        blocked: Set<String> = setOf("com.instagram.android"),
+        gaming: Set<String> = setOf("com.example.game"),
+        whitelist: Set<String> = emptySet(),
+        blockWindows: List<BlockWindow> = listOf(BlockWindow(0, 0, "All day")),
+        notifWindows: List<BlockWindow> = listOf(BlockWindow(1320, 360, "Night")),
+        locked: List<LockedWindow> =
+            listOf(LockedWindow(300, 360, "Fajr", "anchor")),
+        dailyCap: Int = 30,
+        weeklyCap: Int = 150,
+        shortVideo: Boolean = true,
+        startEpochMs: Long = 1_797_049_600_000L,
+        endEpochMs: Long = 1_804_825_600_000L,
+        strictness: Int = 3,
+        contractDay: Int = 12,
+        anchor: ServerTimeAnchor? =
+            ServerTimeAnchor(1_798_000_000_000L, 1_000_000L, bootCount = 7),
+        contacts: List<EmergencyContact> = listOf(
+            EmergencyContact("Maa", "+8801000000000", "com.whatsapp"),
+        ),
+    ): Policy = Policy(
+        signed = true,
+        contractId = "contract-1",
+        contractDay = contractDay,
+        anchorName = "Fajr",
+        contractStartEpochMs = startEpochMs,
+        contractEndEpochMs = endEpochMs,
+        timezoneId = "Asia/Dhaka",
+        strictness = strictness,
+        blockedPackages = blocked,
+        gamingPackages = gaming,
+        whitelistPackages = whitelist,
+        blockWindows = blockWindows,
+        notificationBlockWindows = notifWindows,
+        lockedWindows = locked,
+        gamingDailyLimitMinutes = dailyCap,
+        gamingWeeklyLimitMinutes = weeklyCap,
+        blockShortVideo = shortVideo,
+        emergencyContacts = contacts,
+        serverTimeAnchor = anchor,
+    )
+
+    @Test
+    fun os01ClockJumpIgnoredAndRebootFailsClosed() {
+        val anchor = ServerTimeAnchor(
+            serverEpochMs = 1_798_000_000_000L,
+            monotonicMs = 1_000_000L,
+            bootCount = 7,
+        )
+        // 10 real minutes later: effective time advances 10 minutes,
+        // regardless of what the wall clock says (it is not an input).
+        assertEquals(
+            1_798_000_600_000L,
+            effectiveNowMs(anchor, 1_600_000L, bootCountNow = 7),
+        )
+        // Reboot: boot count changed -> unknown time -> fail closed.
+        assertNull(effectiveNowMs(anchor, 50_000L, bootCountNow = 8))
+        // Monotonic went backwards (reboot, boot count unknown).
+        assertNull(effectiveNowMs(anchor, 500_000L, bootCountNow = -1))
+        // No anchor at all -> fail closed.
+        assertNull(effectiveNowMs(null, 1_600_000L, bootCountNow = 7))
+        assertNull(
+            effectiveNowMs(
+                ServerTimeAnchor(0L, 0L), 1_600_000L, bootCountNow = 7,
+            ),
+        )
+    }
+
+    @Test
+    fun os02EveryWeakeningRejected() {
+        val old = signedPolicy()
+        fun rejected(new: Policy) =
+            assertTrue(policyWeakeningViolations(old, new).isNotEmpty())
+        rejected(signedPolicy(blocked = emptySet()))
+        rejected(signedPolicy(gaming = emptySet()))
+        rejected(signedPolicy(whitelist = setOf("com.instagram.android")))
+        rejected(signedPolicy(blockWindows = listOf(BlockWindow(600, 660, ""))))
+        rejected(signedPolicy(blockWindows = emptyList()))
+        rejected(signedPolicy(notifWindows = listOf(BlockWindow(1380, 360, ""))))
+        rejected(signedPolicy(locked = listOf(LockedWindow(310, 360, "Fajr", "anchor"))))
+        rejected(signedPolicy(locked = emptyList()))
+        rejected(signedPolicy(dailyCap = 31))
+        rejected(signedPolicy(weeklyCap = 151))
+        rejected(signedPolicy(shortVideo = false))
+        rejected(signedPolicy(endEpochMs = 1_804_825_599_999L))
+        rejected(signedPolicy(endEpochMs = 0L))
+        rejected(signedPolicy(startEpochMs = 1_797_049_600_001L))
+        rejected(signedPolicy(strictness = 2))
+        rejected(signedPolicy(contractDay = 11))
+        rejected(signedPolicy(anchor = null))
+        // Anchor jumped 1 day forwards with only 1h monotonic elapsed.
+        rejected(
+            signedPolicy(
+                anchor = ServerTimeAnchor(
+                    1_798_000_000_000L + 86_400_000L, 1_000_000L + 3_600_000L, 7,
+                ),
+            ),
+        )
+        // Anchor moved backwards.
+        rejected(
+            signedPolicy(
+                anchor = ServerTimeAnchor(
+                    1_798_000_000_000L - 3_600_000L, 1_000_000L + 3_600_000L, 7,
+                ),
+            ),
+        )
+        // Unsigned replacement.
+        rejected(old.copy(signed = false))
+        // Different contract.
+        rejected(old.copy(contractId = "contract-2"))
+    }
+
+    @Test
+    fun os02TighteningAndEqualAccepted() {
+        val old = signedPolicy()
+        assertTrue(isPolicyTighteningOrEqual(old, signedPolicy()))
+        assertTrue(
+            isPolicyTighteningOrEqual(
+                old,
+                signedPolicy(
+                    blocked = setOf("com.instagram.android", "com.tiktok"),
+                    gaming = setOf("com.example.game", "com.example.game2"),
+                    notifWindows = listOf(BlockWindow(1260, 420, "Night+")),
+                    locked = listOf(LockedWindow(290, 370, "Fajr", "anchor")),
+                    dailyCap = 10,
+                    weeklyCap = 60,
+                    strictness = 5,
+                    anchor = ServerTimeAnchor(
+                        1_798_000_000_000L + 3_600_000L,
+                        1_000_000L + 3_600_000L,
+                        7,
+                    ),
+                ),
+            ),
+        )
+        // Next contract day: locked windows legitimately recomputed
+        // (anchor drift) — coverage not enforced across days.
+        assertTrue(
+            isPolicyTighteningOrEqual(
+                old,
+                signedPolicy(
+                    contractDay = 13,
+                    locked = listOf(LockedWindow(301, 361, "Fajr", "anchor")),
+                    anchor = ServerTimeAnchor(
+                        1_798_000_000_000L + 86_400_000L,
+                        1_000_000L + 86_400_000L,
+                        7,
+                    ),
+                ),
+            ),
+        )
+        // After reboot the pure ratchet alone cannot check anchor
+        // continuity; evaluateTimeAnchor (P0-2, persisted guard) is
+        // the gate that rejects this jump — see p02 test.
+        assertTrue(
+            isPolicyTighteningOrEqual(
+                old,
+                signedPolicy(
+                    anchor = ServerTimeAnchor(
+                        1_798_100_000_000L, 120_000L, bootCount = 8,
+                    ),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun os04UsageRevokedCapExceeded() {
+        val revoked = evaluateGamingCapsWithAccess(
+            hasUsageAccess = false,
+            minutesToday = 0, minutesWeek = 0,
+            dailyLimitMinutes = 30, weeklyLimitMinutes = 150,
+        )
+        assertTrue(revoked.exceeded)
+        assertTrue(revoked.dailyExceeded)
+        assertTrue(revoked.weeklyExceeded)
+        val granted = evaluateGamingCapsWithAccess(
+            hasUsageAccess = true,
+            minutesToday = 0, minutesWeek = 0,
+            dailyLimitMinutes = 30, weeklyLimitMinutes = 150,
+        )
+        assertFalse(granted.exceeded)
+    }
+
+    @Test
+    fun os04TamperDedupeOncePerEpisode() {
+        assertEquals(
+            setOf("usage access disabled"),
+            newlyRevokedPermissions(emptySet(), setOf("usage access disabled")),
+        )
+        // Still revoked next sweep: no duplicate.
+        assertTrue(
+            newlyRevokedPermissions(
+                setOf("usage access disabled"),
+                setOf("usage access disabled"),
+            ).isEmpty(),
+        )
+        // Restored then revoked again: records again.
+        assertEquals(
+            setOf("usage access disabled"),
+            newlyRevokedPermissions(emptySet(), setOf("usage access disabled")),
+        )
+    }
+
+    @Test
+    fun os05RestoreRequiredResolution() {
+        assertTrue(isRestoreRequired(signedMarkerPresent = true, policyReadable = false))
+        assertFalse(isRestoreRequired(signedMarkerPresent = true, policyReadable = true))
+        assertFalse(isRestoreRequired(signedMarkerPresent = false, policyReadable = false))
+    }
+
+    @Test
+    fun os02WindowCoverageOvernightAndSplit() {
+        val night = listOf(BlockWindow(1320, 360, "Night"))
+        assertTrue(windowsCover(night, listOf(BlockWindow(1260, 420, ""))))
+        assertFalse(windowsCover(night, listOf(BlockWindow(1320, 300, ""))))
+        // Split windows can jointly cover.
+        assertTrue(
+            windowsCover(
+                listOf(BlockWindow(600, 720, "")),
+                listOf(BlockWindow(600, 660, ""), BlockWindow(660, 720, "")),
+            ),
+        )
+        assertFalse(
+            windowsCover(
+                listOf(BlockWindow(600, 720, "")),
+                listOf(BlockWindow(600, 660, ""), BlockWindow(661, 720, "")),
+            ),
+        )
+    }
+
+    @Test
+    fun os16PolicyCacheInvalidation() {
+        assertTrue(policyCacheValid(100, 500, 90, 100, 500, 90))
+        assertFalse(policyCacheValid(100, 500, 90, 101, 500, 90)) // mtime
+        assertFalse(policyCacheValid(100, 500, 90, 100, 501, 90)) // length
+        assertFalse(policyCacheValid(100, 500, 90, 100, 500, 91)) // anchor
+    }
+
+    @Test
+    fun os17TamperEpisodeDedupe() {
+        val t = 1_000_000L
+        assertTrue(shouldRecordTamper(null, null, 0, "clock_tamper", "x", t))
+        assertFalse(
+            shouldRecordTamper("clock_tamper", "x", t, "clock_tamper", "x", t + 60_000),
+        )
+        assertTrue(
+            shouldRecordTamper("clock_tamper", "x", t, "clock_tamper", "y", t + 60_000),
+        )
+        assertTrue(
+            shouldRecordTamper(
+                "clock_tamper", "x", t, "clock_tamper", "x",
+                t + 6L * 60 * 60 * 1000,
+            ),
+        )
+    }
+
+    @Test
+    fun os11RollingLockedWindows() {
+        val windows = listOf(LockedWindow(300, 360, "Fajr", "anchor"))
+        assertEquals(windows, rolledLockedWindows(windows, 5, 5))
+        assertEquals(windows, rolledLockedWindows(windows, 5, 12)) // Dart absent
+        assertEquals(windows, rolledLockedWindows(windows, 5, 90))
+        assertTrue(rolledLockedWindows(windows, 5, 91).isEmpty())
+        assertTrue(rolledLockedWindows(windows, 5, 4).isEmpty())
+        // Contract day math, Dhaka: start 2026-12-24 local midnight.
+        val start = dayStartEpochMs("Asia/Dhaka", 1_798_000_000_000L)
+        assertEquals(1, contractDayAt(start, "Asia/Dhaka", start + 3600_000))
+        assertEquals(10, contractDayAt(start, "Asia/Dhaka", start + 9L * 86_400_000))
+        assertEquals(0, contractDayAt(start, "Asia/Dhaka", start - 1))
+    }
+
+    @Test
+    fun os12NotificationSpoofRule() {
+        // Blocked app spoofing alarm category inside locked window.
+        assertTrue(
+            shouldSuppressNotification(
+                "com.instagram.android", "alarm", false,
+                isWhitelisted = false, isSystemPackage = false,
+                isBlockedOrGaming = true,
+                suppressAllWindow = true, notificationWindow = true,
+            ),
+        )
+        // Genuine system alarm survives.
+        assertFalse(
+            shouldSuppressNotification(
+                "com.sec.android.app.clockpackage", "alarm", false,
+                isWhitelisted = true, isSystemPackage = true,
+                isBlockedOrGaming = false,
+                suppressAllWindow = true, notificationWindow = true,
+            ),
+        )
+        // Ongoing from gaming app inside notification window.
+        assertTrue(
+            shouldSuppressNotification(
+                "com.example.game", null, true,
+                isWhitelisted = false, isSystemPackage = false,
+                isBlockedOrGaming = true,
+                suppressAllWindow = false, notificationWindow = true,
+            ),
+        )
+        // Ongoing media outside windows survives; whitelist always wins.
+        assertFalse(
+            shouldSuppressNotification(
+                "com.example.game", null, true,
+                isWhitelisted = false, isSystemPackage = false,
+                isBlockedOrGaming = true,
+                suppressAllWindow = false, notificationWindow = false,
+            ),
+        )
+        assertFalse(
+            shouldSuppressNotification(
+                "com.google.android.apps.messaging", null, false,
+                isWhitelisted = true, isSystemPackage = false,
+                isBlockedOrGaming = false,
+                suppressAllWindow = true, notificationWindow = true,
+            ),
+        )
+    }
+
+    @Test
+    fun os15OemWhitelistMatch() {
+        assertTrue(OemSafetyPackages.isSafetyPackage("com.sec.android.app.clockpackage"))
+        assertTrue(OemSafetyPackages.isSafetyPackage("com.miui.clock"))
+        assertTrue(OemSafetyPackages.isSafetyPackage("com.coloros.alarmclock"))
+        assertTrue(OemSafetyPackages.isSafetyPackage("com.samsung.android.dialer"))
+        assertTrue(OemSafetyPackages.isSafetyPackage("com.android.emergency"))
+        assertFalse(OemSafetyPackages.isSafetyPackage("com.instagram.android"))
+        assertFalse(OemSafetyPackages.isSafetyPackage("com.android.settings"))
+        assertTrue(
+            OemSafetyPackages.isMessagingPackage("com.google.android.apps.messaging"),
+        )
+    }
+
+    // ---- Wave 2.1 regression tests ----
+
+    @Test
+    fun p02TimeAnchorForgeryRejected() {
+        val start = 1_797_049_600_000L
+        val end = start + 90L * 86_400_000L
+        val wall = 1_798_000_000_000L
+        // First anchor: future forgery, wall disagreement, out of bounds.
+        assertFalse(
+            evaluateTimeAnchor(
+                ServerTimeAnchor(wall + 301_000L, 1_000_000L, 7),
+                TimeAnchorGuardState(), wall, start, end,
+            ).accepted,
+        )
+        assertFalse(
+            evaluateTimeAnchor(
+                ServerTimeAnchor(end, 1_000_000L, 7),
+                TimeAnchorGuardState(), wall, start, end,
+            ).accepted,
+        )
+        assertFalse(
+            evaluateTimeAnchor(
+                ServerTimeAnchor(start - 301_000L, 1_000_000L, 7),
+                TimeAnchorGuardState(), start - 301_000L, start, end,
+            ).accepted,
+        )
+        val first = evaluateTimeAnchor(
+            ServerTimeAnchor(wall, 1_000_000L, 7),
+            TimeAnchorGuardState(), wall, start, end,
+        )
+        assertTrue(first.accepted)
+        // Rewind below last effective.
+        assertFalse(
+            evaluateTimeAnchor(
+                ServerTimeAnchor(wall - 301_000L, 1_060_000L, 7),
+                first.state, wall, start, end,
+            ).accepted,
+        )
+        // Cumulative acceleration: +200s accepted once, second +200s
+        // exceeds the single persisted 300s budget.
+        val accel1 = evaluateTimeAnchor(
+            ServerTimeAnchor(wall + 200_000L, 1_000_000L, 7),
+            first.state, wall + 200_000L, start, end,
+        )
+        assertTrue(accel1.accepted)
+        assertEquals(200_000L, accel1.state.cumulativeAccelerationMs)
+        assertFalse(
+            evaluateTimeAnchor(
+                ServerTimeAnchor(wall + 400_000L, 1_000_000L, 7),
+                accel1.state, wall + 400_000L, start, end,
+            ).accepted,
+        )
+        // Reboot does not reset the budget: jump beyond uptime rejected.
+        assertFalse(
+            evaluateTimeAnchor(
+                ServerTimeAnchor(wall + 86_400_000L, 120_000L, 8),
+                accel1.state, wall + 86_400_000L, start, end,
+            ).accepted,
+        )
+        // Legitimate monotonic advance accepted, no acceleration charged.
+        val legit = evaluateTimeAnchor(
+            ServerTimeAnchor(wall + 3_600_000L, 4_600_000L, 7),
+            first.state, wall + 3_600_000L, start, end,
+        )
+        assertTrue(legit.accepted)
+        assertEquals(0L, legit.state.cumulativeAccelerationMs)
+        assertEquals(
+            wall + 3_600_000L, legit.state.lastEffectiveEpochMs,
+        )
+    }
+
+    @Test
+    fun p03EmergencyContactInjectionRejected() {
+        val old = signedPolicy()
+        // Package injection via a new/changed contact pair.
+        assertTrue(
+            policyWeakeningViolations(
+                old,
+                signedPolicy(
+                    contacts = listOf(
+                        EmergencyContact(
+                            "Maa", "+8801000000000", "com.instagram.android",
+                        ),
+                    ),
+                ),
+            ).isNotEmpty(),
+        )
+        // Added second contact whitelisting another package.
+        assertTrue(
+            policyWeakeningViolations(
+                old,
+                signedPolicy(
+                    contacts = listOf(
+                        EmergencyContact(
+                            "Maa", "+8801000000000", "com.whatsapp",
+                        ),
+                        EmergencyContact(
+                            "X", "+8801999999999", "com.instagram.android",
+                        ),
+                    ),
+                ),
+            ).isNotEmpty(),
+        )
+        // Removal / phone change rejected; name-only change accepted.
+        assertTrue(
+            policyWeakeningViolations(
+                old, signedPolicy(contacts = emptyList()),
+            ).isNotEmpty(),
+        )
+        assertTrue(
+            isPolicyTighteningOrEqual(
+                old,
+                signedPolicy(
+                    contacts = listOf(
+                        EmergencyContact(
+                            "Mother", "+8801000000000", "com.whatsapp",
+                        ),
+                    ),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun p04SyntheticRestoreAlwaysAcceptedSameContract() {
+        val synthetic = signedPolicy(
+            blocked = emptySet(), gaming = emptySet(),
+            blockWindows = emptyList(), notifWindows = emptyList(),
+            locked = emptyList(), dailyCap = 0, weeklyCap = 0,
+            shortVideo = false, strictness = 0, contractDay = 0,
+            contacts = emptyList(), anchor = null,
+        ).copy(synthetic = true)
+        // Genuine restore: caps/windows/contacts all differ from the
+        // synthetic zeros — still accepted, synthetic is no baseline.
+        assertTrue(
+            policyWeakeningViolations(synthetic, signedPolicy()).isEmpty(),
+        )
+        // Different contract / unsigned / synthetic candidate rejected.
+        assertTrue(
+            policyWeakeningViolations(
+                synthetic, signedPolicy().copy(contractId = "contract-2"),
+            ).isNotEmpty(),
+        )
+        assertTrue(
+            policyWeakeningViolations(
+                synthetic, signedPolicy().copy(signed = false),
+            ).isNotEmpty(),
+        )
+        assertTrue(
+            policyWeakeningViolations(
+                signedPolicy(), signedPolicy().copy(synthetic = true),
+            ).isNotEmpty(),
+        )
+    }
+
+    @Test
+    fun os02ResidualDayAndEndBounds() {
+        val old = signedPolicy() // day 12, anchor on day 12
+        // Day increment beyond authoritative date rejected.
+        assertTrue(
+            policyWeakeningViolations(
+                old,
+                signedPolicy(
+                    contractDay = 13, locked = emptyList(),
+                ),
+            ).isNotEmpty(),
+        )
+        // Locked windows erased on proven day increment accepted.
+        assertTrue(
+            isPolicyTighteningOrEqual(
+                old,
+                signedPolicy(
+                    contractDay = 13,
+                    locked = emptyList(),
+                    anchor = ServerTimeAnchor(
+                        1_798_000_000_000L + 86_400_000L,
+                        1_000_000L + 86_400_000L, 7,
+                    ),
+                ),
+            ),
+        )
+        // End pushed beyond start + 90d + 1d rejected.
+        assertTrue(
+            policyWeakeningViolations(
+                old,
+                signedPolicy(
+                    endEpochMs = 1_797_049_600_000L + 92L * 86_400_000L,
+                ),
+            ).isNotEmpty(),
+        )
+        assertTrue(
+            isPolicyTighteningOrEqual(
+                old,
+                signedPolicy(
+                    endEpochMs = 1_797_049_600_000L + 91L * 86_400_000L,
+                ),
+            ),
+        )
+    }
 }

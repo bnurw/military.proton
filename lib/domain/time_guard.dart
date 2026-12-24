@@ -340,3 +340,94 @@ class BypassAttempt {
         'drift ${drift.inSeconds}s)';
   }
 }
+
+/// Canonical attestation payload, byte-identical to the server-time
+/// Edge Function's `canonicalPayload`. One format, both sides.
+String attestationCanonicalPayload({
+  required String serverTimeUtc,
+  required int epochMs,
+  required String timezoneId,
+  required String localTime,
+  required int utcOffsetSeconds,
+  required String nonce,
+}) {
+  return <String>[
+    'ratchet90-time-v1',
+    serverTimeUtc,
+    '$epochMs',
+    timezoneId,
+    localTime,
+    '$utcOffsetSeconds',
+    nonce,
+  ].join('|');
+}
+
+/// Live authoritative-time state for the app (FA-02/OS-01).
+///
+/// Wraps a [TimeGuard] once a verified attestation arrives. Before
+/// that — or after drift/reboot invalidates it — [isTrusted] is
+/// false and every completion/lock decision fails closed: the device
+/// wall clock is never promoted to authority.
+class AuthoritativeTime {
+  /// Creates an untrusted state (no attestation yet).
+  AuthoritativeTime.untrusted() : _guard = null, _evaluation = null;
+
+  /// Creates a trusted state from a verified [attestation] evaluated
+  /// against the device clock at receipt.
+  AuthoritativeTime.fromAttestation(
+    ServerTimeAttestation attestation, {
+    required DateTime deviceNow,
+    required int monotonicMillis,
+  })  : _guard = TimeGuard(attestation),
+        _evaluation = TimeGuard(attestation).evaluate(
+          deviceNow: deviceNow,
+          monotonicMillis: monotonicMillis,
+        );
+
+  final TimeGuard? _guard;
+  final TimeEvaluation? _evaluation;
+
+  /// Whether a verified attestation anchors time right now.
+  bool get hasAttestation => _guard != null;
+
+  /// The receipt-time drift evaluation, when attested.
+  TimeEvaluation? get evaluation => _evaluation;
+
+  /// Fail-closed signal: true only with an attestation whose drift
+  /// was within tolerance. Drift beyond tolerance, no attestation,
+  /// or a monotonic reset all read untrusted.
+  bool get isTrusted => _evaluation?.isTrusted ?? false;
+
+  /// Authoritative UTC now from monotonic elapsed time — advances
+  /// with the monotonic clock, never frozen at fetch instant, never
+  /// moved by wall-clock changes. Null when untrusted or when the
+  /// monotonic clock reset (reboot) since attestation.
+  DateTime? authoritativeUtc(int monotonicMillis) {
+    final TimeGuard? guard = _guard;
+    if (guard == null || !isTrusted) {
+      return null;
+    }
+    try {
+      return guard.authoritativeUtc(monotonicMillis);
+    } on StateError {
+      return null;
+    }
+  }
+
+  /// Projection payload for the native layer: last verified server
+  /// epoch paired with the monotonic reading at receipt, so native
+  /// enforcement derives now the same way (OS-01). Null when no
+  /// attestation has been verified — native must then fail closed
+  /// on its last anchor, never trust the wall clock.
+  Map<String, Object?>? get serverTimeAnchor {
+    final TimeGuard? guard = _guard;
+    if (guard == null) {
+      return null;
+    }
+    return <String, Object?>{
+      'serverEpochMs':
+          guard.attestation.serverUtc.millisecondsSinceEpoch,
+      'monotonicMs': guard.attestation.monotonicMillisAtReceipt,
+    };
+  }
+}

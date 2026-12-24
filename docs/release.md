@@ -79,11 +79,17 @@ verification is enabled). Unset = local-only build (no server contract).
 Google Play:
 1. Play Console app (`com.military.proton`), production track.
 2. Declarations per `docs/store-compliance.md`: AccessibilityService
-   core-functionality declaration with disclosure video/text,
-   notification-listener disclosure, exact-alarm use case,
-   foreground-service type, data-safety form, account-deletion path.
-3. Privacy policy URL (host `docs/privacy-policy.md` text; replace the
-   contact placeholder first). Target API level per current Play rules.
+   core-functionality declaration with disclosure video/text
+   (`canRetrieveWindowContent=true`, window-state + content-changed
+   events — declare exactly as shipped), notification-listener
+   disclosure (including bank-app push OTP suppression),
+   `SCHEDULE_EXACT_ALARM` use case, no foreground service,
+   data-safety form (including exact setup coordinates and
+   faith-mode data), in-app account-deletion path
+   (Settings/Locked screen, typed DELETE).
+3. Privacy policy URL (host `docs/privacy-policy.md` text as-is;
+   support contact is the store-listing contact channel). Target API
+   level per current Play rules.
 4. Closed testing with real devices across OEMs before production
    rollout; accessibility blockers are review-sensitive — expect a
    human review round.

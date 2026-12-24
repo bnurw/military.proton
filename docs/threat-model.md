@@ -74,7 +74,8 @@ breaking the contract requires a deliberate, visible, consequential act
 - **Residual:** anchor completions recorded offline can only be submitted on
   reconnect, and the server stamps submission time, so an offline completion
   claimed for yesterday cannot be backdated. Users are told anchors need a
-  connection to count; the whitelist (calls, alarms, OTP) never needs one.
+  connection to count; the whitelist (calls, alarms, default SMS app)
+  never needs one.
 
 ### 6. Root / jailbreak / modified client
 - **Attack:** patch the app, hook the platform channel, forge policy cache,
@@ -108,10 +109,27 @@ breaking the contract requires a deliberate, visible, consequential act
   OTP/alarm whitelist to make the phone unusable and justify abandoning.
 - **Mitigation:** emergency contacts (max 2) and whitelist categories are
   locked at signing; validation rejects any whitelist category set to
-  `false`; the native layer always allows emergency calls, dialer, alarms
-  and OTP regardless of policy.
+  `false`; the native layer always allows emergency calls, dialer, alarms,
+  ongoing/call/alarm-category notifications and the default SMS app
+  (SMS OTPs) regardless of policy. A bank app's own push OTP is not
+  whitelisted and can be suppressed in locked/notification windows —
+  a usability/safety disclosure, not a loophole: widening the whitelist
+  to arbitrary "bank" packages would be one.
 - **Residual:** the user chooses the two contacts at signing, before the
   contract binds. Onboarding copy must make the consequence explicit.
+
+### 9. Account deletion as escape
+- **Attack:** delete the account mid-contract to end enforcement.
+- **Mitigation:** deletion is deliberately possible (store policy and
+  user rights require it) but it is an account exit, not a weakening
+  path: Settings/Locked screen + typed DELETE, server deletes account,
+  contract, rules and records together, the local session clears only
+  after server confirmation, and on-device enforcement ends on
+  uninstall. An offline or failed deletion does not silently unlock
+  the device.
+- **Residual:** a determined user can delete the account and start over
+  as a new identity, losing all progress. That is the honest,
+  consequential exit the design intends to leave open.
 
 ## Out of scope
 

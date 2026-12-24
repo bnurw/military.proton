@@ -19,10 +19,16 @@
 //   POST /contracts/metrics           record today's deep-work/gaming mins
 //   POST /contracts/streak/evaluate   judge elapsed days, return streak
 //   GET  /contracts/scorecard         ?contract_id=... weekly scorecards
+//   DELETE /contracts/account         delete own discipline data (FA-10)
 // Signed server-time attestation lives in the separate server-time function.
 //
-// No secrets are hardcoded: SUPABASE_URL / SUPABASE_ANON_KEY are injected
-// by the Supabase runtime. The service-role key is never used here.
+// No secrets are hardcoded: SUPABASE_URL / SUPABASE_ANON_KEY /
+// SUPABASE_SERVICE_ROLE_KEY are injected by the Supabase runtime into the
+// Edge Function environment only — never shipped to clients. The service
+// role is used for exactly one thing (BE-01): persisting server-generated
+// anchors, after ownership was verified with the caller's own JWT.
+// Clients can never call persist_daily_anchors themselves (EXECUTE
+// revoked from authenticated in Postgres).
 import {
   computeAnchorRange,
   type AnchorConfig,
@@ -34,7 +40,7 @@ const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
 };
 
 interface ApiError {
@@ -61,6 +67,16 @@ function mapDbError(message: string): Response {
     case "RATCHET_VIOLATION":
     case "APPEND_ONLY":
       return fail(403, "CONTRACT_LOCKED_NO_WEAKENING", message);
+    case "OUTSIDE_ANCHOR_WINDOW":
+      return fail(403, "OUTSIDE_ANCHOR_WINDOW", message);
+    case "EMAIL_NOT_VERIFIED":
+      return fail(403, "EMAIL_NOT_VERIFIED", message);
+    case "DELETION_COOLDOWN":
+      return fail(403, "DELETION_COOLDOWN", message);
+    case "REAUTH_REQUIRED":
+      return fail(403, "REAUTH_REQUIRED", message);
+    case "PERSIST_FORBIDDEN":
+      return fail(403, "PERSIST_FORBIDDEN", message);
     case "ANCHOR_CONFLICT":
       return fail(409, "ANCHOR_CONFLICT", message);
     case "VERSION_CONFLICT":
@@ -83,6 +99,7 @@ function mapDbError(message: string): Response {
 interface Caller {
   userId: string;
   authHeader: string;
+  lastSignInAt: string | null;
 }
 
 function env(name: string): string {
@@ -104,9 +121,16 @@ async function authenticate(req: Request): Promise<Caller | Response> {
     },
   });
   if (!res.ok) return fail(401, "UNAUTHENTICATED", "invalid or expired token");
-  const user = (await res.json()) as { id?: string };
+  const user = (await res.json()) as {
+    id?: string;
+    last_sign_in_at?: string | null;
+  };
   if (!user.id) return fail(401, "UNAUTHENTICATED", "invalid token");
-  return { userId: user.id, authHeader };
+  return {
+    userId: user.id,
+    authHeader,
+    lastSignInAt: user.last_sign_in_at ?? null,
+  };
 }
 
 /** Call a Postgres RPC as the caller (RLS + auth.uid() apply). */
@@ -120,6 +144,42 @@ async function rpc<T>(
     headers: {
       apikey: env("SUPABASE_ANON_KEY"),
       Authorization: caller.authHeader,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(args),
+  });
+  const text = await res.text();
+  let parsed: unknown = null;
+  try {
+    parsed = text ? JSON.parse(text) : null;
+  } catch {
+    parsed = null;
+  }
+  if (!res.ok) {
+    const message = (parsed as { message?: string } | null)?.message ??
+      `rpc ${fn} failed (${res.status})`;
+    return mapDbError(message);
+  }
+  return parsed as T;
+}
+
+/** BE-01: server-internal RPC as service role (anchor persistence only).
+ * Fails loudly if the runtime did not inject the key — never falls back
+ * to the caller's token, which Postgres would reject anyway. */
+async function serviceRpc<T>(
+  fn: string,
+  args: Record<string, unknown>,
+): Promise<T | Response> {
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!key) {
+    return fail(500, "SERVER_MISCONFIGURED",
+      "SUPABASE_SERVICE_ROLE_KEY is not configured for anchor persistence");
+  }
+  const res = await fetch(`${env("SUPABASE_URL")}/rest/v1/rpc/${fn}`, {
+    method: "POST",
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(args),
@@ -240,7 +300,10 @@ async function handleGenerateAnchors(
     to,
     deepWorkRules,
   );
-  const persisted = await rpc(caller, "persist_daily_anchors", {
+  // Ownership was verified above via get_contract with the caller's JWT;
+  // anchors were generated here from the locked contract fields. The
+  // client supplied only contract_id + date range (BE-01).
+  const persisted = await serviceRpc("persist_daily_anchors", {
     p_contract_id: contractId,
     p_anchors: anchors.map((a) => ({
       date_local: a.dateLocal,
@@ -265,9 +328,13 @@ async function handler(req: Request): Promise<Response> {
   try {
     if (req.method === "GET" && (route === "/contract" || route === "/active")) {
       const contractId = url.searchParams.get("contract_id");
+      const deviceId = url.searchParams.get("device_id");
       const result = contractId
-        ? await rpc(caller, "get_contract", { p_contract_id: contractId })
-        : await rpc(caller, "get_active_contract", {});
+        ? await rpc(caller, "get_contract", {
+            p_contract_id: contractId,
+            p_device_id: deviceId,
+          })
+        : await rpc(caller, "get_active_contract", { p_device_id: deviceId });
       return isResponse(result) ? result : json(result);
     }
     if (req.method === "GET" && route === "/scorecard") {
@@ -277,6 +344,26 @@ async function handler(req: Request): Promise<Response> {
         p_contract_id: contractId,
       });
       return isResponse(result) ? result : json({ contract_id: contractId, scorecards: result });
+    }
+    if (req.method === "DELETE" && route === "/account") {
+      // FA-10 + P0-5: deletion is immediate and total, but requires a
+      // RECENT sign-in (reauth): the RPC cannot verify a password, so
+      // the Edge checks auth last_sign_in_at within 10 minutes. A
+      // tombstone (hashed email + device + contract end) survives and
+      // blocks re-signing until the deleted contract would have ended.
+      const lastSignIn = caller.lastSignInAt
+        ? Date.parse(caller.lastSignInAt)
+        : NaN;
+      if (!Number.isFinite(lastSignIn) ||
+          Date.now() - lastSignIn > 10 * 60 * 1000) {
+        return fail(403, "REAUTH_REQUIRED",
+          "sign in again (within 10 minutes) before deleting your account");
+      }
+      // Deletes the caller's contracts/rules/anchors/logs/events/
+      // profile and returns a receipt. The auth record itself is removed
+      // via Supabase admin/dashboard (cascade clears any remainder).
+      const result = await rpc(caller, "delete_account", {});
+      return isResponse(result) ? result : json(result);
     }
     if (req.method !== "POST") {
       return fail(404, "NOT_FOUND", `no route ${req.method} ${route}`);
@@ -294,6 +381,7 @@ async function handler(req: Request): Promise<Response> {
           p_lng: body.lng,
           p_policy: body.policy,
           p_locked_config: body.locked_config ?? {},
+          p_device_id: body.device_id ?? null,
         });
         return isResponse(result) ? result : json(result, 201);
       }
@@ -328,6 +416,27 @@ async function handler(req: Request): Promise<Response> {
         if (isResponse(contractId)) return contractId;
         const anchorName = requireString(body, "anchor_name");
         if (isResponse(anchorName)) return anchorName;
+        // BE-02: ensure today's server-generated windows exist, then let
+        // Postgres enforce [start_utc, end_utc] against the server clock.
+        const contract = await rpc<ContractView>(caller, "get_contract", {
+          p_contract_id: contractId,
+          p_device_id: body.device_id ?? null,
+        });
+        if (isResponse(contract)) return contract;
+        const todayLocal = new Intl.DateTimeFormat("en-CA", {
+          timeZone: contract.timezone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date());
+        const generated = await handleGenerateAnchors(caller, {
+          contract_id: contractId,
+          from_date_local: todayLocal,
+          to_date_local: todayLocal,
+        });
+        if (isResponse(generated) && generated.status !== 200) {
+          return generated;
+        }
         const result = await rpc(caller, "complete_anchor", {
           p_contract_id: contractId,
           p_anchor_name: anchorName,

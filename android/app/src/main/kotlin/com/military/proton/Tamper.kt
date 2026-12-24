@@ -20,6 +20,35 @@ object TamperQueue {
     @Synchronized
     fun record(context: Context, kind: String, detail: String) {
         if (PolicyStore.load(context)?.signed != true) return
+        // OS-17: episode dedupe for every kind — repeats of the same
+        // kind+detail within 6 h are one episode, recorded once.
+        val prefs = context.getSharedPreferences(
+            "military_proton_state", Context.MODE_PRIVATE,
+        )
+        val now = System.currentTimeMillis()
+        if (!shouldRecordTamper(
+                prefs.getString("tamper_last_kind", null),
+                prefs.getString("tamper_last_detail", null),
+                prefs.getLong("tamper_last_at", 0L),
+                kind, detail, now,
+            )
+        ) return
+        prefs.edit()
+            .putString("tamper_last_kind", kind)
+            .putString("tamper_last_detail", detail)
+            .putLong("tamper_last_at", now)
+            .apply()
+        recordForce(context, kind, detail)
+    }
+
+    /**
+     * Append without the signed-policy check. For callers that already
+     * know a signed contract exists (corrupt-policy path in PolicyStore,
+     * where load() itself is the failing operation — checking again
+     * would recurse).
+     */
+    @Synchronized
+    fun recordForce(context: Context, kind: String, detail: String) {
         val event = TamperEvent(kind, System.currentTimeMillis(), detail)
         try {
             queueFile(context).appendText(event.toJsonLine() + "\n")
@@ -41,6 +70,14 @@ object TamperQueue {
 
     @Synchronized
     fun clear(context: Context) {
+        // Drained by Dart: reset episode state so a NEW occurrence of
+        // the same tamper records again.
+        context.getSharedPreferences("military_proton_state", Context.MODE_PRIVATE)
+            .edit()
+            .remove("tamper_last_kind")
+            .remove("tamper_last_detail")
+            .remove("tamper_last_at")
+            .apply()
         try {
             queueFile(context).delete()
         } catch (_: Exception) {
@@ -87,8 +124,9 @@ object TamperQueue {
 
 /**
  * Clock / timezone change receiver. Changing the device clock does not
- * unlock anything (windows are minutes-of-day in the contract timezone
- * and the server re-derives time), but the attempt is logged.
+ * unlock anything: enforcement time comes only from the server-time
+ * anchor + monotonic clock (OS-01), never the wall clock. The attempt
+ * is still logged.
  * TIME_SET is not delivered to manifest receivers on modern Android for
  * all OEMs; the worker also compares timezone/clock drift periodically.
  */
@@ -101,6 +139,13 @@ class TamperReceiver : BroadcastReceiver() {
             Intent.ACTION_TIMEZONE_CHANGED -> TamperQueue.record(
                 context, TamperKind.TIMEZONE_CHANGE,
                 "timezone changed to ${java.util.TimeZone.getDefault().id}",
+            )
+            // OS-06: shade quick-settings cannot be blocked, but an
+            // airplane-mode toggle during a contract is detected and
+            // logged. Authoritative time means it unlocks nothing.
+            Intent.ACTION_AIRPLANE_MODE_CHANGED -> TamperQueue.record(
+                context, TamperKind.PERMISSION_REVOKED,
+                "airplane mode toggled during contract",
             )
         }
         WindowAlarmScheduler.reschedule(context)

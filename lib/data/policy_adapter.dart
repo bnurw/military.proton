@@ -92,7 +92,8 @@ Map<String, Object?> backendPolicy(DisciplineContract contract) {
     'gaming_limit_minutes': contract.gamingLimitMinutes,
     'gaming_apps': sortedGamingApps,
     'gaming_weekly_limit_minutes': contract.gamingWeeklyLimitMinutes,
-    'block_short_video': contract.blockShortVideo,
+    'block_short_video': contract.effectiveBlockShortVideo,
+    'whitelist_apps': contract.whitelistApps.toList()..sort(),
   };
 }
 
@@ -119,26 +120,94 @@ Map<String, Object?> backendLockedConfig(DisciplineContract contract) {
       'alarms': true,
       'otp': true,
     },
+    'whitelist_apps': contract.whitelistApps.toList()..sort(),
     'islam_method': contract.islamicMethod.name,
     'asr_factor': contract.asrShadowFactor,
-    'fasting':
-        contract.faithMode == FaithMode.hindu && contract.seasonalObservance,
+    // FA-04: the backend canonical locked_config preserves exactly
+    // `fasting` + `digital_fast`, and its anchor engine reads
+    // `fasting` for Ramadan Suhoor/Iftar (Islam), Hindu fast break,
+    // and Lent fast (Christianity). Send seasonal observance in that
+    // form for every faith, or Islam/Christian seasonal choices are
+    // silently dropped at signing and lost on restore.
+    'fasting': contract.faithMode != FaithMode.buddhistUniversal &&
+        contract.seasonalObservance,
     'digital_fast': contract.faithMode == FaithMode.buddhistUniversal &&
         contract.seasonalObservance,
+    'seasonal_observance': contract.seasonalObservance,
   };
 }
 
 /// Request body for `POST /functions/v1/contracts/sign`.
-Map<String, Object?> signContractRequestBody(DisciplineContract contract) {
+///
+/// [deviceId] is the persisted device fingerprint: the backend binds
+/// contract activation to the verified account + this device, so
+/// abandoning the account does not orphan the contract (BE-03).
+Map<String, Object?> signContractRequestBody(
+  DisciplineContract contract, {
+  String deviceId = '',
+}) {
   return <String, Object?>{
     'faith_mode': backendFaithMode(contract.faithMode),
     'goal': contract.goal,
     'timezone': contract.timezoneId,
     'lat': contract.latitude,
     'lng': contract.longitude,
+    'device_id': deviceId,
     'policy': backendPolicy(contract),
     'locked_config': backendLockedConfig(contract),
   };
+}
+
+/// Contract-local calendar date as `YYYY-MM-DD` for API payloads.
+String contractLocalDateString(DateTime contractLocalDate) {
+  return contractLocalDate.toIso8601String().substring(0, 10);
+}
+
+/// Request body for `POST /contracts/anchors/complete` (UI-03).
+///
+/// Carries the client contract-local [dateLocal] and the authoritative
+/// [completedAtUtc] timestamp so a completion queued offline is
+/// attributed to the day/window it actually happened in, not the day
+/// the queue happened to flush. The server still validates the anchor
+/// window against its own clock (BE-02) — these are claims it checks,
+/// never values it trusts blindly.
+Map<String, Object?> completeAnchorRequestBody({
+  required String contractId,
+  required String anchorName,
+  required DateTime dateLocal,
+  required DateTime completedAtUtc,
+}) {
+  return <String, Object?>{
+    'contract_id': contractId,
+    'anchor_name': anchorName,
+    'date_local': contractLocalDateString(dateLocal),
+    'completed_at_utc': completedAtUtc.toUtc().toIso8601String(),
+  };
+}
+
+/// Request body for `POST /contracts/metrics` (UI-03): same
+/// date/timestamp attribution as anchor completions, so offline
+/// metrics land on the contract-local day they describe.
+Map<String, Object?> dailyMetricsRequestBody({
+  required String contractId,
+  required int deepWorkMinutes,
+  required int gamingMinutes,
+  required DateTime dateLocal,
+  required DateTime recordedAtUtc,
+}) {
+  return <String, Object?>{
+    'contract_id': contractId,
+    'deep_work_minutes': deepWorkMinutes,
+    'gaming_minutes': gamingMinutes,
+    'date_local': contractLocalDateString(dateLocal),
+    'recorded_at_utc': recordedAtUtc.toUtc().toIso8601String(),
+  };
+}
+
+/// Request body for `POST /contracts/streak/evaluate`: the server
+/// judges elapsed days (MISSED rows, day-91 completion).
+Map<String, Object?> evaluateStreakRequestBody(String contractId) {
+  return <String, Object?>{'contract_id': contractId};
 }
 
 /// Request body for `POST /functions/v1/contracts/tighten`.
@@ -188,6 +257,7 @@ DisciplineContract contractWithBackendId(
     blockedApps: contract.blockedApps,
     gamingLimitMinutes: contract.gamingLimitMinutes,
     gamingApps: contract.gamingApps,
+    whitelistApps: contract.whitelistApps,
     gamingWeeklyLimitMinutes: contract.gamingWeeklyLimitMinutes,
     blockShortVideo: contract.blockShortVideo,
     notificationBlockWindows: contract.notificationBlockWindows,
@@ -220,13 +290,57 @@ Map<String, Object?> _nativeWindow(BlockWindow window) {
   };
 }
 
-/// Minutes each required anchor locks the device around its instant.
-/// The anchor itself is a point; enforcement needs a window, and 15
-/// minutes is the one shared definition (native never invents its own).
-const int anchorLockMinutes = 15;
+/// Backend anchor-window durations by anchor id (minutes), mirroring
+/// the server registry (Fajr runs to sunrise, handled separately).
+/// FA-07: the native lock is the backend window, not a flat 15 min.
+const Map<String, int> anchorWindowMinutes = <String, int>{
+  'dhuhr': 60,
+  'jumuah': 90,
+  'asr': 60,
+  'maghrib': 45,
+  'isha': 60,
+  'suhoor': 30,
+  'iftar': 45,
+};
+
+/// Cap for anchor locks below strictness 4; strictness 4+ locks the
+/// full backend window (max [anchorWindowMinutes] value / Fajr span).
+const int anchorLockCapMinutes = 45;
+
+/// Lock duration for [anchor] under [contract] on [schedule].
+int anchorLockDuration(
+  DisciplineContract contract,
+  AnchorSchedule schedule,
+  Anchor anchor,
+) {
+  final int backendWindow;
+  if (anchor.id == 'fajr') {
+    final int span = normaliseMinute(
+      schedule.sunriseMinute - anchor.minuteOfDay,
+    );
+    backendWindow = span == 0 ? 60 : span;
+  } else {
+    backendWindow = anchorWindowMinutes[anchor.id] ?? 30;
+  }
+  final int engineWindow = anchor.windowDurationMinutes;
+  if (engineWindow > 0) {
+    if (contract.fullAnchorLock) {
+      return engineWindow > 120 ? 120 : engineWindow;
+    }
+    return engineWindow > anchorLockCapMinutes
+        ? anchorLockCapMinutes
+        : engineWindow;
+  }
+  if (contract.fullAnchorLock) {
+    return backendWindow > 120 ? 120 : backendWindow;
+  }
+  return backendWindow > anchorLockCapMinutes
+      ? anchorLockCapMinutes
+      : backendWindow;
+}
 
 /// Today's locked windows for the native projection: required anchors
-/// (kind `anchor`, [anchorLockMinutes] each) plus placed deep-work
+/// (kind `anchor`, backend window per FA-07) plus placed deep-work
 /// blocks (kind `deep_work`), all derived from the one anchor engine.
 List<Map<String, Object?>> lockedWindowsFor(
   DisciplineContract contract,
@@ -239,7 +353,8 @@ List<Map<String, Object?>> lockedWindowsFor(
         <String, Object?>{
           'startMinute': anchor.minuteOfDay,
           'endMinute': normaliseMinute(
-            anchor.minuteOfDay + anchorLockMinutes,
+            anchor.minuteOfDay +
+                anchorLockDuration(contract, schedule, anchor),
           ),
           'label': anchor.name,
           'kind': 'anchor',
@@ -279,6 +394,7 @@ Map<String, Object?> nativePolicyProjection(
   DisciplineContract contract, {
   required bool signed,
   DateTime? nowUtc,
+  Map<String, Object?>? serverTimeAnchor,
 }) {
   final DateTime utc = (nowUtc ?? DateTime.now().toUtc()).toUtc();
   final DateTime contractLocal =
@@ -306,16 +422,21 @@ Map<String, Object?> nativePolicyProjection(
     'contractDay': contractDay,
     'anchorName': anchorName,
     'timezoneId': contract.timezoneId,
-    'contractStartEpochMs': contract.startDate.millisecondsSinceEpoch,
-    'contractEndEpochMs':
-        contract.endDateExclusive.millisecondsSinceEpoch,
+    // FA-01: local-midnight boundaries in the locked timezone,
+    // expressed as UTC epoch — never UTC midnight of the stored date.
+    'contractStartEpochMs': contract.contractStartEpochMs,
+    'contractEndEpochMs': contract.contractEndEpochMs,
+    // OS-01/FA-02: verified server epoch + monotonic pairing. Null
+    // until the first attestation; native fails closed on its last
+    // anchor instead of trusting the wall clock.
+    'serverTimeAnchor': serverTimeAnchor,
     'strictness': contract.strictness,
     'blockedPackages': sortedApps,
     'gamingPackages': sortedGamingApps,
     'gamingDailyLimitMinutes': contract.gamingLimitMinutes,
     'gamingWeeklyLimitMinutes': contract.gamingWeeklyLimitMinutes,
-    'blockShortVideo': contract.blockShortVideo,
-    'whitelistPackages': const <String>[],
+    'blockShortVideo': contract.effectiveBlockShortVideo,
+    'whitelistPackages': contract.whitelistApps.toList()..sort(),
     'emergencyContacts': <Map<String, Object?>>[
       for (int i = 0; i < contract.emergencyContacts.length; i++)
         <String, Object?>{
@@ -332,10 +453,19 @@ Map<String, Object?> nativePolicyProjection(
               'label': 'All day',
             },
           ],
-    'notificationBlockWindows': <Map<String, Object?>>[
-      for (final BlockWindow window in contract.notificationBlockWindows)
-        _nativeWindow(window),
-    ],
+    'notificationBlockWindows': contract.allDayNotificationBlock
+        ? const <Map<String, Object?>>[
+            <String, Object?>{
+              'startMinute': 0,
+              'endMinute': 0,
+              'label': 'All day (strictness 5)',
+            },
+          ]
+        : <Map<String, Object?>>[
+            for (final BlockWindow window
+                in contract.notificationBlockWindows)
+              _nativeWindow(window),
+          ],
     'lockedWindows': lockedWindows,
   };
 }
@@ -462,14 +592,23 @@ DisciplineContract contractFromBackendPayload(Map<String, Object?> payload) {
         raw,
   ].where((String phone) => phone.isNotEmpty).toList();
 
+  final int timezoneOffsetMinutes =
+      _asInt(contract['timezone_offset_minutes']) ??
+          _asInt(lockedConfig['timezone_offset_minutes']) ??
+          0;
   final String startRaw = _asString(contract['start_date_utc']) ??
       _asString(contract['start_date']) ??
       _asString(contract['starts_on']) ??
       '';
-  final DateTime? startDate = DateTime.tryParse(startRaw);
-  if (startDate == null) {
+  final DateTime? startInstant = DateTime.tryParse(startRaw);
+  if (startInstant == null) {
     throw FormatException('Restore payload has no contract start: $payload');
   }
+  // FA-01: backend start_date_utc is contract-local midnight in UTC.
+  // Convert back to the contract-local calendar date — taking UTC
+  // fields shifted the restored contract a day early east of UTC.
+  final DateTime startDate =
+      contractLocalDate(startInstant, timezoneOffsetMinutes);
 
   return DisciplineContract(
     id: _asString(contract['id']) ?? '',
@@ -481,6 +620,12 @@ DisciplineContract contractFromBackendPayload(Map<String, Object?> payload) {
     blockedApps: blockedApps,
     gamingLimitMinutes: gamingDaily,
     gamingApps: gamingApps,
+    whitelistApps: <String>{
+      ..._asList(policy['whitelist_apps']).map(_asString).whereType<String>(),
+      ..._asList(lockedConfig['whitelist_apps'])
+          .map(_asString)
+          .whereType<String>(),
+    },
     gamingWeeklyLimitMinutes: gamingWeekly,
     blockShortVideo: policy['block_short_video'] == true,
     notificationBlockWindows: notificationWindows,
@@ -492,9 +637,7 @@ DisciplineContract contractFromBackendPayload(Map<String, Object?> payload) {
     timezoneId: _asString(contract['timezone']) ??
         _asString(contract['timezone_id']) ??
         'UTC',
-    timezoneOffsetMinutes: _asInt(contract['timezone_offset_minutes']) ??
-        _asInt(lockedConfig['timezone_offset_minutes']) ??
-        0,
+    timezoneOffsetMinutes: timezoneOffsetMinutes,
     latitude: _asDouble(contract['lat']) ??
         _asDouble(contract['latitude']) ??
         0,
@@ -502,8 +645,15 @@ DisciplineContract contractFromBackendPayload(Map<String, Object?> payload) {
         _asDouble(contract['longitude']) ??
         0,
     anchorOffsetsMinutes: _intMap(lockedConfig['anchor_offsets']),
-    seasonalObservance: lockedConfig['fasting'] == true ||
-        lockedConfig['digital_fast'] == true,
+    // FA-04: restore seasonal for every faith. Backend canonical
+    // config carries fasting (Islam/Hindu/Christian) + digital_fast
+    // (Buddhist); seasonal_observance/ramadan/lent accepted too so a
+    // payload in any of those shapes round-trips.
+    seasonalObservance: lockedConfig['seasonal_observance'] == true ||
+        lockedConfig['fasting'] == true ||
+        lockedConfig['digital_fast'] == true ||
+        lockedConfig['ramadan'] == true ||
+        lockedConfig['lent'] == true,
     islamicMethod: IslamicCalculationMethod.fromWireName(
       _asString(lockedConfig['islam_method']) ?? 'mwl',
     ),

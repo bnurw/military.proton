@@ -1,6 +1,7 @@
 # Military Proton — Terms of Use
 
-_Last updated: 2026-12-24. Publisher contact: [PUBLISHER EMAIL — replace before store submission]._
+_Last updated: 2026-12-24. Support: use the contact channel shown on
+the app's store listing._
 
 ## The product, plainly
 
@@ -17,14 +18,21 @@ rule-removal function, in the app or through support.
 - You are an adult using the app on your own device and account.
 - The rules you sign are yours. Choose limits you can live with;
   support cannot loosen a signed contract for you.
-- Emergency functionality always remains available (emergency calls,
-  dialer, alarms, OTP notifications, your named emergency contacts),
-  but you remain responsible for your own safety and for keeping other
-  means of emergency communication available.
+- Emergency functionality is kept available above every block rule:
+  emergency calls, the phone dialer, system alarms, ongoing and
+  call/alarm-category notifications, notifications from your default
+  SMS app (including SMS one-time passcodes), and your named
+  emergency contacts through the dialer. One honest limit: a bank
+  app's own push notification, including a bank-app push OTP, is not
+  whitelisted and can be suppressed during locked or
+  notification-block windows. You remain responsible for your own
+  safety, for checking how your bank delivers OTPs before signing,
+  and for keeping other means of emergency communication available.
 - Religious anchor times are calculated astronomically from your
-  chosen method and location; they may differ by minutes from your
-  local mosque/temple/church timetable or moon-sighting. The app is a
-  discipline tool, not a religious authority.
+  chosen method and the coordinates you confirm at setup; they may
+  differ by minutes from your local mosque/temple/church timetable or
+  moon-sighting. The app is a discipline tool, not a religious
+  authority.
 
 ## What the app cannot do
 
@@ -39,8 +47,35 @@ enforcement guarantee is made.
 
 You need an account for the server-backed contract. Keep your login
 secure; activity under your account is yours. Data handling is
-described in the Privacy Policy (`docs/privacy-policy.md`). Deleting
-your account deletes the contract and its records permanently.
+described in the Privacy Policy (`docs/privacy-policy.md`).
+
+### Deleting your account
+
+You can delete your account in the app — **Settings (the Locked
+settings screen) → Delete account**, then type **DELETE** to confirm —
+or on request through the contact channel on the app's store listing
+if you can no longer access the app.
+
+Deleting your account deletes the account and, with it, your contract
+(active or completed), locked rules, daily records, anchor history,
+tamper/bypass records, the contract event ledger, emergency contact
+numbers, stored coordinates and device identifier, permanently.
+Nothing is retained beyond what the law requires to be kept. Once the
+server confirms the deletion, removal of your contract data from the
+live database is immediate; the login credential record is removed
+through the authentication provider's admin process, completed within
+30 days, as are any residual copies in encrypted backups or server
+logs.
+
+Deletion during an active contract is an account exit, not a weakening
+path: it ends the contract and all progress with the account, and
+there is no way to delete or loosen the rules while keeping the
+account. Deletion needs a connection and a failed or offline attempt
+deletes nothing; after the server confirms, the app clears your local
+session, and on-device enforcement ends when you uninstall the app
+(deactivating Device Admin first if you enabled it). Uninstalling
+remains possible at any time, but without deletion the server account
+still exists.
 
 ## Acceptable use
 
@@ -59,14 +94,14 @@ by a terms update.
 
 ## Liability
 
-To the maximum extent permitted by law, the publisher is not liable
-for indirect or consequential loss arising from use of the app,
-including missed notifications you chose to block, or consequences of
-limits you set for yourself. Nothing here limits liability that cannot
-be limited by law, or your statutory consumer rights.
+To the maximum extent permitted by law, the provider of the app is not
+liable for indirect or consequential loss arising from use of the app,
+including notifications suppressed under rules you signed (see the
+bank-app push OTP limit above), or consequences of limits you set for
+yourself. Nothing here limits liability that cannot be limited by
+law, or your statutory consumer rights.
 
 ## Governing terms
 
-These terms are governed by the laws of the publisher's jurisdiction
-[to be completed before store submission]. If any clause is
-unenforceable, the rest stands.
+These terms are governed by the laws of your country of residence. If
+any clause is unenforceable, the rest stands.

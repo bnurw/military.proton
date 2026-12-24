@@ -17,12 +17,29 @@
 /// specific local timetable should choose offsets at onboarding, before
 /// signing locks them.
 ///
-/// All times are minutes of day in the contract timezone.
+/// All times are minutes of day in the contract timezone. The offset
+/// for a date comes from the IANA rule engine in `timezone.dart`
+/// (FA-03), falling back to the offset locked at signing for zones
+/// without a rule — never a fixed signing-day offset in a DST zone.
+///
+/// Seasonal semantics (FA-04, matching the backend TS engine):
+/// Ramadan anchors (Suhoor/Iftar) exist only in Hijri month 9 and
+/// Lent only inside the computus Lent window; the locked
+/// seasonal-observance flag enables the Lent fast anchor but never
+/// creates Suhoor/Iftar/Lent outside their calendar season.
+///
+/// Polar convention (FA-06): when the sun does not cross the
+/// horizon, sunrise/sunset are the fixed conventional 06:00/18:00
+/// (solar noon 12:00) and the schedule is flagged `polar_fallback`.
+/// Every anchor window satisfies end > start in absolute minutes;
+/// anchors crossing midnight carry a day offset instead of wrapping
+/// silently (Isha after midnight sorts after Maghrib, not first).
 library;
 
 import 'dart:math' as math;
 
 import 'contract.dart';
+import 'timezone.dart';
 
 /// Kind of anchor, used for iconography-free calm labelling in the UI.
 enum AnchorKind {
@@ -36,7 +53,16 @@ enum AnchorKind {
 
 /// One fixed point in the daily routine.
 class Anchor {
-  /// Creates an anchor at [minuteOfDay] (normalised to `0..1439`).
+  /// Creates an anchor starting at [minuteOfDay].
+  ///
+  /// [minuteOfDay] may be an absolute minute outside `0..1439`
+  /// (negative for the previous evening, `>= 1440` past midnight);
+  /// it is normalised and the excess is carried in [dayOffset].
+  /// [windowEndMinute], when given, is in the same absolute frame;
+  /// otherwise the window ends [windowDurationMinutes] after the
+  /// start. The window end is always strictly after the start
+  /// (FA-06): a computed end at or before the start is replaced by
+  /// start + [windowDurationMinutes].
   Anchor({
     required this.id,
     required this.name,
@@ -44,7 +70,35 @@ class Anchor {
     required this.kind,
     this.note = '',
     this.isRequired = true,
-  }) : minuteOfDay = normaliseMinute(minuteOfDay);
+    int dayOffset = 0,
+    int? windowEndMinute,
+    int windowDurationMinutes = 30,
+  })  : minuteOfDay = normaliseMinute(minuteOfDay),
+        dayOffset = dayOffset + _floorDiv(minuteOfDay, minutesPerDay),
+        windowEndMinute = normaliseMinute(
+          _windowEndAbsolute(
+            minuteOfDay,
+            dayOffset,
+            windowEndMinute,
+            windowDurationMinutes,
+          ),
+        ),
+        windowEndDayOffset = _floorDiv(
+          _windowEndAbsolute(
+            minuteOfDay,
+            dayOffset,
+            windowEndMinute,
+            windowDurationMinutes,
+          ),
+          minutesPerDay,
+        ),
+        windowDurationMinutes = _windowEndAbsolute(
+              minuteOfDay,
+              dayOffset,
+              windowEndMinute,
+              windowDurationMinutes,
+            ) -
+            (minuteOfDay + dayOffset * minutesPerDay);
 
   /// Stable identifier, e.g. `fajr`, `brahma_muhurta`, `sabbath`.
   /// Per-anchor contract offsets are keyed by this id.
@@ -53,8 +107,24 @@ class Anchor {
   /// Display name, e.g. "Fajr".
   final String name;
 
-  /// Minute of day in the contract timezone, `0..1439`.
+  /// Start minute of day in the contract timezone, `0..1439`.
   final int minuteOfDay;
+
+  /// Day offset of the start relative to the schedule date:
+  /// 0 same day, 1 past midnight, -1 previous evening.
+  final int dayOffset;
+
+  /// Window end minute of day (exclusive), `0..1439` (FA-07: the
+  /// adapter lock window is [minuteOfDay]..[windowEndMinute],
+  /// matching the backend anchor windows of 30-90 minutes instead
+  /// of an invented flat lock).
+  final int windowEndMinute;
+
+  /// Day offset of the window end relative to the schedule date.
+  final int windowEndDayOffset;
+
+  /// Window length in minutes; always positive.
+  final int windowDurationMinutes;
 
   /// Category of the anchor.
   final AnchorKind kind;
@@ -69,8 +139,18 @@ class Anchor {
   /// and never break a streak.
   final bool isRequired;
 
+  /// Absolute start minute relative to schedule-date midnight.
+  int get absoluteStartMinute => dayOffset * minutesPerDay + minuteOfDay;
+
+  /// Absolute window-end minute; always > [absoluteStartMinute].
+  int get absoluteEndMinute =>
+      windowEndDayOffset * minutesPerDay + windowEndMinute;
+
   /// `HH:MM` rendering of [minuteOfDay].
   String get timeLabel => formatMinute(minuteOfDay);
+
+  /// `HH:MM` rendering of [windowEndMinute].
+  String get windowEndLabel => formatMinute(windowEndMinute);
 
   @override
   bool operator ==(Object other) {
@@ -78,17 +158,54 @@ class Anchor {
         other.id == id &&
         other.name == name &&
         other.minuteOfDay == minuteOfDay &&
+        other.dayOffset == dayOffset &&
+        other.windowEndMinute == windowEndMinute &&
+        other.windowEndDayOffset == windowEndDayOffset &&
+        other.windowDurationMinutes == windowDurationMinutes &&
         other.kind == kind &&
         other.note == note &&
         other.isRequired == isRequired;
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, name, minuteOfDay, kind, note, isRequired);
+  int get hashCode => Object.hash(
+        id,
+        name,
+        minuteOfDay,
+        dayOffset,
+        windowEndMinute,
+        windowEndDayOffset,
+        windowDurationMinutes,
+        kind,
+        note,
+        isRequired,
+      );
 
   @override
   String toString() => 'Anchor($id $timeLabel "$name")';
+}
+
+int _floorDiv(int value, int divisor) {
+  final int quotient = value ~/ divisor;
+  return (value % divisor != 0 && (value < 0) != (divisor < 0))
+      ? quotient - 1
+      : quotient;
+}
+
+int _windowEndAbsolute(
+  int startMinute,
+  int dayOffset,
+  int? windowEndMinute,
+  int windowDurationMinutes,
+) {
+  final int startAbsolute = startMinute + dayOffset * minutesPerDay;
+  final int duration = windowDurationMinutes < 1 ? 1 : windowDurationMinutes;
+  if (windowEndMinute == null) {
+    return startAbsolute + duration;
+  }
+  final int endAbsolute = windowEndMinute + dayOffset * minutesPerDay;
+  // FA-06 polar guard: never emit end <= start.
+  return endAbsolute > startAbsolute ? endAbsolute : startAbsolute + duration;
 }
 
 /// The complete anchor schedule for one contract day.
@@ -101,12 +218,20 @@ class AnchorSchedule {
     required this.sunriseMinute,
     required this.sunsetMinute,
     required this.solarNoonMinute,
+    this.sunriseDayOffset = 0,
+    this.sunsetDayOffset = 0,
+    this.solarNoonDayOffset = 0,
   })  : date = DateTime.utc(date.year, date.month, date.day),
         anchors = List<Anchor>.unmodifiable(
           List<Anchor>.of(anchors)
-            ..sort(
-              (Anchor a, Anchor b) => a.minuteOfDay.compareTo(b.minuteOfDay),
-            ),
+            ..sort((Anchor a, Anchor b) {
+              // FA-06: sort by absolute minute so an Isha past
+              // midnight (dayOffset 1) stays after Maghrib instead
+              // of wrapping to the front of the day.
+              final int byTime =
+                  a.absoluteStartMinute.compareTo(b.absoluteStartMinute);
+              return byTime != 0 ? byTime : a.id.compareTo(b.id);
+            }),
         ),
         flags = Set<String>.unmodifiable(flags);
 
@@ -129,6 +254,23 @@ class AnchorSchedule {
   /// Solar noon minute of day used by this schedule.
   final int solarNoonMinute;
 
+  /// Day offset of sunrise relative to [date] (usually 0).
+  final int sunriseDayOffset;
+
+  /// Day offset of sunset relative to [date]: 1 when sunset falls
+  /// past midnight at extreme latitude, so absolute sunset is
+  /// always after absolute sunrise (FA-06).
+  final int sunsetDayOffset;
+
+  /// Day offset of solar noon relative to [date] (usually 0).
+  final int solarNoonDayOffset;
+
+  /// Required anchors only, in schedule order. Their
+  /// start..window-end spans are the adapter lock windows (FA-07).
+  List<Anchor> get requiredAnchors => List<Anchor>.unmodifiable(
+        anchors.where((Anchor anchor) => anchor.isRequired),
+      );
+
   /// Finds an anchor by [id], or `null` if absent that day.
   Anchor? byId(String id) {
     for (final Anchor anchor in anchors) {
@@ -145,7 +287,7 @@ class AnchorSchedule {
   Anchor? nextAfter(int minuteOfDay) {
     final int minute = normaliseMinute(minuteOfDay);
     for (final Anchor anchor in anchors) {
-      if (anchor.minuteOfDay > minute) {
+      if (anchor.absoluteStartMinute > minute) {
         return anchor;
       }
     }
@@ -161,6 +303,9 @@ class SolarTimes {
     required this.sunsetMinute,
     required this.solarNoonMinute,
     required this.usedPolarFallback,
+    this.sunriseDayOffset = 0,
+    this.sunsetDayOffset = 0,
+    this.solarNoonDayOffset = 0,
   });
 
   /// Sunrise minute of day.
@@ -175,6 +320,28 @@ class SolarTimes {
   /// True when the sun never crosses the horizon that day (polar day or
   /// night) and conventional fallback times were substituted.
   final bool usedPolarFallback;
+
+  /// Day offset of [sunriseMinute] relative to the requested date.
+  final int sunriseDayOffset;
+
+  /// Day offset of [sunsetMinute]: 1 when sunset is past midnight.
+  /// Absolute sunset is always after absolute sunrise (FA-06).
+  final int sunsetDayOffset;
+
+  /// Day offset of [solarNoonMinute] relative to the requested date.
+  final int solarNoonDayOffset;
+
+  /// Absolute sunrise minute relative to date midnight.
+  int get absoluteSunriseMinute =>
+      sunriseDayOffset * minutesPerDay + sunriseMinute.round();
+
+  /// Absolute sunset minute; always > [absoluteSunriseMinute].
+  int get absoluteSunsetMinute =>
+      sunsetDayOffset * minutesPerDay + sunsetMinute.round();
+
+  /// Absolute solar-noon minute relative to date midnight.
+  int get absoluteSolarNoonMinute =>
+      solarNoonDayOffset * minutesPerDay + solarNoonMinute.round();
 }
 
 /// Calculation parameters for the Islamic anchor set.
@@ -238,6 +405,34 @@ double? solarEventMinute({
   required double zenithDegrees,
   required bool isSunrise,
 }) {
+  final double? raw = _solarEventRawMinute(
+    date: date,
+    latitude: latitude,
+    longitude: longitude,
+    timezoneOffsetMinutes: timezoneOffsetMinutes,
+    zenithDegrees: zenithDegrees,
+    isSunrise: isSunrise,
+  );
+  if (raw == null) {
+    return null;
+  }
+  double minute = raw % minutesPerDay;
+  if (minute < 0) {
+    minute += minutesPerDay;
+  }
+  return minute;
+}
+
+/// Raw solar-event minute relative to date midnight; may be negative
+/// or >= 1440 when the event falls on an adjacent day (FA-06).
+double? _solarEventRawMinute({
+  required DateTime date,
+  required double latitude,
+  required double longitude,
+  required int timezoneOffsetMinutes,
+  required double zenithDegrees,
+  required bool isSunrise,
+}) {
   final int dayOfYear = _dayOfYear(date);
   final double lngHour = longitude / 15;
   final double approxTime =
@@ -281,11 +476,7 @@ double? solarEventMinute({
       hourAngle + rightAscension - (0.06571 * approxTime) - 6.622;
   final double utcHours = localMeanTime - lngHour;
   final double localHours = utcHours + timezoneOffsetMinutes / 60;
-  double minute = (localHours * 60) % minutesPerDay;
-  if (minute < 0) {
-    minute += minutesPerDay;
-  }
-  return minute;
+  return localHours * 60;
 }
 
 /// Sunrise/sunset/solar-noon for a date and location.
@@ -294,7 +485,9 @@ double? solarEventMinute({
 /// plus refraction and solar disc radius). At polar latitudes where the
 /// sun does not cross the horizon, fallback times of 06:00/18:00 are
 /// substituted and [SolarTimes.usedPolarFallback] is set, so the routine
-/// remains deterministic instead of crashing or drifting.
+/// remains deterministic instead of crashing or drifting. Absolute
+/// sunset is always after absolute sunrise (day offsets carry any
+/// past-midnight sunset).
 SolarTimes solarTimes({
   required DateTime date,
   required double latitude,
@@ -302,7 +495,7 @@ SolarTimes solarTimes({
   required int timezoneOffsetMinutes,
 }) {
   const double horizonZenith = 90.833;
-  final double? sunrise = solarEventMinute(
+  final double? sunriseRaw = _solarEventRawMinute(
     date: date,
     latitude: latitude,
     longitude: longitude,
@@ -310,7 +503,7 @@ SolarTimes solarTimes({
     zenithDegrees: horizonZenith,
     isSunrise: true,
   );
-  final double? sunset = solarEventMinute(
+  final double? sunsetRaw = _solarEventRawMinute(
     date: date,
     latitude: latitude,
     longitude: longitude,
@@ -318,25 +511,53 @@ SolarTimes solarTimes({
     zenithDegrees: horizonZenith,
     isSunrise: false,
   );
-  if (sunrise == null || sunset == null) {
-    return const SolarTimes(
-      sunriseMinute: 360,
-      sunsetMinute: 1080,
-      solarNoonMinute: 720,
-      usedPolarFallback: true,
-    );
+  // FA-06 polar convention: fixed 06:00/18:00 (noon 12:00) when the
+  // sun never crosses the horizon, or when the computed day length
+  // is degenerate. One convention everywhere, documented in
+  // spec/deep-work.md companion spec/anchor-fixtures.json cases.
+  const SolarTimes polarFallback = SolarTimes(
+    sunriseMinute: 360,
+    sunsetMinute: 1080,
+    solarNoonMinute: 720,
+    usedPolarFallback: true,
+  );
+  if (sunriseRaw == null || sunsetRaw == null) {
+    return polarFallback;
   }
-  double noon = (sunrise + sunset) / 2;
-  if (sunset < sunrise) {
-    // Sunset wrapped past midnight (extreme latitude / offset): the
-    // midpoint lies half a day away from the naive average.
-    noon = (noon + minutesPerDay / 2) % minutesPerDay;
+  // The raw solar formula wraps by whole days; bring sunrise into
+  // [-06:00, 18:00) and sunset into (sunrise, sunrise + 24h] so a
+  // past-midnight sunset carries a day offset instead of appearing
+  // before sunrise (FA-06: no end < start).
+  double sunrise = sunriseRaw;
+  while (sunrise < -360) {
+    sunrise += minutesPerDay;
   }
+  while (sunrise >= 1080) {
+    sunrise -= minutesPerDay;
+  }
+  double sunset = sunsetRaw;
+  while (sunset <= sunrise) {
+    sunset += minutesPerDay;
+  }
+  while (sunset > sunrise + minutesPerDay) {
+    sunset -= minutesPerDay;
+  }
+  final double dayLength = sunset - sunrise;
+  if (dayLength <= 0 || dayLength >= minutesPerDay) {
+    return polarFallback;
+  }
+  final double noon = (sunrise + sunset) / 2;
+  final int sunriseOffset = _floorDiv(sunrise.floor(), minutesPerDay);
+  final int sunsetOffset = _floorDiv(sunset.floor(), minutesPerDay);
+  final int noonOffset = _floorDiv(noon.floor(), minutesPerDay);
   return SolarTimes(
-    sunriseMinute: sunrise,
-    sunsetMinute: sunset,
-    solarNoonMinute: noon,
+    sunriseMinute: sunrise - sunriseOffset * minutesPerDay,
+    sunsetMinute: sunset - sunsetOffset * minutesPerDay,
+    solarNoonMinute: noon - noonOffset * minutesPerDay,
     usedPolarFallback: false,
+    sunriseDayOffset: sunriseOffset,
+    sunsetDayOffset: sunsetOffset,
+    solarNoonDayOffset: noonOffset,
   );
 }
 
@@ -368,7 +589,41 @@ double? asrMinute({
               math.tan(_degToRad((latitude - declination).abs()))),
     ),
   );
-  return solarEventMinute(
+  final double? raw = _solarEventRawMinute(
+    date: date,
+    latitude: latitude,
+    longitude: longitude,
+    timezoneOffsetMinutes: timezoneOffsetMinutes,
+    zenithDegrees: 90 - altitude,
+    isSunrise: false,
+  );
+  if (raw == null) {
+    return null;
+  }
+  double minute = raw % minutesPerDay;
+  if (minute < 0) {
+    minute += minutesPerDay;
+  }
+  return minute;
+}
+
+/// Raw Asr minute (may fall outside `0..1439`), or `null`.
+double? _asrRawMinute({
+  required DateTime date,
+  required double latitude,
+  required double longitude,
+  required int timezoneOffsetMinutes,
+  int shadowFactor = 1,
+}) {
+  final double declination = solarDeclinationDegrees(date);
+  final double altitude = _radToDeg(
+    math.atan(
+      1 /
+          (shadowFactor +
+              math.tan(_degToRad((latitude - declination).abs()))),
+    ),
+  );
+  return _solarEventRawMinute(
     date: date,
     latitude: latitude,
     longitude: longitude,
@@ -397,11 +652,22 @@ enum AnchorSource {
 /// Condition under which an anchor definition applies on a given day.
 enum AnchorCondition {
   always,
+
+  /// Locked seasonal-observance flag only (Hindu fast break,
+  /// Buddhist digital fast): display anchors whose season is the
+  /// user's locked choice, matching the backend fasting/digitalFast
+  /// config flags.
   seasonalOnly,
 
-  /// Ramadan anchors: present automatically in Hijri month 9 (the
-  /// backend rule), or whenever the user locked seasonal observance on.
-  ramadanOrSeasonal,
+  /// Ramadan anchors (Suhoor/Iftar): Hijri month 9 only, exactly
+  /// the backend TS rule. The seasonal flag never creates them
+  /// outside Ramadan and is not required inside it (FA-04).
+  ramadanOnly,
+
+  /// Lent fast anchor: the locked seasonal flag enables the
+  /// observance and the computus calendar decides when — present
+  /// only inside Lent, never year-round (FA-04).
+  lentSeasonal,
   fridayOnly,
   notFriday,
   sundayOnly,
@@ -421,6 +687,8 @@ class AnchorDefinition {
     this.flagWhenPresent,
     this.fixedMinute,
     this.isRequired = true,
+    this.windowEndSource,
+    this.windowDurationMinutes = 30,
   });
 
   /// Stable anchor id; contract per-anchor offsets key on this.
@@ -455,6 +723,15 @@ class AnchorDefinition {
   /// Whether this anchor decides the streak day (backend `is_required`).
   final bool isRequired;
 
+  /// Solar instant the anchor window ends at (FA-07), e.g. Fajr's
+  /// window ends at sunrise and Asr's at sunset, matching the
+  /// backend TS windows. Null means start + [windowDurationMinutes].
+  final AnchorSource? windowEndSource;
+
+  /// Window length when [windowEndSource] is null, and the fallback
+  /// length if a computed window end would not be after the start.
+  final int windowDurationMinutes;
+
   /// Whether this definition applies on [day] given the contract's
   /// seasonal-observance setting.
   bool appliesOn(DateTime day, {required bool seasonalObservance}) {
@@ -463,8 +740,10 @@ class AnchorDefinition {
         return true;
       case AnchorCondition.seasonalOnly:
         return seasonalObservance;
-      case AnchorCondition.ramadanOrSeasonal:
-        return seasonalObservance || isRamadanDate(day);
+      case AnchorCondition.ramadanOnly:
+        return isRamadanDate(day);
+      case AnchorCondition.lentSeasonal:
+        return seasonalObservance && isLentDate(day);
       case AnchorCondition.fridayOnly:
         return day.weekday == DateTime.friday;
       case AnchorCondition.notFriday:
@@ -490,8 +769,10 @@ const Map<FaithMode, List<AnchorDefinition>> anchorRegistry =
       kind: AnchorKind.fast,
       source: AnchorSource.fajr,
       offsetMinutes: -60,
-      condition: AnchorCondition.ramadanOrSeasonal,
+      condition: AnchorCondition.ramadanOnly,
       note: 'Pre-dawn meal ends at Fajr.',
+      windowEndSource: AnchorSource.fajr,
+      windowDurationMinutes: 60,
       flagWhenPresent: 'ramadan',
     ),
     AnchorDefinition(
@@ -499,6 +780,8 @@ const Map<FaithMode, List<AnchorDefinition>> anchorRegistry =
       name: 'Fajr',
       kind: AnchorKind.prayer,
       source: AnchorSource.fajr,
+      windowEndSource: AnchorSource.sunrise,
+      windowDurationMinutes: 60,
     ),
     AnchorDefinition(
       id: 'sunrise',
@@ -513,6 +796,7 @@ const Map<FaithMode, List<AnchorDefinition>> anchorRegistry =
       kind: AnchorKind.prayer,
       source: AnchorSource.solarNoon,
       condition: AnchorCondition.notFriday,
+      windowDurationMinutes: 60,
     ),
     AnchorDefinition(
       id: 'jumuah',
@@ -522,20 +806,24 @@ const Map<FaithMode, List<AnchorDefinition>> anchorRegistry =
       condition: AnchorCondition.fridayOnly,
       note: 'Friday congregational prayer replaces Dhuhr.',
       flagWhenPresent: 'jumuah',
+      windowDurationMinutes: 90,
     ),
     AnchorDefinition(
       id: 'asr',
       name: 'Asr',
       kind: AnchorKind.prayer,
       source: AnchorSource.asr,
+      windowEndSource: AnchorSource.sunset,
+      windowDurationMinutes: 60,
     ),
     AnchorDefinition(
       id: 'iftar',
       name: 'Iftar',
       kind: AnchorKind.fast,
       source: AnchorSource.sunset,
-      condition: AnchorCondition.ramadanOrSeasonal,
+      condition: AnchorCondition.ramadanOnly,
       note: 'Break the fast at Maghrib.',
+      windowDurationMinutes: 30,
       flagWhenPresent: 'ramadan',
     ),
     AnchorDefinition(
@@ -543,12 +831,14 @@ const Map<FaithMode, List<AnchorDefinition>> anchorRegistry =
       name: 'Maghrib',
       kind: AnchorKind.prayer,
       source: AnchorSource.sunset,
+      windowDurationMinutes: 45,
     ),
     AnchorDefinition(
       id: 'isha',
       name: 'Isha',
       kind: AnchorKind.prayer,
       source: AnchorSource.isha,
+      windowDurationMinutes: 60,
     ),
   ],
   FaithMode.hindu: <AnchorDefinition>[
@@ -559,6 +849,7 @@ const Map<FaithMode, List<AnchorDefinition>> anchorRegistry =
       source: AnchorSource.sunrise,
       offsetMinutes: -96,
       note: 'Wake, bathe, meditate before sunrise.',
+      windowDurationMinutes: 48,
     ),
     AnchorDefinition(
       id: 'morning_aarti',
@@ -579,6 +870,7 @@ const Map<FaithMode, List<AnchorDefinition>> anchorRegistry =
       kind: AnchorKind.worship,
       source: AnchorSource.sunset,
       offsetMinutes: -15,
+      windowDurationMinutes: 30,
     ),
     AnchorDefinition(
       id: 'fast_break',
@@ -608,6 +900,7 @@ const Map<FaithMode, List<AnchorDefinition>> anchorRegistry =
       condition: AnchorCondition.sundayOnly,
       note: 'Sunday: rest, worship, no deep-work pressure.',
       flagWhenPresent: 'sabbath',
+      windowDurationMinutes: 60,
     ),
     AnchorDefinition(
       id: 'midday_prayer',
@@ -622,9 +915,10 @@ const Map<FaithMode, List<AnchorDefinition>> anchorRegistry =
       name: 'Lent Fast',
       kind: AnchorKind.fast,
       source: AnchorSource.solarNoon,
-      condition: AnchorCondition.seasonalOnly,
+      condition: AnchorCondition.lentSeasonal,
       note: 'Lent mode: fasting discipline at midday.',
       flagWhenPresent: 'lent',
+      windowDurationMinutes: 30,
     ),
     AnchorDefinition(
       id: 'evening_prayer',
@@ -664,6 +958,7 @@ const Map<FaithMode, List<AnchorDefinition>> anchorRegistry =
       condition: AnchorCondition.seasonalOnly,
       note: 'No devices from sunset until sunrise.',
       flagWhenPresent: 'digital_fast',
+      windowDurationMinutes: 60,
     ),
   ],
 };
@@ -755,50 +1050,93 @@ AnchorSchedule scheduleFor(
   final IslamicParameters parameters =
       islamicParameters ?? IslamicParameters.fromContract(contract);
   final DateTime day = DateTime.utc(date.year, date.month, date.day);
+  // FA-03: offset in force on this date in the locked IANA zone;
+  // the signing-day offset is only the fallback for unknown zones.
+  final int offsetMinutes = offsetMinutesForLocalDate(
+    contract.timezoneId,
+    day,
+    fallbackOffsetMinutes: contract.timezoneOffsetMinutes,
+  );
   final SolarTimes solar = solarTimes(
     date: day,
     latitude: contract.latitude,
     longitude: contract.longitude,
-    timezoneOffsetMinutes: contract.timezoneOffsetMinutes,
+    timezoneOffsetMinutes: offsetMinutes,
   );
-  final int sunrise = solar.sunriseMinute.round();
-  final int sunset = solar.sunsetMinute.round();
-  final int noon = solar.solarNoonMinute.round();
+  // Absolute minutes relative to date midnight (FA-06): sunset past
+  // midnight is > 1440, never a small minute before sunrise.
+  final int sunrise = solar.absoluteSunriseMinute;
+  final int sunset = solar.absoluteSunsetMinute;
+  final int noon = solar.absoluteSolarNoonMinute;
 
-  final double? fajrRaw = solarEventMinute(
+  final double? fajrRaw = _solarEventRawMinute(
     date: day,
     latitude: contract.latitude,
     longitude: contract.longitude,
-    timezoneOffsetMinutes: contract.timezoneOffsetMinutes,
+    timezoneOffsetMinutes: offsetMinutes,
     zenithDegrees: 90 + parameters.fajrAngleDegrees,
     isSunrise: true,
   );
-  final double? ishaRaw = solarEventMinute(
+  final double? ishaRaw = _solarEventRawMinute(
     date: day,
     latitude: contract.latitude,
     longitude: contract.longitude,
-    timezoneOffsetMinutes: contract.timezoneOffsetMinutes,
+    timezoneOffsetMinutes: offsetMinutes,
     zenithDegrees: 90 + parameters.ishaAngleDegrees,
     isSunrise: false,
   );
-  final double? asrRaw = asrMinute(
+  final double? asrRaw = _asrRawMinute(
     date: day,
     latitude: contract.latitude,
     longitude: contract.longitude,
-    timezoneOffsetMinutes: contract.timezoneOffsetMinutes,
+    timezoneOffsetMinutes: offsetMinutes,
     shadowFactor: parameters.asrShadowFactor,
   );
   // High-latitude fallback: when twilight never reaches the angle,
   // Fajr/Isha fall back to a fixed portion of the night (the common
-  // angle-based portion rule), keeping times deterministic.
-  final int nightMinutes = (sunrise - sunset + minutesPerDay) % minutesPerDay;
-  final int fajr = fajrRaw?.round() ??
-      sunrise -
-          (nightMinutes * parameters.fajrAngleDegrees / 60).round();
-  final int isha = ishaRaw?.round() ??
-      sunset +
-          (nightMinutes * parameters.ishaAngleDegrees / 60).round();
-  final int asr = asrRaw?.round() ?? (noon + sunset) ~/ 2;
+  // angle-based portion rule), keeping times deterministic. In the
+  // polar fallback day (06:00-18:00) the night is 720 minutes.
+  final int nightMinutes = minutesPerDay - (sunset - sunrise);
+  // Raw twilight/Asr minutes wrap by whole days too; adjust each
+  // into the window around its solar reference before use.
+  double? fajrAdjusted = fajrRaw;
+  while (fajrAdjusted != null && fajrAdjusted > sunrise) {
+    fajrAdjusted -= minutesPerDay;
+  }
+  while (fajrAdjusted != null && fajrAdjusted <= sunrise - minutesPerDay) {
+    fajrAdjusted += minutesPerDay;
+  }
+  double? ishaAdjusted = ishaRaw;
+  while (ishaAdjusted != null && ishaAdjusted < sunset) {
+    ishaAdjusted += minutesPerDay;
+  }
+  while (ishaAdjusted != null && ishaAdjusted >= sunset + minutesPerDay) {
+    ishaAdjusted -= minutesPerDay;
+  }
+  double? asrAdjusted = asrRaw;
+  while (asrAdjusted != null && asrAdjusted <= noon - minutesPerDay ~/ 2) {
+    asrAdjusted += minutesPerDay;
+  }
+  while (asrAdjusted != null && asrAdjusted > noon + minutesPerDay ~/ 2) {
+    asrAdjusted -= minutesPerDay;
+  }
+  int fajr = fajrAdjusted?.round() ??
+      sunrise - (nightMinutes * parameters.fajrAngleDegrees / 60).round();
+  if (solar.usedPolarFallback || fajr >= sunrise) {
+    fajr = sunrise -
+        (nightMinutes * parameters.fajrAngleDegrees / 60).round();
+  }
+  int isha = ishaAdjusted?.round() ??
+      sunset + (nightMinutes * parameters.ishaAngleDegrees / 60).round();
+  if (solar.usedPolarFallback || isha <= sunset) {
+    isha = sunset +
+        (nightMinutes * parameters.ishaAngleDegrees / 60).round();
+  }
+  int asr = asrAdjusted?.round() ?? (noon + sunset) ~/ 2;
+  if (solar.usedPolarFallback || asr <= noon || asr >= sunset) {
+    // Polar/degenerate guard: Asr sits between noon and sunset.
+    asr = (noon + sunset) ~/ 2;
+  }
 
   final Map<AnchorSource, int> sourceMinutes = <AnchorSource, int>{
     AnchorSource.fajr: fajr,
@@ -813,12 +1151,12 @@ AnchorSchedule scheduleFor(
   if (solar.usedPolarFallback) {
     flags.add('polar_fallback');
   }
-  // Seasonal flags mirror the backend `seasonal_mode` derivation:
-  // Ramadan and Lent/Sabbath are calendar-derived, fasting/digital-fast
-  // come from the locked seasonal-observance choice.
+  // Seasonal flags mirror the backend `seasonal_mode` derivation
+  // (FA-04): Ramadan and Lent/Sabbath are calendar-derived only;
+  // fasting/digital-fast come from the locked seasonal choice.
   switch (contract.faithMode) {
     case FaithMode.islam:
-      if (contract.seasonalObservance || isRamadanDate(day)) {
+      if (isRamadanDate(day)) {
         flags.add('ramadan');
       }
       if (day.weekday == DateTime.friday) {
@@ -854,17 +1192,25 @@ AnchorSchedule scheduleFor(
     if (flag != null) {
       flags.add(flag);
     }
+    final int contractOffset =
+        contract.anchorOffsetsMinutes[definition.id] ?? 0;
+    final int startAbsolute = (definition.fixedMinute ??
+            sourceMinutes[definition.source]!) +
+        definition.offsetMinutes +
+        contractOffset;
+    final AnchorSource? endSource = definition.windowEndSource;
     anchors.add(
       Anchor(
         id: definition.id,
         name: definition.name,
-        minuteOfDay: (definition.fixedMinute ??
-                sourceMinutes[definition.source]!) +
-            definition.offsetMinutes +
-            (contract.anchorOffsetsMinutes[definition.id] ?? 0),
+        minuteOfDay: startAbsolute,
         kind: definition.kind,
         note: definition.note,
         isRequired: definition.isRequired,
+        windowEndMinute: endSource == null
+            ? null
+            : sourceMinutes[endSource]! + contractOffset,
+        windowDurationMinutes: definition.windowDurationMinutes,
       ),
     );
   }
@@ -876,5 +1222,8 @@ AnchorSchedule scheduleFor(
     sunriseMinute: normaliseMinute(sunrise),
     sunsetMinute: normaliseMinute(sunset),
     solarNoonMinute: normaliseMinute(noon),
+    sunriseDayOffset: _floorDiv(sunrise, minutesPerDay),
+    sunsetDayOffset: _floorDiv(sunset, minutesPerDay),
+    solarNoonDayOffset: _floorDiv(noon, minutesPerDay),
   );
 }

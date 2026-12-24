@@ -84,6 +84,10 @@ create table public.contracts (
   --   islam_method:'karachi'|'mwl', asr_factor:1|2,
   --   fasting:bool, digital_fast:bool }
   locked_config  jsonb not null default '{}'::jsonb,
+  -- BE-03: device fingerprint bound at signing (immutable, guard trigger).
+  -- Raises abandonment cost; a new VERIFIED email is still a new identity
+  -- (documented ceiling — no account system can bind a person).
+  device_id      text not null check (char_length(btrim(device_id)) between 8 and 200),
   check (end_date_utc = start_date_utc + interval '90 days')
 );
 comment on table public.contracts is
@@ -92,6 +96,28 @@ comment on table public.contracts is
 create unique index contracts_one_active_per_user
   on public.contracts (user_id) where status = 'ACTIVE';
 create index contracts_user_idx on public.contracts (user_id, signed_at_utc desc);
+
+-- P0-5: deletion tombstone. Account deletion removes ALL user data
+-- immediately (store policy), but deleting mid-contract must not be an
+-- escape hatch: this row survives deletion holding ONLY a sha256 of the
+-- normalised email, the bound device fingerprint and the contract end.
+-- sign_contract rejects the same email_hash OR device_id while
+-- contract_end_utc is in the future (DELETION_COOLDOWN). No FK to users,
+-- no personal data beyond the hash; rows are inert after contract end.
+create table public.deletion_tombstones (
+  id               uuid primary key default gen_random_uuid(),
+  email_hash       text not null check (email_hash ~ '^[0-9a-f]{64}$'),
+  device_id        text check (device_id is null
+                       or char_length(btrim(device_id)) between 8 and 200),
+  contract_end_utc timestamptz not null,
+  deleted_at       timestamptz not null default now()
+);
+comment on table public.deletion_tombstones is
+  'Survives account deletion: sha256(email) + device fingerprint + contract end. Blocks re-signing (DELETION_COOLDOWN) until the deleted contract would have ended. Disclosed in Privacy Policy/Terms.';
+create index deletion_tombstones_email_idx
+  on public.deletion_tombstones (email_hash, contract_end_utc desc);
+create index deletion_tombstones_device_idx
+  on public.deletion_tombstones (device_id, contract_end_utc desc);
 
 -- Canonical rule store. window_start_anchor / window_end_anchor encoding
 -- (one encoding everywhere — SQL, TS anchor engine, Dart, Kotlin):
@@ -260,6 +286,108 @@ as $$
   end;
 $$;
 
+-- Anchor registry per faith (mirrors TS REGISTRY in _shared/anchors.ts,
+-- incl. seasonal-only names). One definition for ref validation, anchor
+-- persistence and the judge fallback.
+create or replace function public.ratchet90_anchor_names(p_faith_mode text)
+returns text[]
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select case p_faith_mode
+    when 'islam' then array['suhoor','fajr','dhuhr','jumuah','asr',
+                            'maghrib','iftar','isha']
+    when 'hinduism' then array['brahma_muhurta','morning_aarti',
+                               'evening_aarti','fast_break']
+    when 'christianity' then array['morning_prayer','lent_fast',
+                                   'evening_prayer']
+    else array['sunrise_meditation','sunset_meditation','digital_fast']
+  end;
+$$;
+
+-- Arithmetic (civil) Hijri month for a Gregorian date — same rule the TS
+-- engine locks via Intl 'islamic' calendar; can differ a day from local
+-- moon-sighting (documented). Kuwaiti algorithm, integer division.
+create or replace function public.ratchet90_hijri_month(p_date date)
+returns int
+language plpgsql
+immutable
+set search_path = public, pg_temp
+as $$
+declare
+  v_jd bigint := (p_date - date '1970-01-01') + 2440588;
+  v_l bigint;
+  v_n bigint;
+  v_j bigint;
+begin
+  v_l := v_jd - 1948440 + 10632;
+  v_n := (v_l - 1) / 10631;
+  v_l := v_l - 10631 * v_n + 354;
+  v_j := ((10985 - v_l) / 5316) * ((50 * v_l) / 17719)
+       + (v_l / 5670) * ((43 * v_l) / 15238);
+  v_l := v_l - ((30 - v_j) / 15) * ((17719 * v_j) / 50)
+             - (v_j / 16) * ((15238 * v_j) / 43) + 29;
+  return ((24 * v_l) / 709)::int;
+end;
+$$;
+
+-- Validate one deep-work window ref for a faith mode: 'minute:0..1439',
+-- 'clock:HH:MM', or a registry anchor name with optional +/- offset
+-- (<=180). Seasonal names (suhoor/iftar/jumuah/dhuhr) are valid refs all
+-- year — generation resolves them Friday/Ramadan-safely (TS alias rules:
+-- dhuhr<->jumuah, suhoor=fajr-60, iftar=maghrib outside their season).
+create or replace function public.ratchet90_validate_anchor_ref(
+  p_ref text, p_faith_mode text)
+returns void
+language plpgsql
+immutable
+set search_path = public, pg_temp
+as $$
+declare
+  v_name text;
+  v_offset text;
+begin
+  if p_ref is null or btrim(p_ref) = '' then
+    raise exception 'INVALID_POLICY: deep-work anchor ref is required'
+      using errcode = '22023';
+  end if;
+  if p_ref like 'minute:%' then
+    if substring(p_ref from 8) !~ '^[0-9]{1,4}$'
+       or substring(p_ref from 8)::int not between 0 and 1439 then
+      raise exception 'INVALID_POLICY: deep-work ref % is not minute:0..1439', p_ref
+        using errcode = '22023';
+    end if;
+    return;
+  end if;
+  if p_ref like 'clock:%' then
+    if p_ref !~ '^clock:[0-9]{2}:[0-9]{2}$'
+       or substring(p_ref from 7 for 2)::int > 23
+       or substring(p_ref from 10 for 2)::int > 59 then
+      raise exception 'INVALID_POLICY: deep-work ref % is not clock:HH:MM', p_ref
+        using errcode = '22023';
+    end if;
+    return;
+  end if;
+  v_name := (regexp_match(p_ref, '^([a-z][a-z0-9_]*)([+-][0-9]{1,3})?$'))[1];
+  v_offset := (regexp_match(p_ref, '^([a-z][a-z0-9_]*)([+-][0-9]{1,3})?$'))[2];
+  -- p_faith_mode null = syntax/range only against the union registry
+  -- (validate_policy has no faith context); signing passes the real faith.
+  if v_name is null
+     or (v_offset is not null and abs(v_offset::int) > 180)
+     or not (v_name = any (
+       case when p_faith_mode is null then
+         public.ratchet90_anchor_names('islam')
+         || public.ratchet90_anchor_names('hinduism')
+         || public.ratchet90_anchor_names('christianity')
+         || public.ratchet90_anchor_names('universal')
+       else public.ratchet90_anchor_names(p_faith_mode) end)) then
+    raise exception 'INVALID_POLICY: deep-work ref % is not a known % anchor',
+      p_ref, coalesce(p_faith_mode, 'registry') using errcode = '22023';
+  end if;
+end;
+$$;
+
 create or replace function public.ratchet90_validate_locked_config(p_config jsonb)
 returns void
 language plpgsql
@@ -303,6 +431,22 @@ begin
      or (p_config -> 'whitelist' ->> 'otp') is distinct from 'true' then
     raise exception 'INVALID_POLICY: whitelist emergency_calls/dialer/alarms/otp must all be true'
       using errcode = '22023';
+  end if;
+  if p_config ? 'whitelist_apps' then
+    if jsonb_typeof(p_config -> 'whitelist_apps') is distinct from 'array'
+       or jsonb_array_length(p_config -> 'whitelist_apps') > 50
+       or exists (select 1
+                    from jsonb_array_elements(p_config -> 'whitelist_apps') e
+                   where jsonb_typeof(e.value) <> 'string'
+                      or btrim(e.value #>> '{}') = ''
+                      or char_length(e.value #>> '{}') > 200)
+       or (select count(*) from (select distinct value
+                                   from jsonb_array_elements_text(
+                                     p_config -> 'whitelist_apps')) d)
+            <> jsonb_array_length(p_config -> 'whitelist_apps') then
+      raise exception 'INVALID_POLICY: whitelist_apps must be <=50 unique non-empty package names'
+        using errcode = '22023';
+    end if;
   end if;
   if coalesce(p_config ->> 'islam_method', 'karachi') not in ('karachi','mwl') then
     raise exception 'INVALID_POLICY: islam_method must be karachi or mwl' using errcode = '22023';
@@ -368,6 +512,16 @@ begin
       raise exception 'INVALID_POLICY: deep_work_blocks need anchor refs or start/end minutes'
         using errcode = '22023';
     end if;
+    -- Ref syntax/range here; faith-registry membership is checked at
+    -- signing (ratchet90_validate_anchor_ref with the contract faith).
+    if v_item ->> 'window_start_anchor' is not null then
+      perform public.ratchet90_validate_anchor_ref(
+        v_item ->> 'window_start_anchor', null);
+    end if;
+    if v_item ->> 'window_end_anchor' is not null then
+      perform public.ratchet90_validate_anchor_ref(
+        v_item ->> 'window_end_anchor', null);
+    end if;
   end loop;
   if (p_policy ->> 'strictness')::int not between 1 and 5 then
     raise exception 'INVALID_POLICY: strictness must be 1..5' using errcode = '22023';
@@ -399,6 +553,22 @@ begin
   if p_policy ? 'block_short_video'
      and jsonb_typeof(p_policy -> 'block_short_video') is distinct from 'boolean' then
     raise exception 'INVALID_POLICY: block_short_video must be a boolean' using errcode = '22023';
+  end if;
+  if p_policy ? 'whitelist_apps' then
+    if jsonb_typeof(p_policy -> 'whitelist_apps') is distinct from 'array'
+       or jsonb_array_length(p_policy -> 'whitelist_apps') > 50
+       or exists (select 1
+                    from jsonb_array_elements(p_policy -> 'whitelist_apps') e
+                   where jsonb_typeof(e.value) <> 'string'
+                      or btrim(e.value #>> '{}') = ''
+                      or char_length(e.value #>> '{}') > 200)
+       or (select count(*) from (select distinct value
+                                   from jsonb_array_elements_text(
+                                     p_policy -> 'whitelist_apps')) d)
+            <> jsonb_array_length(p_policy -> 'whitelist_apps') then
+      raise exception 'INVALID_POLICY: whitelist_apps must be <=50 unique non-empty package names'
+        using errcode = '22023';
+    end if;
   end if;
 exception when invalid_text_representation or null_value_not_allowed then
   raise exception 'INVALID_POLICY: numeric policy fields must be integers' using errcode = '22023';
@@ -451,7 +621,16 @@ as $$
     'strictness', (p_policy ->> 'strictness')::int,
     'anchor_offsets', p_locked_config -> 'anchor_offsets',
     'emergency_contacts', p_locked_config -> 'emergency_contacts',
-    'whitelist', p_locked_config -> 'whitelist'
+    'whitelist', p_locked_config -> 'whitelist',
+    -- Client-supplied whitelist_apps is carried through (normalised) so
+    -- the ratchet equality check REJECTS a tighten that changes it;
+    -- omitted = the signed locked_config value.
+    'whitelist_apps', coalesce((
+      select jsonb_agg(app order by app)
+        from jsonb_array_elements_text(
+          coalesce(p_policy -> 'whitelist_apps',
+                   p_locked_config -> 'whitelist_apps', '[]'::jsonb)) app),
+      '[]'::jsonb)
   );
 $$;
 
@@ -473,9 +652,16 @@ as $$
                'start_minute', public.ratchet90_ref_minute(window_start_anchor),
                'end_minute', public.ratchet90_ref_minute(window_end_anchor))
              order by target_identifier)
-        from public.locked_rules
-       where contract_id = p_contract_id and rule_type = 'APP_BLOCK'
-         and window_start_anchor is not null), '[]'::jsonb),
+        from public.locked_rules lr
+       where lr.contract_id = p_contract_id and lr.rule_type = 'APP_BLOCK'
+         and lr.window_start_anchor is not null
+         -- BE-10: an all-day row for the same app supersedes its window.
+         and not exists (select 1 from public.locked_rules allday
+                          where allday.contract_id = lr.contract_id
+                            and allday.rule_type = 'APP_BLOCK'
+                            and allday.target_identifier = lr.target_identifier
+                            and allday.window_start_anchor is null)),
+      '[]'::jsonb),
     'notification_windows', coalesce((
       select jsonb_agg(jsonb_build_object(
                'target', target_identifier,
@@ -515,7 +701,13 @@ as $$
     'emergency_contacts', (select locked_config -> 'emergency_contacts'
                              from public.contracts where id = p_contract_id),
     'whitelist', (select locked_config -> 'whitelist'
-                    from public.contracts where id = p_contract_id)
+                    from public.contracts where id = p_contract_id),
+    'whitelist_apps', coalesce((
+      select jsonb_agg(app order by app)
+        from jsonb_array_elements_text(coalesce(
+          (select locked_config -> 'whitelist_apps'
+             from public.contracts where id = p_contract_id),
+          '[]'::jsonb)) app), '[]'::jsonb)
   );
 $$;
 
@@ -590,6 +782,15 @@ begin
   -- gain a window (that would unblock it outside the window); a windowed
   -- app block can only widen.
   for v_old_window in select * from jsonb_array_elements(coalesce(p_old -> 'app_block_windows', '[]'::jsonb)) loop
+    -- BE-10: windowed -> all-day upgrade: target still blocked and no
+    -- window row remains for it in the new projection = full coverage.
+    if (p_new -> 'blocked_apps' @> to_jsonb(v_old_window ->> 'target'))
+       and not exists (select 1
+                         from jsonb_array_elements(
+                           coalesce(p_new -> 'app_block_windows', '[]'::jsonb)) w
+                        where w ->> 'target' = v_old_window ->> 'target') then
+      continue;
+    end if;
     if not public.ratchet90_window_contained(v_old_window, coalesce((
         select jsonb_agg(w) from jsonb_array_elements(coalesce(p_new -> 'app_block_windows', '[]'::jsonb)) w
          where w ->> 'target' = v_old_window ->> 'target'), '[]'::jsonb)) then
@@ -627,7 +828,9 @@ begin
   if (p_new -> 'deep_work_blocks') is distinct from (p_old -> 'deep_work_blocks')
      or (p_new -> 'anchor_offsets') is distinct from (p_old -> 'anchor_offsets')
      or (p_new -> 'emergency_contacts') is distinct from (p_old -> 'emergency_contacts')
-     or (p_new -> 'whitelist') is distinct from (p_old -> 'whitelist') then
+     or (p_new -> 'whitelist') is distinct from (p_old -> 'whitelist')
+     or coalesce(p_new -> 'whitelist_apps', '[]'::jsonb)
+          is distinct from coalesce(p_old -> 'whitelist_apps', '[]'::jsonb) then
     raise exception 'CONTRACT_LOCKED_NO_WEAKENING: deep-work blocks, anchor offsets, emergency contacts and whitelist are locked at signing'
       using errcode = 'P0001';
   end if;
@@ -646,7 +849,7 @@ as $$
         'timezone', timezone, 'lat', lat, 'lng', lng,
         'start_date_utc', start_date_utc, 'end_date_utc', end_date_utc,
         'signed_at_utc', signed_at_utc, 'strictness', strictness,
-        'version', version, 'locked_config', locked_config)
+        'version', version, 'locked_config', locked_config, 'device_id', device_id)
       from public.contracts where id = p_contract_id),
     'policy', public.ratchet90_policy_projection(p_contract_id)
   )::text, 'sha256'), 'hex');
@@ -683,6 +886,34 @@ $$;
 -- Fallback required-anchor names when daily_anchors were not generated for
 -- a day. The TS registry (anchors.ts) is the generation source of truth;
 -- persisted daily_anchors.is_required rows override this list per day.
+-- Date-aware required set (judge fallback when anchors were never
+-- persisted): Friday Jumu'ah replaces Dhuhr; Ramadan adds required
+-- Suhoor + Iftar. Seasonal display anchors (fast_break/lent_fast/
+-- digital_fast) are never required.
+create or replace function public.ratchet90_required_anchors(
+  p_faith_mode text, p_date date)
+returns text[]
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select case p_faith_mode
+    when 'islam' then
+      (case when public.ratchet90_hijri_month(p_date) = 9
+            then array['suhoor'] else array[]::text[] end)
+      || array['fajr',
+               case when extract(isodow from p_date) = 5
+                    then 'jumuah' else 'dhuhr' end,
+               'asr', 'maghrib']
+      || (case when public.ratchet90_hijri_month(p_date) = 9
+               then array['iftar'] else array[]::text[] end)
+      || array['isha']
+    when 'hinduism' then array['brahma_muhurta','morning_aarti','evening_aarti']
+    when 'christianity' then array['morning_prayer','evening_prayer']
+    else array['sunrise_meditation','sunset_meditation']
+  end;
+$$;
+
 create or replace function public.ratchet90_required_anchors(p_faith_mode text)
 returns text[]
 language sql
@@ -712,6 +943,15 @@ $$;
 -- Guard triggers (defence in depth on every write path, incl. table owner)
 -- ----------------------------------------------------------------------------
 
+-- FA-10: account deletion sets this transaction-local flag inside
+-- delete_account() only; clients cannot set_config via PostgREST.
+create or replace function public.ratchet90_deleting_account()
+returns boolean
+language sql
+stable
+set search_path = public, pg_temp
+as $$ select coalesce(current_setting('ratchet90.deleting', true), '') = 'on'; $$;
+
 create or replace function public.ratchet90_signing_in_progress()
 returns boolean
 language sql
@@ -734,6 +974,7 @@ declare
   v_entry jsonb;
 begin
   if tg_op = 'DELETE' then
+    if public.ratchet90_deleting_account() then return old; end if;
     if public.ratchet90_contract_active(old.contract_id) then
       raise exception 'CONTRACT_LOCKED_NO_WEAKENING: locked rules cannot be deleted while the contract is active'
         using errcode = 'P0001';
@@ -795,14 +1036,27 @@ begin
     raise exception 'CONTRACT_LOCKED_NO_WEAKENING: a locked rule cannot be unlocked'
       using errcode = 'P0001';
   end if;
-  if tg_op = 'INSERT' and new.rule_type = 'APP_BLOCK' and exists (
+  -- BE-10: a second APP_BLOCK row for the same app is a weakening ONLY
+  -- when an all-day block already exists and the new row is windowed.
+  -- Windowed -> all-day (upgrade) and windowed + wider-windowed (union
+  -- enforcement) are tightenings; the candidate assertion below still
+  -- verifies coverage. RPCs upgrade in place; this covers direct writes.
+  if tg_op = 'INSERT' and new.rule_type = 'APP_BLOCK'
+     and new.window_start_anchor is not null and exists (
        select 1 from public.locked_rules
         where contract_id = new.contract_id and rule_type = 'APP_BLOCK'
           and target_identifier = new.target_identifier
-          and (window_start_anchor is distinct from new.window_start_anchor
-               or window_end_anchor is distinct from new.window_end_anchor)) then
-    raise exception 'CONTRACT_LOCKED_NO_WEAKENING: app is already blocked; a second windowed row would weaken it'
+          and window_start_anchor is null) then
+    raise exception 'CONTRACT_LOCKED_NO_WEAKENING: app is already blocked all day; a windowed row would weaken it'
       using errcode = 'P0001';
+  end if;
+  if new.rule_type = 'DEEP_WORK' then
+    perform public.ratchet90_validate_anchor_ref(
+      new.window_start_anchor,
+      (select faith_mode from public.contracts where id = v_contract_id));
+    perform public.ratchet90_validate_anchor_ref(
+      new.window_end_anchor,
+      (select faith_mode from public.contracts where id = v_contract_id));
   end if;
   -- Giving an all-day app block a window would unblock it outside the window.
   if tg_op = 'UPDATE' and old.rule_type = 'APP_BLOCK'
@@ -909,6 +1163,7 @@ declare
   v_candidate jsonb;
 begin
   if tg_op = 'DELETE' then
+    if public.ratchet90_deleting_account() then return old; end if;
     if old.status = 'ACTIVE' and now() < old.end_date_utc then
       raise exception 'CONTRACT_LOCKED_NO_WEAKENING: an active contract cannot be deleted'
         using errcode = 'P0001';
@@ -927,7 +1182,8 @@ begin
      or new.start_date_utc is distinct from old.start_date_utc
      or new.end_date_utc is distinct from old.end_date_utc
      or new.signed_at_utc is distinct from old.signed_at_utc
-     or new.locked_config is distinct from old.locked_config then
+     or new.locked_config is distinct from old.locked_config
+     or new.device_id is distinct from old.device_id then
     raise exception 'CONTRACT_LOCKED_NO_WEAKENING: faith, goal, timezone, location, dates and locked config cannot change'
       using errcode = 'P0001';
   end if;
@@ -986,6 +1242,9 @@ language plpgsql
 set search_path = public, pg_temp
 as $$
 begin
+  if tg_op = 'DELETE' and public.ratchet90_deleting_account() then
+    return old;
+  end if;
   raise exception 'APPEND_ONLY: % rows cannot be updated or deleted', tg_table_name
     using errcode = 'P0001';
 end;
@@ -1005,6 +1264,7 @@ set search_path = public, pg_temp
 as $$
 begin
   if tg_op = 'DELETE' then
+    if public.ratchet90_deleting_account() then return old; end if;
     raise exception 'APPEND_ONLY: daily_logs rows cannot be deleted' using errcode = 'P0001';
   end if;
   if new.contract_id is distinct from old.contract_id
@@ -1042,6 +1302,9 @@ alter table public.locked_rules enable row level security;
 alter table public.daily_anchors enable row level security;
 alter table public.daily_logs enable row level security;
 alter table public.contract_events enable row level security;
+alter table public.deletion_tombstones enable row level security;
+-- No policies on deletion_tombstones: deny-by-default for every client
+-- role; only security-definer RPCs (sign/delete) touch it.
 
 create policy users_select_own on public.users
   for select to authenticated using (id = auth.uid());
@@ -1064,7 +1327,7 @@ create policy contract_events_select_own on public.contract_events
 
 revoke all on public.users, public.contracts, public.locked_rules,
               public.daily_anchors, public.daily_logs, public.contract_events,
-              public.weekly_scorecards
+              public.weekly_scorecards, public.deletion_tombstones
   from public, anon, authenticated;
 grant select on public.users, public.contracts, public.locked_rules,
                 public.daily_anchors, public.daily_logs, public.contract_events,
@@ -1083,8 +1346,13 @@ revoke all on function
   public.ratchet90_agreement_hash(uuid),
   public.ratchet90_append_event(uuid, text, jsonb),
   public.ratchet90_required_anchors(text),
+  public.ratchet90_required_anchors(text, date),
+  public.ratchet90_anchor_names(text),
+  public.ratchet90_hijri_month(date),
+  public.ratchet90_validate_anchor_ref(text, text),
   public.ratchet90_contract_active(uuid),
   public.ratchet90_signing_in_progress(),
+  public.ratchet90_deleting_account(),
   public.ratchet90_handle_new_user(),
   public.ratchet90_guard_locked_rule(),
   public.ratchet90_guard_contract(),
@@ -1129,7 +1397,8 @@ create or replace function public.sign_contract(
   p_lat double precision,
   p_lng double precision,
   p_policy jsonb,
-  p_locked_config jsonb default '{}'::jsonb)
+  p_locked_config jsonb default '{}'::jsonb,
+  p_device_id text default null)
 returns jsonb
 language plpgsql
 security definer
@@ -1147,6 +1416,30 @@ begin
   if v_user_id is null then
     raise exception 'UNAUTHENTICATED' using errcode = '42501';
   end if;
+  -- BE-03: only a verified account may activate a contract, and the
+  -- signing device fingerprint is bound immutably to it.
+  if not exists (select 1 from auth.users
+                  where id = v_user_id and email_confirmed_at is not null) then
+    raise exception 'EMAIL_NOT_VERIFIED: verify your email before signing'
+      using errcode = '42501';
+  end if;
+  if p_device_id is null or char_length(btrim(p_device_id)) not between 8 and 200 then
+    raise exception 'DEVICE_ID_REQUIRED: a device fingerprint is required to sign'
+      using errcode = '22023';
+  end if;
+  -- P0-5: deletion is not an escape. A tombstone from a deleted account
+  -- blocks re-signing with the same email hash OR device fingerprint
+  -- until the deleted contract would have ended.
+  if exists (select 1 from public.deletion_tombstones t
+              where t.contract_end_utc > now()
+                and (t.device_id = btrim(p_device_id)
+                     or t.email_hash = encode(digest(
+                          lower(btrim(coalesce(
+                            (select email from auth.users where id = v_user_id),
+                            ''))), 'sha256'), 'hex'))) then
+    raise exception 'DELETION_COOLDOWN: a deleted contract is still within its 90-day term; signing is blocked until it would have ended'
+      using errcode = '42501';
+  end if;
   if p_faith_mode not in ('islam','hinduism','christianity','buddhism','universal') then
     raise exception 'INVALID_POLICY: unknown faith_mode %', p_faith_mode using errcode = '22023';
   end if;
@@ -1158,16 +1451,44 @@ begin
   end if;
   perform public.ratchet90_validate_policy(p_policy);
   -- Fill locked-config defaults once, here; afterwards it is immutable.
+  -- whitelist_apps is stored (sorted) — previously dropped here, which
+  -- silently emptied the signed whitelist on restore.
   v_config := jsonb_build_object(
       'anchor_offsets', coalesce(p_locked_config -> 'anchor_offsets', '{}'::jsonb),
       'emergency_contacts', coalesce(p_locked_config -> 'emergency_contacts', '[]'::jsonb),
       'whitelist', coalesce(p_locked_config -> 'whitelist', jsonb_build_object(
         'emergency_calls', true, 'dialer', true, 'alarms', true, 'otp', true)),
+      'whitelist_apps', coalesce((
+        select jsonb_agg(app order by app)
+          from jsonb_array_elements_text(coalesce(
+            p_locked_config -> 'whitelist_apps',
+            p_policy -> 'whitelist_apps', '[]'::jsonb)) app), '[]'::jsonb),
       'islam_method', coalesce(p_locked_config ->> 'islam_method', 'karachi'),
       'asr_factor', coalesce((p_locked_config ->> 'asr_factor')::int, 2),
       'fasting', coalesce((p_locked_config ->> 'fasting')::boolean, false),
       'digital_fast', coalesce((p_locked_config ->> 'digital_fast')::boolean, false));
   perform public.ratchet90_validate_locked_config(v_config);
+  -- Deep-work refs must name real anchors of THIS faith (seasonal names
+  -- allowed year-round; generation resolves them Friday/Ramadan-safely).
+  for v_item in select * from jsonb_array_elements(p_policy -> 'deep_work_blocks') loop
+    perform public.ratchet90_validate_anchor_ref(
+      coalesce(v_item ->> 'window_start_anchor',
+               'minute:' || (v_item ->> 'start_minute')), p_faith_mode);
+    perform public.ratchet90_validate_anchor_ref(
+      coalesce(v_item ->> 'window_end_anchor',
+               'minute:' || (v_item ->> 'end_minute')), p_faith_mode);
+  end loop;
+  -- Whitelist apps can never double as blocked/gaming apps.
+  if exists (select 1
+               from jsonb_array_elements_text(coalesce(
+                      p_locked_config -> 'whitelist_apps',
+                      p_policy -> 'whitelist_apps', '[]'::jsonb)) w
+              where (p_policy -> 'blocked_apps') @> to_jsonb(w)
+                 or coalesce(p_policy -> 'gaming_apps', '[]'::jsonb)
+                      @> to_jsonb(w)) then
+    raise exception 'INVALID_POLICY: whitelist_apps cannot overlap blocked or gaming apps'
+      using errcode = '22023';
+  end if;
 
   -- Day 1 is today in the contract timezone, by the SERVER clock.
   v_today := (v_now at time zone p_timezone)::date;
@@ -1184,11 +1505,11 @@ begin
   insert into public.contracts (
     user_id, start_date_utc, end_date_utc, status, signed_at_utc,
     agreement_hash, goal, faith_mode, timezone, lat, lng,
-    strictness, version, locked_config)
+    strictness, version, locked_config, device_id)
   values (
     v_user_id, v_start, v_start + interval '90 days', 'ACTIVE', v_now,
     repeat('0', 64), btrim(p_goal), p_faith_mode, p_timezone, p_lat, p_lng,
-    (p_policy ->> 'strictness')::int, 1, v_config)
+    (p_policy ->> 'strictness')::int, 1, v_config, btrim(p_device_id))
   returning * into v_contract;
   -- Partial unique index: a second ACTIVE contract is a unique_violation.
 
@@ -1239,13 +1560,99 @@ begin
   return public.get_contract(v_contract.id);
 end;
 $$;
-comment on function public.sign_contract(text,text,text,double precision,double precision,jsonb,jsonb) is
+comment on function public.sign_contract(text,text,text,double precision,double precision,jsonb,jsonb,text) is
   'Signs the binding 90-day contract; dates server-derived; rules written to locked_rules.';
 
-create or replace function public.get_contract(p_contract_id uuid)
+
+-- FA-08/BE-04: judge elapsed days (permanent MISSED) and complete expired
+-- contracts. Caller must hold the contract row lock (or be the cron sweep,
+-- which locks per contract). No event spam: evaluate_streak logs its own.
+create or replace function public.ratchet90_judge_elapsed(p_contract_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_contract public.contracts%rowtype;
+  v_today date;
+  v_day date;
+  v_last date;
+  v_required text[];
+  v_name text;
+begin
+  select * into v_contract from public.contracts where id = p_contract_id;
+  if not found then return; end if;
+  v_today := (now() at time zone v_contract.timezone)::date;
+  v_last := least(v_today - 1,
+                  (v_contract.end_date_utc at time zone v_contract.timezone)::date - 1);
+  v_day := (v_contract.start_date_utc at time zone v_contract.timezone)::date;
+  while v_day <= v_last loop
+    -- Union of persisted required rows and the date-aware registry
+    -- fallback (Friday Jumu'ah, Ramadan Suhoor/Iftar): partial anchor
+    -- generation can never shrink the judged set.
+    select coalesce(array_agg(distinct name order by name), '{}'::text[])
+      into v_required
+      from (
+        select anchor_name as name from public.daily_anchors
+         where contract_id = p_contract_id and date_local = v_day
+           and is_required
+        union
+        select unnest(public.ratchet90_required_anchors(
+                        v_contract.faith_mode, v_day))
+      ) judged;
+    foreach v_name in array v_required loop
+      insert into public.daily_logs (contract_id, date_local, anchor_name, status)
+      values (p_contract_id, v_day, v_name, 'MISSED')
+      on conflict (contract_id, date_local, coalesce(anchor_name, ''))
+      do nothing;
+    end loop;
+    v_day := v_day + 1;
+  end loop;
+  if now() >= v_contract.end_date_utc and v_contract.status = 'ACTIVE' then
+    update public.contracts set status = 'COMPLETED' where id = p_contract_id;
+    perform public.ratchet90_append_event(p_contract_id, 'completed',
+      jsonb_build_object('end_date_utc', v_contract.end_date_utc));
+  end if;
+end;
+$$;
+revoke all on function public.ratchet90_judge_elapsed(uuid)
+  from public, anon, authenticated;
+
+-- Daily server-side sweep (pg_cron when available; read paths also judge,
+-- so completion never depends on a client remembering to call evaluate).
+create or replace function public.ratchet90_cron_judge_all()
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_id uuid;
+begin
+  for v_id in select id from public.contracts where status = 'ACTIVE' loop
+    perform 1 from public.contracts where id = v_id for update;
+    perform public.ratchet90_judge_elapsed(v_id);
+  end loop;
+end;
+$$;
+revoke all on function public.ratchet90_cron_judge_all()
+  from public, anon, authenticated;
+
+do $$
+begin
+  create extension if not exists pg_cron;
+  perform cron.schedule('ratchet90-daily-judge', '15 0 * * *',
+                        'select public.ratchet90_cron_judge_all()');
+exception when others then
+  raise notice 'pg_cron unavailable (%); read-path judging still applies', sqlerrm;
+end;
+$$;
+
+create or replace function public.get_contract(
+  p_contract_id uuid, p_device_id text default null)
 returns jsonb
 language plpgsql
-stable
 security definer
 set search_path = public, pg_temp
 as $$
@@ -1253,10 +1660,14 @@ declare
   v_contract public.contracts%rowtype;
 begin
   select * into v_contract from public.contracts
-   where id = p_contract_id and user_id = auth.uid();
+   where id = p_contract_id and user_id = auth.uid() for update;
   if not found then
     raise exception 'CONTRACT_NOT_FOUND' using errcode = 'P0002';
   end if;
+  -- FA-08: reading a contract judges elapsed days and completes it if
+  -- day 90 has passed — no client evaluate call required.
+  perform public.ratchet90_judge_elapsed(p_contract_id);
+  select * into v_contract from public.contracts where id = p_contract_id;
   return jsonb_build_object(
     'id', v_contract.id, 'user_id', v_contract.user_id,
     'status', v_contract.status, 'faith_mode', v_contract.faith_mode,
@@ -1270,6 +1681,10 @@ begin
     'signed_at_utc', v_contract.signed_at_utc,
     'agreement_hash', v_contract.agreement_hash,
     'strictness', v_contract.strictness, 'version', v_contract.version,
+    'device_id', v_contract.device_id,
+    'email_verified', exists (select 1 from auth.users
+                               where id = v_contract.user_id
+                                 and email_confirmed_at is not null),
     'locked_config', v_contract.locked_config,
     -- Reinstall restore: everything the client needs to reconstruct the
     -- signed contract and re-arm native blockers after login, with the
@@ -1281,7 +1696,10 @@ begin
       'contract_day', least(90, greatest(1,
         ((now() at time zone v_contract.timezone)::date
          - (v_contract.start_date_utc at time zone v_contract.timezone)::date) + 1)),
-      'is_active', v_contract.status = 'ACTIVE' and now() < v_contract.end_date_utc),
+      'is_active', v_contract.status = 'ACTIVE' and now() < v_contract.end_date_utc,
+      'device_id', v_contract.device_id,
+      'device_match', case when p_device_id is null then null
+                           else btrim(p_device_id) = v_contract.device_id end),
     'policy', public.ratchet90_policy_projection(v_contract.id),
     'locked_rules', coalesce((
       select jsonb_agg(jsonb_build_object(
@@ -1296,10 +1714,9 @@ begin
 end;
 $$;
 
-create or replace function public.get_active_contract()
+create or replace function public.get_active_contract(p_device_id text default null)
 returns jsonb
 language plpgsql
-stable
 security definer
 set search_path = public, pg_temp
 as $$
@@ -1307,11 +1724,18 @@ declare
   v_id uuid;
 begin
   select id into v_id from public.contracts
-   where user_id = auth.uid() and status = 'ACTIVE';
+   where user_id = auth.uid() and status = 'ACTIVE'
+   order by signed_at_utc desc limit 1;
+  if v_id is null then
+    -- Surface the most recent completed contract (is_active=false) so a
+    -- day-91 client learns the contract ended instead of re-arming it.
+    select id into v_id from public.contracts
+     where user_id = auth.uid() order by signed_at_utc desc limit 1;
+  end if;
   if v_id is null then
     raise exception 'CONTRACT_NOT_FOUND: no active contract' using errcode = 'P0002';
   end if;
-  return public.get_contract(v_id);
+  return public.get_contract(v_id, p_device_id);
 end;
 $$;
 
@@ -1374,10 +1798,36 @@ begin
 
   -- Apply as rule inserts/updates only; nothing is ever deleted, so the
   -- locked_rules trigger re-validates every row change independently.
+  -- BE-10: apply app blocks without breaking windowed rows. An app the
+  -- new policy lists with a window stays windowed (unrelated tightening
+  -- must not silently upgrade OR fail); an app listed without a window
+  -- is all-day — upgrading its windowed row in place.
   for v_app in select jsonb_array_elements_text(v_new -> 'blocked_apps') loop
-    insert into public.locked_rules (contract_id, rule_type, target_identifier)
-    values (p_contract_id, 'APP_BLOCK', v_app)
-    on conflict do nothing;
+    if exists (select 1
+                 from jsonb_array_elements(
+                   coalesce(v_new -> 'app_block_windows', '[]'::jsonb)) w
+                where w ->> 'target' = v_app) then
+      for v_window in select * from jsonb_array_elements(
+                        coalesce(v_new -> 'app_block_windows', '[]'::jsonb)) w
+                       where w ->> 'target' = v_app loop
+        insert into public.locked_rules
+          (contract_id, rule_type, target_identifier,
+           window_start_anchor, window_end_anchor)
+        values (p_contract_id, 'APP_BLOCK', v_app,
+                'minute:' || (v_window ->> 'start_minute'),
+                'minute:' || (v_window ->> 'end_minute'))
+        on conflict do nothing;
+      end loop;
+    else
+      update public.locked_rules
+         set window_start_anchor = null, window_end_anchor = null
+       where contract_id = p_contract_id and rule_type = 'APP_BLOCK'
+         and target_identifier = v_app
+         and window_start_anchor is not null;
+      insert into public.locked_rules (contract_id, rule_type, target_identifier)
+      values (p_contract_id, 'APP_BLOCK', v_app)
+      on conflict do nothing;
+    end if;
   end loop;
   for v_window in select * from jsonb_array_elements(v_new -> 'notification_windows') loop
     insert into public.locked_rules
@@ -1492,6 +1942,16 @@ begin
         values (p_contract_id, 'GAMING_CAP', 'gaming:daily', p_daily_limit_minutes);
       end if;
     end if;
+  elsif p_rule_type = 'APP_BLOCK' and v_start is null then
+    -- BE-10: windowed -> all-day upgrade updates the existing row.
+    update public.locked_rules
+       set window_start_anchor = null, window_end_anchor = null
+     where contract_id = p_contract_id and rule_type = 'APP_BLOCK'
+       and target_identifier = p_target_identifier
+       and window_start_anchor is not null;
+    insert into public.locked_rules (contract_id, rule_type, target_identifier)
+    values (p_contract_id, 'APP_BLOCK', p_target_identifier)
+    on conflict do nothing;
   else
     insert into public.locked_rules
       (contract_id, rule_type, target_identifier, daily_limit_minutes,
@@ -1511,9 +1971,16 @@ begin
 end;
 $$;
 
--- Persist generated anchors. Idempotent and immovable: an existing row is
--- always kept; if recomputation disagrees by >120s the whole call raises
--- ANCHOR_CONFLICT (a moved anchor is a contract violation, not an update).
+-- BE-01: persist generated anchors — SERVER-SIDE ONLY. EXECUTE is revoked
+-- from authenticated/anon; only the Edge Function (service role, after it
+-- verified contract ownership with the caller's JWT and generated anchors
+-- deterministically from the locked lat/lng/faith/timezone/config) may
+-- call this. Clients supply only contract_id + date range to the Edge
+-- route and can never inject anchor names, times or is_required flags.
+-- Defence in depth below also validates names/seasonal/windows and FORCES
+-- is_required server-side, ignoring the client's flag entirely.
+-- Idempotent and immovable: an existing row is always kept; if
+-- recomputation disagrees by >120s the whole call raises ANCHOR_CONFLICT.
 create or replace function public.persist_daily_anchors(
   p_contract_id uuid, p_anchors jsonb)
 returns jsonb
@@ -1527,16 +1994,52 @@ declare
   v_existing public.daily_anchors%rowtype;
   v_inserted int := 0;
   v_kept int := 0;
+  v_allowed text[];
+  v_required boolean;
+  v_day_start timestamptz;
 begin
+  if coalesce(current_setting('request.jwt.claims', true)::jsonb ->> 'role', '')
+       <> 'service_role'
+     and current_user <> 'service_role' then
+    raise exception 'PERSIST_FORBIDDEN: anchors are generated and persisted server-side only'
+      using errcode = '42501';
+  end if;
   select * into v_contract from public.contracts
-   where id = p_contract_id and user_id = auth.uid() for update;
+   where id = p_contract_id for update;
   if not found then
     raise exception 'CONTRACT_NOT_FOUND' using errcode = 'P0002';
   end if;
-  if jsonb_typeof(p_anchors) <> 'array' then
-    raise exception 'INVALID_ANCHORS: expected a JSON array' using errcode = '22023';
+  if jsonb_typeof(p_anchors) <> 'array'
+     or jsonb_array_length(p_anchors) > 92 * 16 then
+    raise exception 'INVALID_ANCHORS: expected a JSON array of at most 1472 anchors'
+      using errcode = '22023';
   end if;
+  v_allowed := public.ratchet90_anchor_names(v_contract.faith_mode);
   for v_item in select * from jsonb_array_elements(p_anchors) loop
+    if not ((v_item ->> 'anchor_name') = any (v_allowed)
+            or (v_item ->> 'anchor_name') like 'deep\_work\_%') then
+      raise exception 'INVALID_ANCHORS: % is not an anchor for %',
+        v_item ->> 'anchor_name', v_contract.faith_mode using errcode = '22023';
+    end if;
+    if coalesce(v_item ->> 'seasonal_mode', 'none') not in
+         ('none','ramadan','jumuah','ramadan+jumuah','fasting','digital_fast',
+          'sabbath','lent','sabbath+lent') then
+      raise exception 'INVALID_ANCHORS: unknown seasonal_mode %',
+        v_item ->> 'seasonal_mode' using errcode = '22023';
+    end if;
+    v_day_start := ((v_item ->> 'date_local')::date::timestamp
+                      at time zone v_contract.timezone);
+    if (v_item ->> 'start_utc')::timestamptz < v_day_start - interval '12 hours'
+       or (v_item ->> 'start_utc')::timestamptz >= v_day_start + interval '36 hours'
+       or (v_item ->> 'end_utc')::timestamptz
+            - (v_item ->> 'start_utc')::timestamptz > interval '12 hours' then
+      raise exception 'INVALID_ANCHORS: % window outside its local day',
+        v_item ->> 'anchor_name' using errcode = '22023';
+    end if;
+    -- is_required is server-derived, never client-chosen: registry
+    -- anchors required, deep-work blocks not.
+    v_required := (v_item ->> 'anchor_name') = any (v_allowed)
+      and (v_item ->> 'anchor_name') not in ('fast_break','lent_fast','digital_fast');
     if (v_item ->> 'date_local')::date
          < (v_contract.start_date_utc at time zone v_contract.timezone)::date
        or (v_item ->> 'date_local')::date
@@ -1568,7 +2071,7 @@ begin
               (v_item ->> 'start_utc')::timestamptz,
               (v_item ->> 'end_utc')::timestamptz,
               coalesce(v_item ->> 'seasonal_mode', 'none'),
-              coalesce((v_item ->> 'is_required')::boolean, true));
+              v_required);
       v_inserted := v_inserted + 1;
     end if;
   end loop;
@@ -1606,10 +2109,24 @@ begin
   select * into v_anchor from public.daily_anchors
    where contract_id = p_contract_id and date_local = v_today
      and anchor_name = p_anchor_name;
-  if not found and not (p_anchor_name = any
-      (public.ratchet90_required_anchors(v_contract.faith_mode))) then
-    raise exception 'INVALID_ANCHOR: % is not an anchor for %',
-      p_anchor_name, v_contract.faith_mode using errcode = '22023';
+  if not found then
+    -- BE-02: no fallback-name completion. Anchors must exist as
+    -- server-generated rows (Edge generate route) before completion.
+    raise exception 'ANCHORS_NOT_GENERATED: % on % has no server-generated window',
+      p_anchor_name, v_today using errcode = '22023';
+  end if;
+  select * into v_log from public.daily_logs
+   where contract_id = p_contract_id and date_local = v_today
+     and anchor_name = p_anchor_name;
+  if v_log.id is not null and v_log.status = 'MISSED' then
+    raise exception 'CONTRACT_LOCKED_NO_WEAKENING: % on % is already recorded MISSED and cannot flip',
+      p_anchor_name, v_today using errcode = 'P0001';
+  end if;
+  if not (v_log.id is not null and v_log.status = 'COMPLETED')
+     and (v_now < v_anchor.start_utc or v_now > v_anchor.end_utc) then
+    raise exception 'OUTSIDE_ANCHOR_WINDOW: % window is %..%, server time %',
+      p_anchor_name, v_anchor.start_utc, v_anchor.end_utc, v_now
+      using errcode = 'P0001';
   end if;
   insert into public.daily_logs
     (contract_id, date_local, anchor_id, anchor_name, status)
@@ -1621,10 +2138,6 @@ begin
     select * into v_log from public.daily_logs
      where contract_id = p_contract_id and date_local = v_today
        and anchor_name = p_anchor_name;
-    if v_log.status = 'MISSED' then
-      raise exception 'CONTRACT_LOCKED_NO_WEAKENING: % on % is already recorded MISSED and cannot flip',
-        p_anchor_name, v_today using errcode = 'P0001';
-    end if;
   end if;
   perform public.ratchet90_append_event(p_contract_id, 'anchor_completed',
     jsonb_build_object('anchor_name', p_anchor_name, 'date_local', v_today));
@@ -1733,15 +2246,10 @@ as $$
 declare
   v_contract public.contracts%rowtype;
   v_today date;
-  v_first date;
   v_last date;
-  v_day date;
-  v_required text[];
-  v_name text;
   v_completed_days int := 0;
   v_missed_days int := 0;
   v_streak int := 0;
-  v_day_complete boolean;
   r record;
 begin
   select * into v_contract from public.contracts
@@ -1750,36 +2258,10 @@ begin
     raise exception 'CONTRACT_NOT_FOUND' using errcode = 'P0002';
   end if;
   v_today := (now() at time zone v_contract.timezone)::date;
-  v_first := (v_contract.start_date_utc at time zone v_contract.timezone)::date;
   v_last := least(v_today - 1,
                   (v_contract.end_date_utc at time zone v_contract.timezone)::date - 1);
-
-  -- Judge every fully elapsed day finally: incomplete required anchors
-  -- become permanent MISSED logs. Today can still be saved until midnight.
-  v_day := v_first;
-  while v_day <= v_last loop
-    select coalesce(array_agg(anchor_name order by anchor_name),
-                    public.ratchet90_required_anchors(v_contract.faith_mode))
-      into v_required
-      from public.daily_anchors
-     where contract_id = p_contract_id and date_local = v_day and is_required;
-    foreach v_name in array v_required loop
-      insert into public.daily_logs (contract_id, date_local, anchor_name, status)
-      values (p_contract_id, v_day, v_name, 'MISSED')
-      on conflict (contract_id, date_local,
-                   coalesce(anchor_id, '00000000-0000-0000-0000-000000000000'::uuid),
-                   coalesce(anchor_name, ''))
-      do nothing;  -- an existing COMPLETED (or MISSED) row stands forever
-    end loop;
-    v_day := v_day + 1;
-  end loop;
-
-  if now() >= v_contract.end_date_utc and v_contract.status = 'ACTIVE' then
-    update public.contracts set status = 'COMPLETED' where id = p_contract_id;
-    v_contract.status := 'COMPLETED';
-    perform public.ratchet90_append_event(p_contract_id, 'completed',
-      jsonb_build_object('end_date_utc', v_contract.end_date_utc));
-  end if;
+  perform public.ratchet90_judge_elapsed(p_contract_id);
+  select * into v_contract from public.contracts where id = p_contract_id;
 
   -- Day outcomes + current streak from judged days, newest first.
   for r in
@@ -1832,25 +2314,109 @@ begin
 end;
 $$;
 
+-- FA-10 + P0-5: account deletion. Deletes ALL of the caller's discipline
+-- data (contracts, rules, anchors, logs, events, profile) immediately
+-- and returns a receipt — store-compliant, no retention of user data.
+-- The auth.users record itself is deleted via the Supabase admin API /
+-- dashboard (out of RPC scope); its ON DELETE CASCADE then removes
+-- anything left. BUT deletion mid-contract is not an escape hatch: a
+-- tombstone (sha256(email) + device fingerprint + contract end, no
+-- other data) survives and sign_contract rejects the same email/device
+-- until the deleted contract would have ended (DELETION_COOLDOWN).
+-- This retention is disclosed in Privacy Policy/Terms (docs slice).
+-- Reauth (recent sign-in) is enforced by the Edge Function, which can
+-- see auth last_sign_in_at; this RPC cannot verify a password.
+create or replace function public.delete_account()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_contracts int;
+  v_rules int;
+  v_logs int;
+  v_events int;
+  v_email_hash text;
+  v_tombstones int := 0;
+  v_cooldown_until timestamptz;
+begin
+  if v_user_id is null then
+    raise exception 'UNAUTHENTICATED' using errcode = '42501';
+  end if;
+  v_email_hash := encode(digest(lower(btrim(coalesce(
+    (select email from auth.users where id = v_user_id),
+    (select email from public.users where id = v_user_id), ''))),
+    'sha256'), 'hex');
+  -- Tombstone per not-yet-ended contract (usually one ACTIVE); if none,
+  -- one inert row so the deletion itself is still recorded minimally.
+  insert into public.deletion_tombstones (email_hash, device_id, contract_end_utc)
+  select v_email_hash, device_id, end_date_utc
+    from public.contracts
+   where user_id = v_user_id and end_date_utc > now();
+  get diagnostics v_tombstones = row_count;
+  if v_tombstones = 0 then
+    insert into public.deletion_tombstones (email_hash, device_id, contract_end_utc)
+    values (v_email_hash, null, now());
+    v_tombstones := 1;
+  end if;
+  select max(contract_end_utc) into v_cooldown_until
+    from public.deletion_tombstones
+   where email_hash = v_email_hash and contract_end_utc > now();
+  select count(*) into v_contracts from public.contracts where user_id = v_user_id;
+  select count(*) into v_rules from public.locked_rules lr
+    join public.contracts c on c.id = lr.contract_id where c.user_id = v_user_id;
+  select count(*) into v_logs from public.daily_logs dl
+    join public.contracts c on c.id = dl.contract_id where c.user_id = v_user_id;
+  select count(*) into v_events from public.contract_events ce
+    join public.contracts c on c.id = ce.contract_id where c.user_id = v_user_id;
+  perform set_config('ratchet90.deleting', 'on', true);
+  delete from public.contract_events where contract_id in
+    (select id from public.contracts where user_id = v_user_id);
+  delete from public.daily_logs where contract_id in
+    (select id from public.contracts where user_id = v_user_id);
+  delete from public.daily_anchors where user_id = v_user_id;
+  delete from public.locked_rules where contract_id in
+    (select id from public.contracts where user_id = v_user_id);
+  delete from public.contracts where user_id = v_user_id;
+  delete from public.users where id = v_user_id;
+  perform set_config('ratchet90.deleting', 'off', true);
+  return jsonb_build_object(
+    'deleted', true,
+    'user_id', v_user_id,
+    'contracts_deleted', v_contracts,
+    'locked_rules_deleted', v_rules,
+    'daily_logs_deleted', v_logs,
+    'contract_events_deleted', v_events,
+    'auth_user_deleted', false,
+    'tombstones_written', v_tombstones,
+    'deletion_cooldown_until', v_cooldown_until,
+    'note', 'Discipline data deleted immediately. A minimal tombstone (hashed email + device fingerprint + contract end) is retained until the deleted contract would have ended and blocks re-signing with the same email/device (DELETION_COOLDOWN), as disclosed in the Privacy Policy. The auth record is removed via Supabase admin/dashboard; its cascade clears any remainder.',
+    'deleted_at_utc', to_char(now() at time zone 'UTC',
+                              'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'));
+end;
+$$;
+
 grant execute on function
   public.server_time(text),
-  public.sign_contract(text, text, text, double precision, double precision, jsonb, jsonb),
-  public.get_contract(uuid),
-  public.get_active_contract(),
+  public.sign_contract(text, text, text, double precision, double precision, jsonb, jsonb, text),
+  public.get_contract(uuid, text),
+  public.get_active_contract(text),
   public.tighten_contract(uuid, jsonb, int),
   public.add_locked_rule(uuid, text, text, int, text, text, int),
-  public.persist_daily_anchors(uuid, jsonb),
   public.complete_anchor(uuid, text),
   public.log_bypass_attempt(uuid, text, int),
   public.record_daily_metrics(uuid, int, int),
   public.evaluate_streak(uuid),
-  public.get_weekly_scorecards(uuid)
+  public.get_weekly_scorecards(uuid),
+  public.delete_account()
   to authenticated;
 revoke execute on function
   public.server_time(text),
-  public.sign_contract(text, text, text, double precision, double precision, jsonb, jsonb),
-  public.get_contract(uuid),
-  public.get_active_contract(),
+  public.sign_contract(text, text, text, double precision, double precision, jsonb, jsonb, text),
+  public.get_contract(uuid, text),
+  public.get_active_contract(text),
   public.tighten_contract(uuid, jsonb, int),
   public.add_locked_rule(uuid, text, text, int, text, text, int),
   public.persist_daily_anchors(uuid, jsonb),
@@ -1858,5 +2424,18 @@ revoke execute on function
   public.log_bypass_attempt(uuid, text, int),
   public.record_daily_metrics(uuid, int, int),
   public.evaluate_streak(uuid),
-  public.get_weekly_scorecards(uuid)
+  public.get_weekly_scorecards(uuid),
+  public.delete_account()
   from public, anon;
+
+-- BE-01: only the server (Edge Function service role) may persist anchors.
+revoke all on function public.persist_daily_anchors(uuid, jsonb)
+  from public, anon, authenticated;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant execute on function public.persist_daily_anchors(uuid, jsonb)
+      to service_role;
+  end if;
+end;
+$$;

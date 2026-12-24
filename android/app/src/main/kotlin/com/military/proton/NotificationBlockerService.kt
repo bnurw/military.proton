@@ -1,6 +1,5 @@
 package com.military.proton
 
-import android.app.Notification
 import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -12,9 +11,12 @@ import android.util.Log
  *    window: suppress ALL non-whitelisted notifications.
  *  - Outside those windows: suppress blocked/gaming packages only
  *    during notification block windows (previous behaviour).
- * Never touches: whitelist packages, call/alarm categories, ongoing
- * system notifications. OTP/bank messages survive via the default-SMS
- * whitelist. There is no unblock path here — rules only tighten.
+ * Never touches: whitelist packages and genuine call/alarm
+ * notifications from system/whitelisted packages. Spoofed call/alarm
+ * categories from blocked apps are suppressed (OS-12); ongoing
+ * notifications from blocked/gaming apps are suppressed inside
+ * windows. OTPs survive via the default-SMS/RCS whitelist (OS-15).
+ * There is no unblock path here — rules only tighten.
  */
 class NotificationBlockerService : NotificationListenerService() {
 
@@ -22,23 +24,25 @@ class NotificationBlockerService : NotificationListenerService() {
         sbn ?: return
         val pkg = sbn.packageName.orEmpty()
         if (pkg.isBlank() || pkg == packageName) return
-        if (sbn.isOngoing) return
-
-        val category = sbn.notification?.category
-        if (category == Notification.CATEGORY_CALL ||
-            category == Notification.CATEGORY_ALARM
-        ) return
-
         val policy = PolicyStore.load(this) ?: return
-        if (!policy.signed || policy.isExpired()) return
-        if (Whitelist.isWhitelisted(this, policy, pkg)) return
-
-        val suppressAll = policy.activeLockedWindow() != null ||
-            policy.inNotificationBlockWindow()
-        val suppressListed = (pkg in policy.blockedPackages ||
-            pkg in policy.gamingPackages) && policy.inNotificationBlockWindow()
-        if (!suppressAll && !suppressListed) return
-
+        if (!policy.signed || policy.isExpired(this)) return
+        // OS-12 decision in PureLogic: call/alarm category honoured
+        // only from whitelisted/system packages (spoof guard); ongoing
+        // notifications from blocked/gaming packages suppressed inside
+        // locked/notification windows. Heads-up flash before cancel
+        // is a platform limit that cannot be fully prevented.
+        val suppress = shouldSuppressNotification(
+            pkg = pkg,
+            category = sbn.notification?.category,
+            isOngoing = sbn.isOngoing,
+            isWhitelisted = Whitelist.isWhitelisted(this, policy, pkg),
+            isSystemPackage = Whitelist.isTrustedCategoryPackage(this, pkg),
+            isBlockedOrGaming = pkg in policy.blockedPackages ||
+                pkg in policy.gamingPackages,
+            suppressAllWindow = policy.activeLockedWindow(this) != null,
+            notificationWindow = policy.inNotificationBlockWindow(this),
+        )
+        if (!suppress) return
         cancelNotification(sbn.key)
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val count = prefs.getInt(KEY_CANCELLED_COUNT, 0) + 1

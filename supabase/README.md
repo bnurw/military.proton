@@ -4,7 +4,10 @@ Postgres is the authority for the one-way ratchet contract. Canonical rules
 live in `locked_rules` rows; the client `policy` JSON is a derived projection
 (`ratchet90_policy_projection`), never a second stored copy. Clients read
 their own rows (RLS) and write only through RPCs / the `contracts` Edge
-Function. No pause/skip/reset/delete operation exists anywhere.
+Function. No pause/skip/reset operation exists. Account deletion (FA-10) is the one
+delete path: `DELETE /contracts/account` removes the caller's discipline
+data and returns a receipt; the auth record is removed via Supabase
+admin/dashboard (cascade).
 
 ## Layout
 
@@ -133,3 +136,20 @@ Client dart-defines: `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
 `RATCHET90_TIME_ATTESTATION_SECRET` (tamper-evidence only — anything in an
 app binary can be extracted; Postgres remains the authority). No keys are
 committed to the repository.
+
+## Wave 1/2 hardening notes
+
+- BE-01: `persist_daily_anchors` EXECUTE revoked from authenticated/anon;
+  only the Edge Function service role persists, after verifying ownership
+  with the caller's JWT and generating anchors from locked fields.
+  Clients send only contract_id + date range.
+- BE-02: `complete_anchor` enforces the server-generated
+  `[start_utc, end_utc]` window (403 `OUTSIDE_ANCHOR_WINDOW`).
+- BE-03: signing requires verified email (`enable_confirmations = true`)
+  + immutable device fingerprint; restore reports `device_match`.
+  Honest ceiling: a new verified email is still a new identity.
+- BE-04/FA-08: elapsed-day MISSED judging + day-91 completion run via
+  pg_cron when available and on every contract read path.
+- FA-04/05/06: unified anchor spec in `functions/_shared/anchors.ts`
+  header; golden cases (polar/DST/Ramadan/deep-work) in
+  `spec/anchor-fixtures.json` — Dart must match.

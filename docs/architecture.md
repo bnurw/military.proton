@@ -86,7 +86,7 @@ pause, skip, reset, delete-contract or streak-repair RPC.
 | `locked_config.whitelist` (all true) | fixed categories | fixed in `Whitelist` | Locked, always allowed |
 | `locked_config.islam_method` / `asr_factor` | `islamicMethod` / `asrShadowFactor` | — | Locked (Karachi 18/18, MWL 18/17; Hanafi Asr factor 2) |
 | `faith_mode` (`islam`/`hinduism`/`christianity`/`buddhism`) | `FaithMode` (`islam`/`hindu`/`christian`/`buddhistUniversal`) | — | Locked; name mapping lives in the adapter |
-| contract `id` (backend UUID from sign response) | `DisciplineContract.id` (local placeholder until signing, then adopted) | `contractId` | Immutable after signing |
+| contract `id` (backend UUID from sign response) | `DisciplineContract.id` (local temporary id until signing, then adopted) | `contractId` | Immutable after signing |
 | — (display state) | computed at sync from the anchor engine | `contractDay`, `anchorName`, `contractEndEpochMs` | Re-synced on every app launch; native stops enforcing after day 90 |
 
 Emergency contacts: DB stores `{name, phone}`; the Dart model carries
@@ -151,7 +151,9 @@ While `status='ACTIVE'` and server `now() < end_date_utc`:
 
 Emergency contacts are locked on purpose: an editable whitelist is a
 loosening vector. System whitelist categories (emergency calls, dialer,
-alarms, bank/SMS OTP) are always allowed by the native layer.
+alarms, default SMS app) are always allowed by the native layer;
+  a bank app's own push OTP is not whitelisted and can be suppressed
+  during locked/notification-block windows.
 
 ## Multi-faith anchor engine
 
@@ -239,7 +241,7 @@ version conflict → 409, invalid policy/kind → 422, not found → 404.
 | Block selected apps | Yes — AccessibilityService + UsageStats foreground detection, shield screen | Yes — ManagedSettings shields via FamilyControls (opaque app tokens; the app never learns which apps were picked) |
 | Block gaming by time limit | Yes — usage measurement + shield | Partial — DeviceActivity thresholds + shield; measurement granularity is Apple's |
 | Suppress other apps' notifications | Yes — NotificationListenerService during block windows | **No** — iOS does not let an app suppress other apps' notifications; only Focus/notification-summary guidance is possible |
-| Exact anchor alarms | Yes — exact alarms + foreground service (permissions declared) | Limited — local notifications; no true alarm API for third parties |
+| Exact anchor alarms | Yes — `SCHEDULE_EXACT_ALARM` (no foreground service declared) | Limited — local notifications; no true alarm API for third parties |
 | Prevent uninstall / permission revocation | **No** — user can uninstall, revoke accessibility, or use Safe Mode | **No** — user can revoke Screen Time authorisation or delete the app |
 | Store gate | Play AccessibilityService declaration (core-functionality justification) | Apple Family Controls entitlement approval required before distribution |
 | Server ratchet, streak, contract | Identical — enforced in Postgres for both | Identical |
@@ -253,7 +255,34 @@ the app rejected.
 ## Safety whitelist
 
 Always allowed, in this precedence, above every block rule: emergency calls,
-phone dialer, system alarms, critical bank/SMS OTP notifications, and up to
-2 emergency contacts named at signing. The whitelist categories cannot be
+phone dialer, system alarms, ongoing and call/alarm-category
+notifications, the default SMS app (SMS OTPs included), System UI, this
+app, and up to 2 emergency contacts named at signing (reached through
+the dialer). A bank app's own push notification, including a bank-app
+push OTP, is not whitelisted and can be suppressed during
+locked/notification-block windows. The whitelist categories cannot be
 disabled in policy (validation rejects any `false`), and the native layer
 enforces them even if a policy document were somehow corrupted.
+
+Privacy-relevant native facts (full text: `docs/privacy-policy.md`):
+the Android accessibility config declares
+`canRetrieveWindowContent="true"` with window-state-changed +
+window-content-changed events; the service reads only foreground
+package, activity class and event content description in memory
+(Reels/Shorts hint matching), never node trees, screen text or
+keystrokes, and stores/uploads none of it. The notification listener
+reads only package/ongoing/category and cancels; content is never read
+or stored. UsageStats per-app foreground minutes stay on-device; only
+daily deep-work/gaming totals sync. Device Admin is optional, declares
+only `force-lock` (never invoked), and is deactivatable in Settings.
+The exact setup coordinates (entered, or detected and shown to four
+decimal places) sync to the backend and lock with the contract. The
+on-device cache is AES-256-GCM/Keystore-encrypted on Android
+(Keychain/App Group on iOS); the pending tamper queue is a plaintext
+local file cleared after the server accepts the events. Account
+deletion (Settings/Locked screen, typed DELETE) is the one exit that
+removes contract data: it deletes account + contract + records
+server-side (auth login record removed via provider admin within
+30 days), the local session clears after server confirmation, and
+on-device enforcement ends on uninstall — it is an account exit,
+never a rule-weakening path.

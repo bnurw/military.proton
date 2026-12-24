@@ -19,8 +19,11 @@ and sign a binding digital agreement. From that moment, for 90 days:
 - The **server is the authority**. Contract, streak and timestamps live in
   Postgres; changing your phone's clock changes nothing, and reinstalling
   restores the same locked contract.
-- Safety always wins: emergency calls, the dialer, system alarms, bank/SMS
-  OTPs and up to 2 emergency contacts named at signing are always allowed.
+- Safety always wins: emergency calls, the dialer, system alarms, ongoing
+  and call/alarm notifications, your default SMS app (SMS OTPs included)
+  and up to 2 emergency contacts named at signing are always allowed. A
+  bank app's own push OTP is not whitelisted and can be suppressed during
+  locked windows — see [docs/privacy-policy.md](docs/privacy-policy.md).
 
 Faith modes: **Islam** (five daily prayers, Ramadan Suhoor/Iftar shift,
 Jumu'ah), **Hinduism** (Brahma Muhurta, morning/evening Aarti/Puja, fasting
@@ -165,8 +168,11 @@ instructions (`docs/`).
   suppress other apps' notifications the way Android can; feature parity is
   not claimed.
 - **No app can truly trap its user.** Uninstall, permission revocation, Safe
-  Mode, a second device, or deleting the account always remain possible —
-  the OS and the stores require it. What Military Proton guarantees is that no
+  Mode, a second device, or deleting the account (Settings/Locked screen,
+  typed DELETE; session clears after server confirmation and
+  enforcement ends on uninstall) always remain possible — the OS and
+  the stores require
+  it. What Military Proton guarantees is that no
   in-app or API path weakens the contract, the server record survives
   reinstall, and a broken streak stays broken.
 - **Device verification is pending** for the native blocker layers; code and

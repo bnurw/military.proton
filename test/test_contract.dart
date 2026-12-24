@@ -17,6 +17,7 @@ DisciplineContract buildContract({
   Set<String> blockedApps = const <String>{'com.example.game'},
   int gamingLimitMinutes = 30,
   Set<String> gamingApps = const <String>{'com.example.racer'},
+  Set<String> whitelistApps = const <String>{},
   int? gamingWeeklyLimitMinutes,
   bool blockShortVideo = false,
   List<BlockWindow>? notificationBlockWindows,
@@ -41,6 +42,7 @@ DisciplineContract buildContract({
     blockedApps: blockedApps,
     gamingLimitMinutes: gamingLimitMinutes,
     gamingApps: gamingApps,
+    whitelistApps: whitelistApps,
     gamingWeeklyLimitMinutes: gamingWeeklyLimitMinutes,
     blockShortVideo: blockShortVideo,
     notificationBlockWindows: notificationBlockWindows ??

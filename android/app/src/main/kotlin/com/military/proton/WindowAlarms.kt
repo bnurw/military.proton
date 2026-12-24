@@ -18,43 +18,78 @@ object WindowAlarmScheduler {
 
     fun reschedule(context: Context) {
         val policy = PolicyStore.load(context) ?: return
-        if (!policy.signed || policy.isExpired()) return
+        if (!policy.signed || policy.isExpired(context)) return
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val effectiveNow = policy.effectiveNowMs(context)
+        if (effectiveNow == null) {
+            // Fail-closed time (OS-01): enforcement is already locked;
+            // wake periodically to re-evaluate once Dart re-syncs.
+            scheduleAt(
+                context, alarmManager, REQUEST_BASE,
+                System.currentTimeMillis() + 15 * 60 * 1000L,
+            )
+            return
+        }
         val boundaries = (policy.blockWindows + policy.notificationBlockWindows)
             .flatMap { listOf(it.startMinute, it.endMinute) } +
             policy.lockedWindows.flatMap { listOf(it.startMinute, it.endMinute) }
             .distinct()
-        boundaries.forEachIndexed { index, minute ->
-            val triggerAt = nextOccurrence(minute)
-            val pending = PendingIntent.getBroadcast(
-                context,
-                REQUEST_BASE + index,
-                Intent(context, WindowAlarmReceiver::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        // OS-11: contract-timezone midnight boundary so rolling
+        // locked windows + alarms re-evaluate on the new contract day
+        // even if Dart never opens.
+        val allBoundaries = (boundaries + 0).distinct()
+        allBoundaries.forEachIndexed { index, minute ->
+            // Boundary in contract timezone on authoritative time,
+            // converted to a wall-clock trigger by elapsed delta so a
+            // manipulated device clock cannot shift the wake-up.
+            val boundaryEpoch = nextOccurrenceEpochMs(
+                policy.timezoneId, minute, effectiveNow,
             )
-            val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-                alarmManager.canScheduleExactAlarms()
-            if (canExact) {
-                alarmManager.setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP, triggerAt, pending,
-                )
-            } else {
-                // Without the exact-alarm grant we still wake near the boundary.
-                alarmManager.setAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP, triggerAt, pending,
-                )
-            }
+            val triggerAt = System.currentTimeMillis() +
+                (boundaryEpoch - effectiveNow)
+            scheduleAt(context, alarmManager, REQUEST_BASE + index, triggerAt)
         }
     }
 
-    private fun nextOccurrence(minuteOfDay: Int): Long {
-        val cal = Calendar.getInstance().apply {
+    private fun scheduleAt(
+        context: Context,
+        alarmManager: AlarmManager,
+        requestCode: Int,
+        triggerAtMs: Long,
+    ) {
+        val pending = PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            Intent(context, WindowAlarmReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            alarmManager.canScheduleExactAlarms()
+        if (canExact) {
+            alarmManager.setExactAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP, triggerAtMs, pending,
+            )
+        } else {
+            // Without the exact-alarm grant we still wake near the boundary.
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP, triggerAtMs, pending,
+            )
+        }
+    }
+
+    /** Next epoch ms at which contract-timezone minute-of-day occurs. */
+    private fun nextOccurrenceEpochMs(
+        timezoneId: String,
+        minuteOfDay: Int,
+        effectiveNowMs: Long,
+    ): Long {
+        val cal = contractCalendar(timezoneId, effectiveNowMs).apply {
             set(Calendar.HOUR_OF_DAY, minuteOfDay / 60)
             set(Calendar.MINUTE, minuteOfDay % 60)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
-        if (cal.timeInMillis <= System.currentTimeMillis()) {
+        if (cal.timeInMillis <= effectiveNowMs) {
             cal.add(Calendar.DAY_OF_YEAR, 1)
         }
         return cal.timeInMillis
@@ -65,9 +100,52 @@ object WindowAlarmScheduler {
 
 class WindowAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        // Boundary reached: re-arm the next boundary. Enforcement itself is
-        // evaluated live by the accessibility/notification services.
+        // OS-10: boundary reached — re-arm, and shield an app that is
+        // ALREADY foreground when the window starts (no window-state
+        // event fires for a static screen/game already open).
         WindowAlarmScheduler.reschedule(context)
+        val policy = PolicyStore.load(context) ?: return
+        if (!policy.signed || policy.isExpired(context)) return
+        val foreground = foregroundPackage(context) ?: return
+        if (foreground == context.packageName) return
+        if (Whitelist.isWhitelisted(context, policy, foreground)) return
+        val locked = policy.activeLockedWindow(context)
+        val blockedNow = foreground in policy.blockedPackages &&
+            policy.inBlockWindow(context) != null
+        val gamingNow = foreground in policy.gamingPackages &&
+            UsageStatsHelper.gamingCaps(context, policy).exceeded
+        if (locked == null && !blockedNow && !gamingNow) return
+        ShieldLauncher.launch(
+            context, foreground,
+            locked?.let { "${it.label.ifBlank { "Locked window" }} is active." }
+                ?: "This app is inside a locked block window.",
+        )
+    }
+
+    /** Most recent foreground package from usage events (needs usage
+     *  access; null when unavailable — accessibility still covers
+     *  app switches). */
+    private fun foregroundPackage(context: Context): String? {
+        if (!UsageStatsHelper.hasUsageAccess(context)) return null
+        return try {
+            val usm = context.getSystemService(Context.USAGE_STATS_SERVICE)
+                as android.app.usage.UsageStatsManager
+            val end = System.currentTimeMillis()
+            val events = usm.queryEvents(end - 120_000L, end)
+            var latest: String? = null
+            val event = android.app.usage.UsageEvents.Event()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                if (event.eventType ==
+                    android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND
+                ) {
+                    latest = event.packageName
+                }
+            }
+            latest
+        } catch (_: Exception) {
+            null
+        }
     }
 }
 
