@@ -174,6 +174,7 @@ class SecondaryButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     super.key,
+    this.busy = false,
   });
 
   /// Button label.
@@ -182,12 +183,16 @@ class SecondaryButton extends StatelessWidget {
   /// Tap handler, or null when disabled.
   final VoidCallback? onPressed;
 
+  /// Shows a spinning progress indicator beside the label and
+  /// disables the button while work is running.
+  final bool busy;
+
   @override
   Widget build(BuildContext context) {
     return SizedBox(
       width: double.infinity,
       child: OutlinedButton(
-        onPressed: onPressed,
+        onPressed: busy ? null : onPressed,
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.textPrimary,
           backgroundColor: AppColors.surface,
@@ -197,9 +202,26 @@ class SecondaryButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppRadii.pill),
           ),
         ),
-        child: Text(
-          label,
-          style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (busy) ...<Widget>[
+              const SizedBox(
+                width: AppSpacing.lg,
+                height: AppSpacing.lg,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+            ],
+            Text(
+              label,
+              style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+            ),
+          ],
         ),
       ),
     );

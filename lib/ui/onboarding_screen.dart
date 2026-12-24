@@ -689,6 +689,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           children: <Widget>[
             SecondaryButton(
               label: _locating ? 'Detecting location…' : 'Detect my location',
+              busy: _locating,
               onPressed: _locating ? null : _detectLocation,
             ),
             if (_locationNote != null) ...<Widget>[
