@@ -92,8 +92,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     // restored draft overwrites this value.
     _signingController.addListener(_onSigningTextChanged);
     if (_offsetController.text.isEmpty) {
-      _offsetController.text =
-          DateTime.now().timeZoneOffset.inMinutes.toString();
+      _offsetController.text = DateTime.now().timeZoneOffset.inMinutes
+          .toString();
     }
     _restoreDraft();
     _loadInstalledApps();
@@ -135,9 +135,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _blockShortVideo = draft.blockShortVideo;
         _presetApps
           ..clear()
-          ..addAll(
-            draft.blockedApps.where(socialPresetApps.values.contains),
-          );
+          ..addAll(draft.blockedApps.where(socialPresetApps.values.contains));
         _blockedAppsController.text = draft.blockedApps
             .where((String app) => !socialPresetApps.values.contains(app))
             .join(', ');
@@ -150,10 +148,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ..clear()
           ..addAll(draft.deepWorkBlocks);
         _goalController.text = draft.goal;
-        _contactOneController.text =
-            draft.emergencyContacts.isNotEmpty
-                ? draft.emergencyContacts.first
-                : '';
+        _contactOneController.text = draft.emergencyContacts.isNotEmpty
+            ? draft.emergencyContacts.first
+            : '';
         _contactTwoController.text = draft.emergencyContacts.length > 1
             ? draft.emergencyContacts[1]
             : '';
@@ -163,7 +160,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _offsetController.text = draft.timezoneOffsetMinutes.toString();
         _locationDetected = true;
         _timezoneConfirmed = true;
-        _locationNote = 'Draft restored from your last setup session. '
+        _locationNote =
+            'Draft restored from your last setup session. '
             'Review every value — it all locks at signing.';
       });
     } on ContractStoreException {
@@ -249,11 +247,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _errorTimer?.cancel();
     _error = null;
   }
+
   String? _locationNote;
 
   final TextEditingController _goalController = TextEditingController();
-  final TextEditingController _blockedAppsController =
-      TextEditingController();
+  final TextEditingController _blockedAppsController = TextEditingController();
   final TextEditingController _gamingAppsController = TextEditingController();
   final TextEditingController _contactOneController = TextEditingController();
   final TextEditingController _contactTwoController = TextEditingController();
@@ -262,8 +260,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final TextEditingController _cityController = TextEditingController();
   final TextEditingController _timezoneController = TextEditingController();
   final TextEditingController _latitudeController = TextEditingController();
-  final TextEditingController _longitudeController =
-      TextEditingController();
+  final TextEditingController _longitudeController = TextEditingController();
   final TextEditingController _offsetController = TextEditingController();
   final TextEditingController _whitelistAppsController =
       TextEditingController();
@@ -315,11 +312,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       _installedApps != null && _installedApps!.isNotEmpty;
 
   Set<String> get _installedPackages => <String>{
-        for (final ({String label, String packageName}) app
-            in _installedApps ??
-                const <({String label, String packageName})>[])
-          app.packageName,
-      };
+    for (final ({String label, String packageName}) app
+        in _installedApps ?? const <({String label, String packageName})>[])
+      app.packageName,
+  };
 
   /// Display name for a package: preset name, installed label, else
   /// the package name itself.
@@ -348,15 +344,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (packages.isEmpty) {
       return 'None';
     }
-    final List<String> names = packages.map(_labelForPackage).toList()
-      ..sort();
+    final List<String> names = packages.map(_labelForPackage).toList()..sort();
     return names.join(', ');
   }
 
   Future<void> _loadInstalledApps() async {
     setState(() => _installedAppsLoading = true);
-    final List<({String label, String packageName})> apps =
-        await widget.platform.getInstalledApps();
+    final List<({String label, String packageName})> apps = await widget
+        .platform
+        .getInstalledApps();
     if (!mounted) {
       return;
     }
@@ -382,31 +378,28 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppRadii.xl),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.xl)),
       ),
       builder: (BuildContext sheetContext) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setSheetState) {
             final String q = query.trim().toLowerCase();
-            final List<({String label, String packageName})> visible =
-                apps
-                    .where(
-                      (({String label, String packageName}) app) =>
-                          q.isEmpty ||
-                          app.label.toLowerCase().contains(q) ||
-                          app.packageName.toLowerCase().contains(q),
-                    )
-                    .toList();
+            final List<({String label, String packageName})> visible = apps
+                .where(
+                  (({String label, String packageName}) app) =>
+                      q.isEmpty ||
+                      app.label.toLowerCase().contains(q) ||
+                      app.packageName.toLowerCase().contains(q),
+                )
+                .toList();
             return SafeArea(
               child: Padding(
                 padding: EdgeInsets.only(
                   left: AppSpacing.xl,
                   right: AppSpacing.xl,
                   top: AppSpacing.xl,
-                  bottom: MediaQuery.of(context).viewInsets.bottom +
-                      AppSpacing.xl,
+                  bottom:
+                      MediaQuery.of(context).viewInsets.bottom + AppSpacing.xl,
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -444,34 +437,34 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           : ListView.builder(
                               shrinkWrap: true,
                               itemCount: visible.length,
-                              itemBuilder:
-                                  (BuildContext context, int index) {
-                                final ({String label, String packageName})
-                                    app = visible[index];
-                                final bool checked =
-                                    selected.contains(app.packageName);
-                                return CheckboxListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  controlAffinity:
-                                      ListTileControlAffinity.leading,
-                                  title: Text(
-                                    app.label,
-                                    style: AppType.body,
+                              itemBuilder: (BuildContext context, int index) {
+                                final ({String label, String packageName}) app =
+                                    visible[index];
+                                final bool checked = selected.contains(
+                                  app.packageName,
+                                );
+                                return Material(
+                                  color: Colors.transparent,
+                                  child: CheckboxListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    title: Text(app.label, style: AppType.body),
+                                    subtitle: Text(
+                                      app.packageName,
+                                      style: AppType.caption,
+                                    ),
+                                    value: checked,
+                                    onChanged: (bool? value) {
+                                      setSheetState(() {
+                                        if (value ?? false) {
+                                          selected.add(app.packageName);
+                                        } else {
+                                          selected.remove(app.packageName);
+                                        }
+                                      });
+                                    },
                                   ),
-                                  subtitle: Text(
-                                    app.packageName,
-                                    style: AppType.caption,
-                                  ),
-                                  value: checked,
-                                  onChanged: (bool? value) {
-                                    setSheetState(() {
-                                      if (value ?? false) {
-                                        selected.add(app.packageName);
-                                      } else {
-                                        selected.remove(app.packageName);
-                                      }
-                                    });
-                                  },
                                 );
                               },
                             ),
@@ -479,8 +472,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     const SizedBox(height: AppSpacing.lg),
                     PrimaryButton(
                       label: 'Done',
-                      onPressed: () =>
-                          Navigator.of(sheetContext).pop(selected),
+                      onPressed: () => Navigator.of(sheetContext).pop(selected),
                     ),
                   ],
                 ),
@@ -513,8 +505,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ..addAll(
           picked.where(
             (String pkg) =>
-                !socialPresetApps.values.contains(pkg) &&
-                !manual.contains(pkg),
+                !socialPresetApps.values.contains(pkg) && !manual.contains(pkg),
           ),
         );
     });
@@ -615,9 +606,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Set<String> get _whitelistApps => <String>{
-        ..._customWhitelistApps,
-        ..._parseApps(_whitelistAppsController.text),
-      };
+    ..._customWhitelistApps,
+    ..._parseApps(_whitelistAppsController.text),
+  };
 
   List<String> get _emergencyContacts {
     return <String>[
@@ -642,8 +633,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   DisciplineContract? _buildContract(List<String> errors) {
     final double? latitude = double.tryParse(_latitudeController.text.trim());
-    final double? longitude =
-        double.tryParse(_longitudeController.text.trim());
+    final double? longitude = double.tryParse(_longitudeController.text.trim());
     final int? offset = int.tryParse(_offsetController.text.trim());
     if (_goalController.text.trim().isEmpty) {
       errors.add('Set your 90-day goal.');
@@ -662,17 +652,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (_timezoneController.text.trim().isEmpty) {
       errors.add('Enter your timezone. Write Asia/Dhaka for Bangladesh.');
     } else if (!_timezoneController.text.trim().contains('/')) {
-      errors.add(
-        'Timezone is not complete. Write it like Asia/Dhaka.',
-      );
+      errors.add('Timezone is not complete. Write it like Asia/Dhaka.');
     }
     if (!_timezoneConfirmed) {
       errors.add('Confirm the timezone is yours — it locks at signing.');
     }
     if (!_locationDetected && _cityController.text.trim().isEmpty) {
-      errors.add(
-        'Detect your location or enter your city with coordinates.',
-      );
+      errors.add('Detect your location or enter your city with coordinates.');
     }
     if (latitude == 0 && longitude == 0) {
       errors.add('Coordinates (0, 0) are not a real location.');
@@ -680,10 +666,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (_deepWorkBlocks.isEmpty) {
       errors.add('Add at least one deep-work block.');
     }
-    final String contactOne =
-        _contactOneController.text.replaceAll(RegExp('[^0-9+]'), '');
-    final String contactTwo =
-        _contactTwoController.text.replaceAll(RegExp('[^0-9+]'), '');
+    final String contactOne = _contactOneController.text.replaceAll(
+      RegExp('[^0-9+]'),
+      '',
+    );
+    final String contactTwo = _contactTwoController.text.replaceAll(
+      RegExp('[^0-9+]'),
+      '',
+    );
     if (contactOne.isNotEmpty && contactOne == contactTwo) {
       errors.add(
         'Emergency contact 1 and 2 cannot be the same number. '
@@ -736,13 +726,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       int? utcOffsetMinutes,
       String? city,
       String? error,
-    })? location = await widget.platform.getLocation();
+    })?
+    location = await widget.platform.getLocation();
     if (!mounted) {
       return;
     }
     final String? detectError = location == null
         ? 'Location could not be found. Turn on Location (GPS) in '
-            'phone settings, wait a few seconds, then tap Detect again.'
+              'phone settings, wait a few seconds, then tap Detect again.'
         : switch (location.error) {
             'permission' =>
               'Allow location access, then tap Detect my location again.',
@@ -752,10 +743,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             'unavailable' =>
               'Location could not be found. Turn on Location (GPS), '
                   'wait a few seconds, then tap Detect my location again.',
-            _ => location.latitude == null || location.longitude == null
-                ? 'Location could not be found. Turn on Location (GPS), '
-                    'wait a few seconds, then tap Detect my location again.'
-                : null,
+            _ =>
+              location.latitude == null || location.longitude == null
+                  ? 'Location could not be found. Turn on Location (GPS), '
+                        'wait a few seconds, then tap Detect my location again.'
+                  : null,
           };
     setState(() {
       _locating = false;
@@ -764,13 +756,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       } else {
         _locationDetected = true;
         _latitudeController.text = location!.latitude!.toStringAsFixed(4);
-        _longitudeController.text =
-            location.longitude!.toStringAsFixed(4);
+        _longitudeController.text = location.longitude!.toStringAsFixed(4);
         if (location.city != null && location.city!.isNotEmpty) {
           _cityController.text = location.city!;
         }
-        if (location.timezoneId != null &&
-            location.timezoneId!.isNotEmpty) {
+        if (location.timezoneId != null && location.timezoneId!.isNotEmpty) {
           _timezoneController.text = location.timezoneId!;
         }
         if (location.utcOffsetMinutes != null) {
@@ -783,18 +773,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         final List<String> parts = <String>[
           if (location.city != null && location.city!.isNotEmpty)
             location.city!,
-          if (location.timezoneId != null &&
-              location.timezoneId!.isNotEmpty)
+          if (location.timezoneId != null && location.timezoneId!.isNotEmpty)
             location.timezoneId!,
           if (location.utcOffsetMinutes != null)
             _utcOffsetLabel(location.utcOffsetMinutes!),
         ];
         _locationNote = parts.isEmpty
             ? 'Location detected. Check the values below — they lock '
-                'at signing so anchor times cannot be shifted later.'
+                  'at signing so anchor times cannot be shifted later.'
             : 'Location detected: ${parts.join(' · ')}. Check the '
-                'values below — they lock at signing so anchor times '
-                'cannot be shifted later.';
+                  'values below — they lock at signing so anchor times '
+                  'cannot be shifted later.';
       }
     });
     if (detectError != null) {
@@ -870,8 +859,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (_step == 1) {
       // FA-11 gate before leaving location step.
       final double? lat = double.tryParse(_latitudeController.text.trim());
-      final double? lng =
-          double.tryParse(_longitudeController.text.trim());
+      final double? lng = double.tryParse(_longitudeController.text.trim());
       if (lat == null || lng == null || (lat == 0 && lng == 0)) {
         errors.add(
           'Detect your location or enter real city coordinates first.',
@@ -887,13 +875,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           'Tap Detect my location to fill the real number.',
         );
       }
-      if (_timezoneController.text.trim().isEmpty ||
-          !_timezoneConfirmed) {
+      if (_timezoneController.text.trim().isEmpty || !_timezoneConfirmed) {
         errors.add('Enter and confirm your IANA timezone.');
       } else if (!_timezoneController.text.trim().contains('/')) {
-        errors.add(
-          'Timezone is not complete. Write it like Asia/Dhaka.',
-        );
+        errors.add('Timezone is not complete. Write it like Asia/Dhaka.');
       }
     }
     if (_step == 2) {
@@ -912,9 +897,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _scrollToSection(_goalKey);
       } else if (_deepWorkBlocks.isEmpty) {
         _scrollToSection(_deepWorkKey);
-      } else if (errors.any(
-        (String e) => e.contains('same number'),
-      )) {
+      } else if (errors.any((String e) => e.contains('same number'))) {
         _scrollToSection(_contactsKey);
       }
       return;
@@ -930,74 +913,72 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     return Scaffold(
       body: SafeArea(
         child: Stack(
-        children: <Widget>[
-          ListView(
-        // Keep every section built so error scrolling can always
-        // reach the unfilled part.
-        scrollCacheExtent: const ScrollCacheExtent.pixels(6000),
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.xl,
-          AppSpacing.lg,
-          AppSpacing.xl,
-          AppSpacing.huge,
-        ),
-        children: <Widget>[
-          Text('Step $_step of 4', style: AppType.sectionHeader),
-          const SizedBox(height: AppSpacing.sm),
-          LinearProgressIndicator(
-            value: _step / 4,
-            minHeight: 6,
-            borderRadius: BorderRadius.circular(AppRadii.pill),
-            backgroundColor: AppColors.surfaceRaised,
-            color: AppColors.accent,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          if (_step == 1) ..._stepOne(),
-          if (_step == 2) ..._stepTwo(),
-          if (_step == 3) ..._stepThree(),
-          if (_step == 4) ..._stepFour(),
-          const SizedBox(height: AppSpacing.lg),
-          if (_step < 3) ...<Widget>[
-            PrimaryButton(label: 'Continue', onPressed: _next),
-          ],
-          if (_step == 2 || _step == 3) ...<Widget>[
-            const SizedBox(height: AppSpacing.md),
-            SecondaryButton(
-              label: 'Back',
-              onPressed: () => setState(() => _step = _step - 1),
+          children: <Widget>[
+            ListView(
+              // Keep every section built so error scrolling can always
+              // reach the unfilled part.
+              scrollCacheExtent: const ScrollCacheExtent.pixels(6000),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.xl,
+                AppSpacing.lg,
+                AppSpacing.xl,
+                AppSpacing.huge,
+              ),
+              children: <Widget>[
+                Text('Step $_step of 4', style: AppType.sectionHeader),
+                const SizedBox(height: AppSpacing.sm),
+                LinearProgressIndicator(
+                  value: _step / 4,
+                  minHeight: 6,
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                  backgroundColor: AppColors.surfaceRaised,
+                  color: AppColors.accent,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                if (_step == 1) ..._stepOne(),
+                if (_step == 2) ..._stepTwo(),
+                if (_step == 3) ..._stepThree(),
+                if (_step == 4) ..._stepFour(),
+                const SizedBox(height: AppSpacing.lg),
+                if (_step < 3) ...<Widget>[
+                  PrimaryButton(label: 'Continue', onPressed: _next),
+                ],
+                if (_step == 2 || _step == 3) ...<Widget>[
+                  const SizedBox(height: AppSpacing.md),
+                  SecondaryButton(
+                    label: 'Back',
+                    onPressed: () => setState(() => _step = _step - 1),
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.huge),
+              ],
             ),
-          ],
-          const SizedBox(height: AppSpacing.huge),
-          ],
-          ),
-          Positioned(
-            top: AppSpacing.md,
-            left: AppSpacing.lg,
-            right: AppSpacing.lg,
-            child: IgnorePointer(
-              ignoring: _error == null,
-              child: AnimatedSlide(
-                offset: _error == null
-                    ? const Offset(0, -1.5)
-                    : Offset.zero,
-                duration: const Duration(milliseconds: 320),
-                curve: Curves.easeOutCubic,
-                child: AnimatedOpacity(
-                  opacity: _error == null ? 0 : 1,
-                  duration: const Duration(milliseconds: 250),
-                  child: _error == null
-                      ? const SizedBox.shrink()
-                      : GestureDetector(
-                          onTap: () => setState(_clearError),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: ErrorBanner(_error!),
+            Positioned(
+              top: AppSpacing.md,
+              left: AppSpacing.lg,
+              right: AppSpacing.lg,
+              child: IgnorePointer(
+                ignoring: _error == null,
+                child: AnimatedSlide(
+                  offset: _error == null ? const Offset(0, -1.5) : Offset.zero,
+                  duration: const Duration(milliseconds: 320),
+                  curve: Curves.easeOutCubic,
+                  child: AnimatedOpacity(
+                    opacity: _error == null ? 0 : 1,
+                    duration: const Duration(milliseconds: 250),
+                    child: _error == null
+                        ? const SizedBox.shrink()
+                        : GestureDetector(
+                            onTap: () => setState(_clearError),
+                            child: Material(
+                              color: Colors.transparent,
+                              child: ErrorBanner(_error!),
+                            ),
                           ),
-                        ),
+                  ),
                 ),
               ),
             ),
-          ),
           ],
         ),
       ),
@@ -1007,8 +988,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   List<Widget> _stepOne() {
     final List<String> previewErrors = <String>[];
     final DisciplineContract? preview = _buildContract(previewErrors);
-    final AnchorSchedule? previewSchedule =
-        preview == null ? null : scheduleFor(preview, DateTime.now());
+    final AnchorSchedule? previewSchedule = preview == null
+        ? null
+        : scheduleFor(preview, DateTime.now());
     return <Widget>[
       const Text('90 days. One direction.', style: AppType.title),
       const SizedBox(height: AppSpacing.sm),
@@ -1017,15 +999,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         'stricter — never weaker — until the 90 days end.',
         style: AppType.bodySecondary,
       ),
-      const SectionHeader('Faith / spiritual mode', number: 1, icon: CustomIconName.spark, subtitle: 'Your prayer times follow this.'),
+      const SectionHeader(
+        'Faith / spiritual mode',
+        number: 1,
+        icon: CustomIconName.spark,
+        subtitle: 'Your prayer times follow this.',
+      ),
       AppCard(
         child: FixedSelectGrid(
           labels: <String>[
             for (final FaithMode mode in FaithMode.values) mode.label,
           ],
           selected: <bool>[
-            for (final FaithMode mode in FaithMode.values)
-              _faithMode == mode,
+            for (final FaithMode mode in FaithMode.values) _faithMode == mode,
           ],
           onTap: (int index) {
             setState(() => _faithMode = FaithMode.values[index]);
@@ -1033,7 +1019,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
       ),
       if (_faithMode == FaithMode.islam) ...<Widget>[
-        const SectionHeader('Calculation method (locked)', icon: CustomIconName.calculator, subtitle: 'How prayer times are calculated.'),
+        const SectionHeader(
+          'Calculation method (locked)',
+          icon: CustomIconName.calculator,
+          subtitle: 'How prayer times are calculated.',
+        ),
         AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1051,8 +1041,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 ],
                 onTap: (int index) {
                   setState(
-                    () => _islamicMethod =
-                        IslamicCalculationMethod.values[index],
+                    () =>
+                        _islamicMethod = IslamicCalculationMethod.values[index],
                   );
                 },
               ),
@@ -1060,15 +1050,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ToggleRow(
                 label: 'Hanafi Asr time',
                 icon: CustomIconName.clock,
-                subtitle: 'On = Asr a little later (Hanafi). Off = Asr earlier. ' 'This locks at signing.',
+                subtitle:
+                    'On = Asr a little later (Hanafi). Off = Asr earlier. '
+                    'This locks at signing.',
                 value: _hanafiAsr,
-                onChanged: (bool value) =>
-                    setState(() => _hanafiAsr = value),
+                onChanged: (bool value) => setState(() => _hanafiAsr = value),
               ),
               ToggleRow(
                 label: _faithMode.seasonalLabel,
                 icon: CustomIconName.calendar,
-                subtitle: 'You can turn this on later. Once on, it never turns off.',
+                subtitle:
+                    'You can turn this on later. Once on, it never turns off.',
                 value: _seasonalObservance,
                 onChanged: (bool value) {
                   setState(() => _seasonalObservance = value);
@@ -1078,12 +1070,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ),
         ),
       ] else ...<Widget>[
-        const SectionHeader('Seasonal observance', icon: CustomIconName.calendar, subtitle: 'Ramadan, Lent and special days.'),
+        const SectionHeader(
+          'Seasonal observance',
+          icon: CustomIconName.calendar,
+          subtitle: 'Ramadan, Lent and special days.',
+        ),
         AppCard(
           child: ToggleRow(
             label: _faithMode.seasonalLabel,
-                icon: CustomIconName.calendar,
-            subtitle: 'You can turn this on later. Once on, it never turns off.',
+            icon: CustomIconName.calendar,
+            subtitle:
+                'You can turn this on later. Once on, it never turns off.',
             value: _seasonalObservance,
             onChanged: (bool value) {
               setState(() => _seasonalObservance = value);
@@ -1091,7 +1088,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ),
         ),
       ],
-      SectionHeader('Location & timezone (locked)', key: _locationKey, number: 2, icon: CustomIconName.locationPin, subtitle: 'Detect fills this for you. It locks at signing.'),
+      SectionHeader(
+        'Location & timezone (locked)',
+        key: _locationKey,
+        number: 2,
+        icon: CustomIconName.locationPin,
+        subtitle: 'Detect fills this for you. It locks at signing.',
+      ),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1163,26 +1166,33 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         subtitle: 'Your prayer and lock times come from this place.',
       ),
       AppCard(
-        child: CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
-          title: const Text(
-            'Yes, this is my real location and timezone',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        child: Material(
+          color: Colors.transparent,
+          child: CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: const Text(
+              'Yes, this is my real location and timezone',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            subtitle: const Text(
+              'I checked it. After signing, this place and time '
+              'cannot be changed for 90 days.',
+              style: AppType.bodySecondary,
+            ),
+            value: _timezoneConfirmed,
+            onChanged: (bool? value) {
+              setState(() => _timezoneConfirmed = value ?? false);
+            },
           ),
-          subtitle: const Text(
-            'I checked it. After signing, this place and time '
-            'cannot be changed for 90 days.',
-            style: AppType.bodySecondary,
-          ),
-          value: _timezoneConfirmed,
-          onChanged: (bool? value) {
-            setState(() => _timezoneConfirmed = value ?? false);
-          },
         ),
       ),
       if (previewSchedule != null) ...<Widget>[
-        const SectionHeader("Today's anchors (preview)", icon: CustomIconName.clock, subtitle: 'Your fixed times for today.'),
+        const SectionHeader(
+          "Today's anchors (preview)",
+          icon: CustomIconName.clock,
+          subtitle: 'Your fixed times for today.',
+        ),
         AppCard(
           child: Column(
             children: <Widget>[
@@ -1199,15 +1209,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     // Presets that are not installed stay hidden once the phone's
     // app list is known; until then (or if listing fails) every
     // preset shows, so selection is never blocked.
-    final List<MapEntry<String, String>> visiblePresets =
-        socialPresetApps.entries
-            .where(
-              (MapEntry<String, String> preset) =>
-                  !_installedAppsReady ||
-                  _installedPackages.contains(preset.value) ||
-                  _presetApps.contains(preset.value),
-            )
-            .toList();
+    final List<MapEntry<String, String>> visiblePresets = socialPresetApps
+        .entries
+        .where(
+          (MapEntry<String, String> preset) =>
+              !_installedAppsReady ||
+              _installedPackages.contains(preset.value) ||
+              _presetApps.contains(preset.value),
+        )
+        .toList();
     return <Widget>[
       const Text('Goal & non-negotiables', style: AppType.title),
       const SizedBox(height: AppSpacing.sm),
@@ -1216,7 +1226,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         'stricter for 90 days.',
         style: AppType.bodySecondary,
       ),
-      SectionHeader('Your 90-day goal', key: _goalKey, number: 1, icon: CustomIconName.flag, subtitle: 'What you will achieve in 90 days.'),
+      SectionHeader(
+        'Your 90-day goal',
+        key: _goalKey,
+        number: 1,
+        icon: CustomIconName.flag,
+        subtitle: 'What you will achieve in 90 days.',
+      ),
       AppCard(
         child: AppTextField(
           controller: _goalController,
@@ -1226,7 +1242,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           maxLength: 120,
         ),
       ),
-      const SectionHeader('Block social / short-form apps', number: 2, icon: CustomIconName.lock, subtitle: 'These apps stay blocked in locked time.'),
+      const SectionHeader(
+        'Block social / short-form apps',
+        number: 2,
+        icon: CustomIconName.lock,
+        subtitle: 'These apps stay blocked in locked time.',
+      ),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1258,13 +1279,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             else
               FixedSelectGrid(
                 labels: <String>[
-                  for (final MapEntry<String, String> preset
-                      in visiblePresets)
+                  for (final MapEntry<String, String> preset in visiblePresets)
                     preset.key,
                 ],
                 selected: <bool>[
-                  for (final MapEntry<String, String> preset
-                      in visiblePresets)
+                  for (final MapEntry<String, String> preset in visiblePresets)
                     _presetApps.contains(preset.value),
                 ],
                 onTap: (int index) {
@@ -1279,10 +1298,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 },
               ),
             const SizedBox(height: AppSpacing.lg),
-            _selectedAppChips(
-              _customBlockedApps,
-              _customBlockedApps.remove,
-            ),
+            _selectedAppChips(_customBlockedApps, _customBlockedApps.remove),
             BigAddButton(
               label: 'Add custom app',
               onPressed: _installedAppsReady ? _chooseBlockedApps : null,
@@ -1299,13 +1315,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             _advancedPackageField(
               controller: _blockedAppsController,
               hint: 'com.facebook.katana',
-              helperText: 'After signing you can add more. You cannot remove any.',
+              helperText:
+                  'After signing you can add more. You cannot remove any.',
             ),
             ToggleRow(
               label: 'Block short video (Reels / Shorts)',
               icon: CustomIconName.lock,
               offIcon: CustomIconName.lockOpen,
-              subtitle: 'Stops Reels and Shorts inside apps. '
+              subtitle:
+                  'Stops Reels and Shorts inside apps. '
                   'You can turn this on later. Once on, it never turns off.',
               value: _blockShortVideo,
               onChanged: (bool value) {
@@ -1315,15 +1333,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         ),
       ),
-      const SectionHeader('Gaming caps', number: 3, icon: CustomIconName.gamepad, subtitle: 'How much gaming is allowed.'),
+      const SectionHeader(
+        'Gaming caps',
+        number: 3,
+        icon: CustomIconName.gamepad,
+        subtitle: 'How much gaming is allowed.',
+      ),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            _selectedAppChips(
-              _customGamingApps,
-              _customGamingApps.remove,
-            ),
+            _selectedAppChips(_customGamingApps, _customGamingApps.remove),
             BigAddButton(
               label: 'Add gaming app',
               onPressed: _installedAppsReady ? _chooseGamingApps : null,
@@ -1358,15 +1378,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               divisions: 56,
               step: 30,
               onChanged: (double value) {
-                setState(
-                  () => _gamingWeeklyLimitMinutes = value.round(),
-                );
+                setState(() => _gamingWeeklyLimitMinutes = value.round());
               },
             ),
           ],
         ),
       ),
-      const SectionHeader('Always-allowed apps (signing only)', number: 4, icon: CustomIconName.shieldCheck, subtitle: 'These always stay open. Locked at signing.'),
+      const SectionHeader(
+        'Always-allowed apps (signing only)',
+        number: 4,
+        icon: CustomIconName.shieldCheck,
+        subtitle: 'These always stay open. Locked at signing.',
+      ),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1384,18 +1407,23 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ),
             BigAddButton(
               label: 'Add always-allowed app',
-              onPressed:
-                  _installedAppsReady ? _chooseWhitelistApps : null,
+              onPressed: _installedAppsReady ? _chooseWhitelistApps : null,
             ),
             _advancedPackageField(
               controller: _whitelistAppsController,
               hint: 'com.bKash.customerapp',
-              helperText: 'Choose now. This locks at signing and cannot change.',
+              helperText:
+                  'Choose now. This locks at signing and cannot change.',
             ),
           ],
         ),
       ),
-      const SectionHeader('Notification block windows', number: 5, icon: CustomIconName.bellOff, subtitle: 'Notifications stay silent in this time.'),
+      const SectionHeader(
+        'Notification block windows',
+        number: 5,
+        icon: CustomIconName.bellOff,
+        subtitle: 'Notifications stay silent in this time.',
+      ),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1461,7 +1489,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         ),
       ),
-      SectionHeader('Deep work blocks', key: _deepWorkKey, number: 6, icon: CustomIconName.timer, subtitle: 'Your focused work time. Add at least one.'),
+      SectionHeader(
+        'Deep work blocks',
+        key: _deepWorkKey,
+        number: 6,
+        icon: CustomIconName.timer,
+        subtitle: 'Your focused work time. Add at least one.',
+      ),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1476,7 +1510,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             const SizedBox(height: AppSpacing.md),
             ValueSliderRow(
               label: 'Deep work duration',
-              subtitle: 'How long each deep-work block lasts. '
+              subtitle:
+                  'How long each deep-work block lasts. '
                   'Blocked apps stay blocked during it.',
               valueText: '$_deepWorkDurationMinutes min',
               value: _deepWorkDurationMinutes.toDouble(),
@@ -1505,7 +1540,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             for (int i = 0; i < _deepWorkBlocks.length; i++)
               RuleRow(
                 label: _deepWorkBlocks[i].label,
-                value: '${formatMinute12(_deepWorkBlocks[i].startMinute)} · '
+                value:
+                    '${formatMinute12(_deepWorkBlocks[i].startMinute)} · '
                     '${_deepWorkBlocks[i].durationMinutes} min',
                 trailing: IconButton(
                   icon: const Icon(Icons.close, color: AppColors.textMuted),
@@ -1517,7 +1553,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         ),
       ),
-      const SectionHeader('Strictness', number: 7, icon: CustomIconName.shield, subtitle: 'How hard the lock will be. 5 is the hardest.'),
+      const SectionHeader(
+        'Strictness',
+        number: 7,
+        icon: CustomIconName.shield,
+        subtitle: 'How hard the lock will be. 5 is the hardest.',
+      ),
       AppCard(
         child: FixedSelectGrid(
           columns: 3,
@@ -1533,7 +1574,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           },
         ),
       ),
-      SectionHeader('Emergency contacts (max 2)', key: _contactsKey, number: 8, icon: CustomIconName.phone, subtitle: 'Two different people who can always reach you.'),
+      SectionHeader(
+        'Emergency contacts (max 2)',
+        key: _contactsKey,
+        number: 8,
+        icon: CustomIconName.phone,
+        subtitle: 'Two different people who can always reach you.',
+      ),
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1571,9 +1618,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   String _windowLabel12(BlockWindow window) {
     final int hours = window.durationMinutes ~/ 60;
     final int minutes = window.durationMinutes % 60;
-    final String duration =
-        minutes == 0 ? '${hours}h' : '${hours}h ${minutes}m';
-    final String range = '${formatMinute12(window.startMinute)} – '
+    final String duration = minutes == 0
+        ? '${hours}h'
+        : '${hours}h ${minutes}m';
+    final String range =
+        '${formatMinute12(window.startMinute)} – '
         '${formatMinute12(window.endMinute)}';
     return window.label.isEmpty
         ? '$range ($duration)'
@@ -1659,12 +1708,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               if (contract.faithMode == FaithMode.islam)
                 RuleRow(
                   label: 'Calculation',
-                  value: '${contract.islamicMethod.label} · '
+                  value:
+                      '${contract.islamicMethod.label} · '
                       'Asr factor ${contract.asrShadowFactor}',
                 ),
               RuleRow(
                 label: 'Period',
-                value: '${contract.startDate.year}-'
+                value:
+                    '${contract.startDate.year}-'
                     '${contract.startDate.month.toString().padLeft(2, '0')}-'
                     '${contract.startDate.day.toString().padLeft(2, '0')}'
                     ' · 90 days',
@@ -1683,7 +1734,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
               RuleRow(
                 label: 'Gaming caps',
-                value: '${contract.gamingLimitMinutes} min/day · '
+                value:
+                    '${contract.gamingLimitMinutes} min/day · '
                     '${contract.gamingWeeklyLimitMinutes} min/week',
               ),
               RuleRow(
@@ -1698,12 +1750,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               for (final DeepWorkBlock block in contract.deepWorkBlocks)
                 RuleRow(
                   label: block.label,
-                  value: '${formatMinute12(block.startMinute)} · '
+                  value:
+                      '${formatMinute12(block.startMinute)} · '
                       '${block.durationMinutes} min',
                 ),
               RuleRow(
                 label: 'Strictness',
-                value: '${contract.strictness} · '
+                value:
+                    '${contract.strictness} · '
                     '${strictnessLabel(contract.strictness)}',
               ),
               RuleRow(
@@ -1721,10 +1775,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            const Text(
-              'For the next 90 days',
-              style: AppType.sectionTitle,
-            ),
+            const Text('For the next 90 days', style: AppType.sectionTitle),
             const SizedBox(height: AppSpacing.xs),
             const Text(
               'Read this once. Then sign.',
@@ -1772,15 +1823,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
       ),
       const SizedBox(height: AppSpacing.md),
-      CheckboxListTile(
-        title: const Text('I accept this agreement', style: AppType.body),
-        value: _agreementAccepted,
-        activeColor: AppColors.accent,
-        checkColor: AppColors.onAccent,
-        contentPadding: EdgeInsets.zero,
-        onChanged: (bool? value) {
-          setState(() => _agreementAccepted = value ?? false);
-        },
+      Material(
+        color: Colors.transparent,
+        child: CheckboxListTile(
+          title: const Text('I accept this agreement', style: AppType.body),
+          value: _agreementAccepted,
+          activeColor: AppColors.accent,
+          checkColor: AppColors.onAccent,
+          contentPadding: EdgeInsets.zero,
+          onChanged: (bool? value) {
+            setState(() => _agreementAccepted = value ?? false);
+          },
+        ),
       ),
       Container(
         padding: const EdgeInsets.all(AppSpacing.lg),
@@ -1794,10 +1848,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         child: Column(
           children: <Widget>[
-            const Text(
-              'Type $signingPhrase to sign',
-              style: AppType.caption,
-            ),
+            const Text('Type $signingPhrase to sign', style: AppType.caption),
             const SizedBox(height: AppSpacing.sm),
             TextField(
               controller: _signingController,
@@ -1822,10 +1873,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 focusedBorder: InputBorder.none,
                 filled: false,
                 suffixIcon: _signPhraseOk
-                    ? const Icon(
-                        Icons.check_circle,
-                        color: AppColors.success,
-                      )
+                    ? const Icon(Icons.check_circle, color: AppColors.success)
                     : null,
               ),
             ),
@@ -1842,8 +1890,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             foregroundColor: AppColors.onAccent,
             disabledBackgroundColor: AppColors.surfaceRaised,
             disabledForegroundColor: AppColors.textMuted,
-            padding:
-                const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(AppRadii.pill),
             ),
@@ -1854,15 +1901,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               CustomIcon(
                 CustomIconName.lock,
                 size: 20,
-                color: _signReady
-                    ? AppColors.onAccent
-                    : AppColors.textMuted,
+                color: _signReady ? AppColors.onAccent : AppColors.textMuted,
               ),
               const SizedBox(width: AppSpacing.sm),
-              const Text(
-                'Sign the 90-day contract',
-                style: AppType.button,
-              ),
+              const Text('Sign the 90-day contract', style: AppType.button),
             ],
           ),
         ),
@@ -1879,10 +1921,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         style: AppType.bodySecondary,
       ),
       const SizedBox(height: AppSpacing.lg),
-      PermissionSetup(
-        platform: widget.platform,
-        onFinish: widget.onFinished,
-      ),
+      PermissionSetup(platform: widget.platform, onFinish: widget.onFinished),
     ];
   }
 }
@@ -1946,9 +1985,7 @@ class _LockingOverlayState extends State<_LockingOverlay>
   }
 
   void _maybeFinish() {
-    if (_futureDone &&
-        _failure == null &&
-        _step >= _steps.length - 1) {
+    if (_futureDone && _failure == null && _step >= _steps.length - 1) {
       // Brief beat on the final check, then Step 4.
       Timer(const Duration(milliseconds: 450), () => _pop(null));
     }
@@ -2030,8 +2067,7 @@ class _LockingOverlayState extends State<_LockingOverlay>
                     duration: const Duration(milliseconds: 300),
                     opacity: i <= _step ? 1 : 0.25,
                     child: Padding(
-                      padding:
-                          const EdgeInsets.symmetric(vertical: 5),
+                      padding: const EdgeInsets.symmetric(vertical: 5),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
@@ -2045,15 +2081,15 @@ class _LockingOverlayState extends State<_LockingOverlay>
                                     color: AppColors.success,
                                   )
                                 : i == _step
-                                    ? const CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: AppColors.accent,
-                                      )
-                                    : const Icon(
-                                        Icons.circle_outlined,
-                                        size: 18,
-                                        color: AppColors.textMuted,
-                                      ),
+                                ? const CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppColors.accent,
+                                  )
+                                : const Icon(
+                                    Icons.circle_outlined,
+                                    size: 18,
+                                    color: AppColors.textMuted,
+                                  ),
                           ),
                           const SizedBox(width: AppSpacing.sm),
                           Text(
@@ -2105,6 +2141,5 @@ class _RingPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RingPainter oldDelegate) =>
-      oldDelegate.color != color;
+  bool shouldRepaint(_RingPainter oldDelegate) => oldDelegate.color != color;
 }
