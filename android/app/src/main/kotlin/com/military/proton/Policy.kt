@@ -317,7 +317,8 @@ data class Policy(
                 // v1 projections have no weekly cap: default to 7x daily
                 // so the weekly rule never loosens the daily one.
                 gamingWeeklyLimitMinutes =
-                    root.optInt("gamingWeeklyLimitMinutes", daily * 7),
+                    root.optInt("gamingWeeklyLimitMinutes", daily * 7)
+                        .coerceIn(0, daily * 7),
                 blockShortVideo = root.optBoolean("blockShortVideo", false),
                 emergencyContacts = contacts("emergencyContacts"),
                 customLockEndEpochMs = root.optLong("customLockEndEpochMs", 0L),

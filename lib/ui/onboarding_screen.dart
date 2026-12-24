@@ -2384,8 +2384,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         onChanged: (double value) {
           _mutate(() {
             _gamingLimitMinutes = value.round();
+            // Weekly can never exceed daily x 7 (Nur: daily 2h
+            // weekly 25h wastes 11h that can never be used).
             if (_gamingWeeklyLimitMinutes < _gamingLimitMinutes) {
               _gamingWeeklyLimitMinutes = _gamingLimitMinutes;
+            }
+            if (_gamingWeeklyLimitMinutes > _gamingLimitMinutes * 7) {
+              _gamingWeeklyLimitMinutes = _gamingLimitMinutes * 7;
             }
           });
         },
@@ -2395,11 +2400,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         label: 'Maximum gaming per week',
         subtitle:
             'All gaming apps together, every week. '
-            'Never less than the daily limit.',
+            'At most the daily limit times 7.',
         valueText: formatDurationMinutes(_gamingWeeklyLimitMinutes),
         value: _gamingWeeklyLimitMinutes.toDouble(),
         min: 0,
-        max: 1680,
+        max: (_gamingLimitMinutes * 7).toDouble().clamp(30, 1680),
         divisions: 56,
         step: 30,
         onChanged: (double value) {
@@ -2407,7 +2412,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             final int picked = value.round();
             _gamingWeeklyLimitMinutes = picked < _gamingLimitMinutes
                 ? _gamingLimitMinutes
-                : picked;
+                : (picked > _gamingLimitMinutes * 7
+                      ? _gamingLimitMinutes * 7
+                      : picked);
           });
         },
       ),

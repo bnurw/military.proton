@@ -461,7 +461,10 @@ class DisciplineContract {
              .where((String app) => app.isNotEmpty),
        ),
        gamingWeeklyLimitMinutes =
-           gamingWeeklyLimitMinutes ?? gamingLimitMinutes * 7,
+           (gamingWeeklyLimitMinutes ?? gamingLimitMinutes * 7).clamp(
+             0,
+             gamingLimitMinutes * 7,
+           ),
        notificationBlockWindows = List<BlockWindow>.unmodifiable(
          notificationBlockWindows,
        ),
@@ -489,7 +492,7 @@ class DisciplineContract {
       );
     }
     if (this.gamingWeeklyLimitMinutes < 0 ||
-        this.gamingWeeklyLimitMinutes > minutesPerDay * 7) {
+        this.gamingWeeklyLimitMinutes > gamingLimitMinutes * 7) {
       throw ArgumentError.value(
         gamingWeeklyLimitMinutes,
         'gamingWeeklyLimitMinutes',
@@ -1147,13 +1150,21 @@ String formatMinute12(int minuteOfDay) {
   return '$hour12:$mm ${hour24 < 12 ? 'AM' : 'PM'}';
 }
 
-/// Human duration: `45m`, `2h`, `2h 30m`, `0m`.
+/// Human duration: `45m`, `2h`, `2h 30m`, `1 day 2h` (Nur:
+/// weekly gaming 25h must read as days, not a bare hour count).
 String formatDurationMinutes(int minutes) {
   if (minutes < 60) {
     return '${minutes}m';
   }
-  final int hours = minutes ~/ 60;
+  final int days = minutes ~/ (60 * 24);
+  final int hours = (minutes % (60 * 24)) ~/ 60;
   final int rest = minutes % 60;
+  if (days > 0) {
+    final String dayPart = days == 1 ? '1 day' : '$days days';
+    if (hours == 0 && rest == 0) return dayPart;
+    if (rest == 0) return '$dayPart ${hours}h';
+    return '$dayPart ${hours}h ${rest}m';
+  }
   return rest == 0 ? '${hours}h' : '${hours}h ${rest}m';
 }
 

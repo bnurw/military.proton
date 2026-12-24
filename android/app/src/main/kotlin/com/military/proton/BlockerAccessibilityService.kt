@@ -88,7 +88,23 @@ class BlockerAccessibilityService : AccessibilityService() {
         cachedCaps = caps
         cachedCapsAtMs = System.currentTimeMillis()
         cachedCapsPkg = pkg
-        if (!caps.exceeded) {
+        if (!caps.exceeded || GamingGrace.active(this, policy)) {
+            scheduleCapCheck()
+            return
+        }
+        // In-game cap (Nur): inside a game, ask for a few more
+        // minutes to end it (phase-capped, once a day) instead
+        // of kicking at once. Normal phase: direct block.
+        if (UsageStatsHelper.hasUsageAccess(this) &&
+            GamingGrace.canOffer(this, policy)
+        ) {
+            GamingGrace.showAsk(this, policy, pkg) {
+                ShieldLauncher.launch(
+                    this, pkg,
+                    "Gaming limit is used up. " +
+                        "Gaming unlocks tomorrow.",
+                )
+            }
             scheduleCapCheck()
             return
         }
@@ -252,6 +268,7 @@ class BlockerAccessibilityService : AccessibilityService() {
                 !(policy.blockShortVideo && pkg in FeedScrollGuard.feedPackages) ->
                 "This app is inside a locked block window."
             !study && pkg in policy.gamingPackages &&
+                !GamingGrace.active(this, policy) &&
                 gamingCaps(policy, pkg).exceeded -> {
                 val caps = gamingCaps(policy, pkg)
                 if (!UsageStatsHelper.hasUsageAccess(this)) {
