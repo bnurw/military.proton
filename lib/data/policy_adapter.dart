@@ -489,6 +489,9 @@ Map<String, Object?> nativePolicyProjection(
     'keysUsed': keysUsed,
     'keyUseEpochsMs': keyUseEpochsMs,
     'keyUnlockUntilEpochMs': keyUnlockUntilEpochMs,
+    // Fixed nightly window, minutes of day in contract timezone.
+    'nightLockStartMinute': 30,
+    'nightLockEndMinute': 180,
   };
 }
 

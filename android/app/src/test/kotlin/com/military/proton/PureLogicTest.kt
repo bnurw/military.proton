@@ -352,6 +352,39 @@ class PureLogicTest {
         assertTrue(!emergencyKeyAllowedForWindowKind("anchor"))
         assertTrue(emergencyKeyAllowedForWindowKind("deep_work"))
         assertTrue(emergencyKeyAllowedForWindowKind(null))
+        // Night window boundaries exact: 12:30 in, 3:00 out.
+        assertTrue(!NightLock.activeAtMinute(29))
+        assertTrue(NightLock.activeAtMinute(30))
+        assertTrue(NightLock.activeAtMinute(179))
+        assertTrue(!NightLock.activeAtMinute(180))
+        // Adaptive length: rare use earns more, regular shrinks.
+        val now = anchorNow
+        assertEquals(
+            7 * 60_000L,
+            NightLock.graceDurationMs(emptyList(), now),
+        )
+        assertEquals(
+            5 * 60_000L,
+            NightLock.graceDurationMs(listOf(now - 4 * 86_400_000L), now),
+        )
+        assertEquals(
+            3 * 60_000L,
+            NightLock.graceDurationMs(listOf(now - 86_400_000L), now),
+        )
+        assertEquals(
+            1 * 60_000L,
+            NightLock.graceDurationMs(
+                listOf(
+                    now - 3 * 86_400_000L,
+                    now - 2 * 86_400_000L,
+                    now - 86_400_000L,
+                ),
+                now,
+            ),
+        )
+        assertTrue(NightLock.graceOffered(3, false))
+        assertTrue(!NightLock.graceOffered(2, false))
+        assertTrue(!NightLock.graceOffered(9, true))
         // One key per week: second key inside 7 days rejected,
         // at 7 days accepted.
         val dayMs = 86_400_000L

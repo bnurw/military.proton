@@ -151,6 +151,31 @@ class ShieldActivity : Activity() {
             textSize = 16f
             setOnClickListener { openDialer(null) }
         })
+        // Repeated night tries: one short opening, no key spent.
+        // No duration is promised on screen.
+        if (policy != null && NightLockState.graceOffered(this, policy)) {
+            root.addView(Button(this).apply {
+                text = "Open for a few minutes"
+                textSize = 16f
+                setOnClickListener {
+                    val current = PolicyStore.load(this@ShieldActivity)
+                    val until = if (current == null) 0L else {
+                        NightLockState.startGrace(
+                            this@ShieldActivity, current, blockedPkg,
+                        )
+                    }
+                    if (until > 0L) {
+                        try {
+                            stopLockTask()
+                        } catch (_: Exception) {
+                        }
+                        finish()
+                    } else {
+                        recreate()
+                    }
+                }
+            })
+        }
         // Emergency key (Nur): 3 keys for the 90 days.
         // Emergency calls above are always free, never a key.
         // Prayer/anchor lock: no key button at all — the plain
@@ -236,6 +261,16 @@ class ShieldActivity : Activity() {
                 val done = current == null || !current.signed ||
                     current.isExpired(this@ShieldActivity) ||
                     current.keyUnlockActive(this@ShieldActivity) ||
+                    current.nightGraceActive(this@ShieldActivity) ||
+                    // Night lock ended (3:00 AM) with nothing
+                    // behind it: shield leaves by itself.
+                    (!current.nightLockActive(this@ShieldActivity) &&
+                        !current.customLockActive(this@ShieldActivity) &&
+                        current.activeLockedWindow(
+                            this@ShieldActivity,
+                        ) == null &&
+                        intent.getStringExtra(EXTRA_REASON)
+                            ?.startsWith("Night lock") == true) ||
                     (wasCustomLock &&
                         !current.customLockActive(this@ShieldActivity) &&
                         current.activeLockedWindow(

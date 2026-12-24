@@ -145,6 +145,7 @@ class BlockerAccessibilityService : AccessibilityService() {
             val shadePolicy = PolicyStore.load(this)
             if (shadePolicy != null && shadePolicy.signed &&
                 !shadePolicy.keyUnlockActive(this) &&
+                !shadePolicy.nightGraceActive(this) &&
                 (shadePolicy.activeLockedWindow(this) != null ||
                     shadePolicy.customLockActive(this))
             ) {
@@ -234,6 +235,8 @@ class BlockerAccessibilityService : AccessibilityService() {
             customLock ->
                 "Custom lock is active. Only emergency calls are " +
                     "available until it ends."
+            locked != null && locked.kind == "night" ->
+                "Night lock until 3:00 AM."
             locked != null ->
                 "${locked.label.ifBlank { "Locked window" }} is active. " +
                     "Only emergency and whitelisted apps are available."
@@ -274,6 +277,11 @@ class BlockerAccessibilityService : AccessibilityService() {
         if (!customLock && key == lastShieldKey && now - lastShieldAtMs < 1_500L) return
         lastShieldKey = key
         lastShieldAtMs = now
+        // Night try counting (Nur): each genuine return to an
+        // app during the night lock is one try.
+        if (locked?.kind == "night") {
+            NightLockState.recordAttempt(this, policy)
+        }
         // Heartbeat file write throttled (OS-16): at most every 5 min.
         if (now - lastHeartbeatAtMs > 300_000L) {
             lastHeartbeatAtMs = now

@@ -36,6 +36,71 @@ data class LockedWindow(
 fun emergencyKeyAllowedForWindowKind(kind: String?): Boolean =
     kind != "anchor"
 
+/**
+ * Night lock (Nur): phone locked 12:30 AM–3:00 AM contract time
+ * every night. Not a total trap: after repeated tries in one
+ * night the user may take ONE short grace, shown with a small
+ * round clock on screen, then the lock returns by itself. No
+ * emergency key is needed or spent; emergency calls are always
+ * free; prayer/Fajr after 3:00 AM is unaffected.
+ *
+ * The grace is a secret, adaptive allowance (Nur): mentioned
+ * nowhere in UI copy, docs, About or onboarding, and never a
+ * fixed time. Rare use earns more; regular use shrinks it:
+ *  - no use in the last 7 days: 7 minutes
+ *  - last use 3+ days ago: 5 minutes
+ *  - used within the last 3 days: 3 minutes
+ *  - 3+ uses in the last 7 days: 1 minute
+ */
+object NightLock {
+    const val START_MINUTE: Int = 30 // 12:30 AM
+    const val END_MINUTE: Int = 180 // 3:00 AM
+    const val ATTEMPTS_FOR_GRACE: Int = 3
+    /** Tries closer together than this count as one try, so one
+     *  burst of accessibility events cannot farm the grace. */
+    const val ATTEMPT_DEBOUNCE_MS: Long = 10_000L
+    private const val DAY_MS: Long = 86_400_000L
+
+    fun activeAtMinute(minuteOfDay: Int): Boolean =
+        minuteOfDay in START_MINUTE until END_MINUTE
+
+    /** Epoch of tonight's 12:30 AM start: the session identity.
+     *  Attempts/grace reset when this changes (next night). */
+    fun sessionStartEpochMs(timezoneId: String, nowMs: Long): Long =
+        dayStartEpochMs(timezoneId, nowMs) + START_MINUTE * 60_000L
+
+    fun sessionEndEpochMs(timezoneId: String, nowMs: Long): Long =
+        dayStartEpochMs(timezoneId, nowMs) + END_MINUTE * 60_000L
+
+    /** Adaptive grace length from past use epochs (Nur). */
+    fun graceDurationMs(useEpochsMs: List<Long>, nowMs: Long): Long {
+        val recent = useEpochsMs.filter { it in (nowMs - 7 * DAY_MS) until nowMs }
+        val lastUse = useEpochsMs.maxOrNull()
+        val minutes = when {
+            recent.size >= 3 -> 1L
+            lastUse == null || lastUse <= nowMs - 7 * DAY_MS -> 7L
+            lastUse <= nowMs - 3 * DAY_MS -> 5L
+            else -> 3L
+        }
+        return minutes * 60_000L
+    }
+
+    /** Grace end: adaptive length, never past the 3:00 AM end. */
+    fun graceUntilEpochMs(
+        timezoneId: String,
+        nowMs: Long,
+        useEpochsMs: List<Long>,
+    ): Long = minOf(
+        nowMs + graceDurationMs(useEpochsMs, nowMs),
+        sessionEndEpochMs(timezoneId, nowMs),
+    )
+
+    fun graceOffered(
+        attempts: Int,
+        graceUsedThisSession: Boolean,
+    ): Boolean = attempts >= ATTEMPTS_FOR_GRACE && !graceUsedThisSession
+}
+
 fun minuteOfDay(now: Calendar): Int =
     now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
 
@@ -855,6 +920,13 @@ fun policyWeakeningViolations(old: Policy, new: Policy): List<String> {
         anchorNow > 0 && new.keyUnlockUntilEpochMs > anchorNow
     ) {
         violations += "key unlock extended without spending a key"
+    }
+    // Night lock (Nur) is fixed 12:30 AM–3:00 AM for the whole
+    // contract: a projection may not move or shrink it.
+    if (new.nightLockStartMinute != NightLock.START_MINUTE ||
+        new.nightLockEndMinute != NightLock.END_MINUTE
+    ) {
+        violations += "night lock window changed"
     }
     if (new.strictness < old.strictness) {
         violations += "strictness lowered"

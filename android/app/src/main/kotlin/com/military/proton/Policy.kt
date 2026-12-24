@@ -72,6 +72,12 @@ data class Policy(
     /** Live key-unlock end (epoch ms), 0 = none: until the
      *  cancelled lock session would have ended. */
     val keyUnlockUntilEpochMs: Long = 0L,
+    /** Night lock window (Nur), minutes of day in contract
+     *  timezone: 12:30 AM–3:00 AM. Fixed by the contract; the
+     *  native ratchet rejects any other values, and projections
+     *  from before this rule parse to the same fixed window. */
+    val nightLockStartMinute: Int = NightLock.START_MINUTE,
+    val nightLockEndMinute: Int = NightLock.END_MINUTE,
     /**
      * True only for the native synthetic fail-closed placeholder
      * (P0-4). Never parsed from projection JSON, so a client cannot
@@ -134,6 +140,9 @@ data class Policy(
     fun studyModeActive(context: Context): Boolean {
         if (!signed || studyModeEndEpochMs <= 0L) return false
         if (customLockActive(context)) return false
+        // Night lock overrides a study session running into it
+        // (the short grace does not revive study either).
+        if (nightLockActive(context)) return false
         val now = effectiveNowMs(context) ?: return false
         return now < studyModeEndEpochMs
     }
@@ -143,16 +152,57 @@ data class Policy(
      *  counts before Dart re-syncs. Unknown time grants nothing.
      *  Prayer/anchor lock always wins: a key spent before prayer
      *  never opens the prayer lock itself. */
-    fun keyUnlockActive(context: Context): Boolean =
-        emergencyKeyAllowedForWindowKind(
-            activeLockedWindow(context)?.kind,
-        ) && EmergencyKeys.unlockActive(context, this)
+    fun keyUnlockActive(context: Context): Boolean {
+        if (!emergencyKeyAllowedForWindowKind(
+                activeLockedWindow(context)?.kind,
+            )
+        ) {
+            return false
+        }
+        if (!EmergencyKeys.unlockActive(context, this)) return false
+        // A key spent before tonight cancels only that earlier
+        // session: it never opens tonight's night lock. A key
+        // spent during the night lock itself may cancel it.
+        if (nightLockActive(context)) {
+            val now = effectiveNowMs(context) ?: return false
+            val lastUse = EmergencyKeys.mergedState(context, this)
+                .useEpochsMs.maxOrNull() ?: return false
+            if (lastUse <
+                NightLock.sessionStartEpochMs(timezoneId, now)
+            ) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /** Night lock (Nur) active now: 12:30–3:00 AM contract
+     *  time. Fail-closed time is already a locked window, so
+     *  unknown time never claims night either way. */
+    fun nightLockActive(context: Context): Boolean {
+        if (!signed || synthetic) return false
+        val minute = nowMinute(context) ?: return false
+        return minute in nightLockStartMinute until nightLockEndMinute
+    }
+
+    /** The one short night grace is live (Nur). Opens only
+     *  the night lock; prayer/custom/other rules still stand. */
+    fun nightGraceActive(context: Context): Boolean =
+        nightLockActive(context) &&
+            NightLockState.graceActive(context, this)
 
     fun inNotificationBlockWindow(context: Context): Boolean {
         // Key unlock: notifications behave normally for the
         // unlocked session. Emergency path was never blocked.
         if (keyUnlockActive(context)) return false
         if (customLockActive(context)) return true
+        // Night lock: silent until 3:00 AM. During the short
+        // grace the normal notification windows still decide
+        // (default Night 10 PM–6 AM stays silent, inbox keeps
+        // them); emergency/bank/alarm always come through.
+        if (nightLockActive(context) && !nightGraceActive(context)) {
+            return true
+        }
         // Study mode: notifications stay silent for the session.
         if (studyModeActive(context)) return true
         if (timeFailClosed(context)) return true
@@ -175,7 +225,18 @@ data class Policy(
         val nowMs = effectiveNowMs(context) ?: return null
         val today = contractDayAt(contractStartEpochMs, timezoneId, nowMs)
         val rolled = rolledLockedWindows(lockedWindows, contractDay, today)
-        return rolled.firstOrNull { it.contains(minute) }
+        // Prayer/deep-work first: an anchor window overlapping
+        // the night keeps prayer rules (no key, no grace).
+        rolled.firstOrNull { it.contains(minute) }?.let { return it }
+        // Night lock (Nur) 12:30–3:00 AM, unless the one
+        // short grace is live. Grace opens only this window.
+        if (nightLockActive(context) && !nightGraceActive(context)) {
+            return LockedWindow(
+                nightLockStartMinute, nightLockEndMinute,
+                "Night", "night",
+            )
+        }
+        return null
     }
 
     /**
@@ -271,6 +332,12 @@ data class Policy(
                     } ?: emptyList(),
                 keyUnlockUntilEpochMs =
                     root.optLong("keyUnlockUntilEpochMs", 0L),
+                nightLockStartMinute = root.optInt(
+                    "nightLockStartMinute", NightLock.START_MINUTE,
+                ),
+                nightLockEndMinute = root.optInt(
+                    "nightLockEndMinute", NightLock.END_MINUTE,
+                ),
                 serverTimeAnchor = root.optJSONObject("serverTimeAnchor")?.let { a ->
                     ServerTimeAnchor(
                         serverEpochMs = a.optLong("serverEpochMs", 0L),

@@ -32,7 +32,10 @@ object WindowAlarmScheduler {
         }
         val boundaries = (policy.blockWindows + policy.notificationBlockWindows)
             .flatMap { listOf(it.startMinute, it.endMinute) } +
-            policy.lockedWindows.flatMap { listOf(it.startMinute, it.endMinute) }
+            policy.lockedWindows.flatMap { listOf(it.startMinute, it.endMinute) } +
+            // Night lock boundaries are exact too (12:30 / 3:00),
+            // judged in the contract timezone like every window.
+            listOf(policy.nightLockStartMinute, policy.nightLockEndMinute)
             .distinct()
         // OS-11: contract-timezone midnight boundary so rolling
         // locked windows + alarms re-evaluate on the new contract day
@@ -48,6 +51,25 @@ object WindowAlarmScheduler {
             val triggerAt = System.currentTimeMillis() +
                 (boundaryEpoch - effectiveNow)
             scheduleAt(context, alarmManager, REQUEST_BASE + index, triggerAt)
+        }
+        // Session ends are exact boundaries too: custom lock,
+        // study, key unlock and the night grace re-lock/re-open
+        // on time even for a static foreground app and even if
+        // the overlay clock process died.
+        val sessionEnds = listOf(
+            policy.customLockEndEpochMs,
+            policy.studyModeEndEpochMs,
+            EmergencyKeys.mergedState(context, policy)
+                .keyUnlockUntilEpochMs,
+            NightLockState.graceUntilEpochMs(context, policy),
+        ).filter { it > effectiveNow }
+        sessionEnds.forEachIndexed { index, endEpoch ->
+            val triggerAt = System.currentTimeMillis() +
+                (endEpoch - effectiveNow)
+            scheduleAt(
+                context, alarmManager,
+                REQUEST_BASE + 100 + index, triggerAt,
+            )
         }
     }
 
@@ -128,10 +150,17 @@ class WindowAlarmReceiver : BroadcastReceiver() {
         val gamingNow = foreground in policy.gamingPackages &&
             UsageStatsHelper.gamingCaps(context, policy).exceeded
         if (locked == null && !blockedNow && !gamingNow) return
+        if (locked?.kind == "night") {
+            NightLockState.recordAttempt(context, policy)
+        }
         ShieldLauncher.launch(
             context, foreground,
-            locked?.let { "${it.label.ifBlank { "Locked window" }} is active." }
-                ?: "This app is inside a locked block window.",
+            when {
+                locked?.kind == "night" -> "Night lock until 3:00 AM."
+                locked != null ->
+                    "${locked.label.ifBlank { "Locked window" }} is active."
+                else -> "This app is inside a locked block window."
+            },
         )
     }
 
