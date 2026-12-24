@@ -145,7 +145,12 @@ class _TodayScreenState extends State<TodayScreen> {
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       children: <Widget>[
-        Text(contract.goal, style: AppType.title),
+        Text(
+          contract.goal,
+          style: AppType.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
         const SizedBox(height: AppSpacing.sm),
         Text(
           '${contract.faithMode.label} · '
