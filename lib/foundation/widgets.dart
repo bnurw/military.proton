@@ -1158,10 +1158,12 @@ class ProgressGridCell extends StatelessWidget {
   Widget build(BuildContext context) {
     final (Color background, Color foreground, Color border) =
         switch (cell.state) {
+      // Nur's three shades: dark = completed, white = missed
+      // (nothing filled), light grey = future. Today is blue.
       ProgressCellState.completed => (
-          AppColors.success,
+          AppColors.accent,
           AppColors.onAccent,
-          AppColors.success,
+          AppColors.accent,
         ),
       ProgressCellState.missed => (
           AppColors.surface,
@@ -1169,12 +1171,12 @@ class ProgressGridCell extends StatelessWidget {
           AppColors.danger,
         ),
       ProgressCellState.today => (
-          AppColors.accent,
+          AppColors.acceptedBlue,
           AppColors.onAccent,
-          AppColors.accent,
+          AppColors.acceptedBlue,
         ),
       ProgressCellState.lockedFuture => (
-          AppColors.surface,
+          AppColors.surfaceRaised,
           AppColors.textMuted,
           AppColors.border,
         ),

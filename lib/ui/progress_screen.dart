@@ -35,6 +35,25 @@ class ProgressScreen extends StatelessWidget {
   /// Authoritative contract-timezone today.
   final DateTime today;
 
+  Widget _legend(Color fill, Color border, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Container(
+          width: 16,
+          height: 16,
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: border),
+          ),
+        ),
+        const SizedBox(width: AppSpacing.xs),
+        Text(label, style: AppType.caption),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final List<ProgressCell> cells =
@@ -88,10 +107,20 @@ class ProgressScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-        const Text(
-          'Green: completed · Red outline: missed (permanent) · '
-          'Brass: today · Muted: locked future.',
-          style: AppType.caption,
+        // Colour legend: small box + small label beside it (Nur).
+        Wrap(
+          spacing: AppSpacing.lg,
+          runSpacing: AppSpacing.sm,
+          children: <Widget>[
+            _legend(AppColors.accent, AppColors.accent, 'Completed'),
+            _legend(AppColors.acceptedBlue, AppColors.acceptedBlue, 'Today'),
+            _legend(AppColors.surface, AppColors.danger, 'Missed'),
+            _legend(
+              AppColors.surfaceRaised,
+              AppColors.border,
+              'Coming days',
+            ),
+          ],
         ),
         const SizedBox(height: AppSpacing.huge),
       ],
