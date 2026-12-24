@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 
 import '../domain/contract.dart';
 import '../domain/progress.dart';
+import 'custom_icons.dart';
 import 'tokens.dart';
 
 /// Section header. Plain form: small uppercase label (other screens).
@@ -33,7 +34,7 @@ class SectionHeader extends StatelessWidget {
   final int? number;
 
   /// Optional icon shown in a light rounded tile.
-  final IconData? icon;
+  final CustomIconName? icon;
 
   /// Optional one-line plain-English explanation.
   final String? subtitle;
@@ -87,7 +88,7 @@ class SectionHeader extends StatelessWidget {
                 borderRadius: BorderRadius.circular(AppRadii.md),
                 border: Border.all(color: AppColors.border),
               ),
-              child: Icon(icon, size: 21, color: AppColors.textPrimary),
+              child: CustomIcon(icon!, size: 22, color: AppColors.textPrimary),
             ),
           ],
           const SizedBox(width: AppSpacing.md),

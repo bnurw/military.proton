@@ -1,0 +1,281 @@
+/// Custom hand-drawn icons — Military Proton's own icon set.
+///
+/// Drawn with [CustomPainter] paths in a 24x24 coordinate box, stroke
+/// based with round caps/joins, one consistent optical weight. No
+/// Material [IconData], no emoji: the same custom-icon approach Nur
+/// asked for from Imishong Tunes. Colour follows the caller (black by
+/// default), size scales the whole drawing.
+library;
+
+import 'package:flutter/material.dart';
+
+/// The custom icons available to section headers and rows.
+enum CustomIconName {
+  /// 90-day goal.
+  flag,
+
+  /// Blocked apps.
+  lock,
+
+  /// Gaming caps.
+  gamepad,
+
+  /// Always-allowed apps.
+  shieldCheck,
+
+  /// Notification block windows.
+  bellOff,
+
+  /// Deep-work blocks.
+  timer,
+
+  /// Strictness.
+  shield,
+
+  /// Emergency contacts.
+  phone,
+
+  /// Faith / spiritual mode.
+  spark,
+
+  /// Calculation method.
+  calculator,
+
+  /// Seasonal observance.
+  calendar,
+
+  /// Location & timezone.
+  locationPin,
+
+  /// Today's anchors.
+  clock,
+}
+
+/// One custom icon, drawn by hand with paths.
+class CustomIcon extends StatelessWidget {
+  /// Creates a custom icon.
+  const CustomIcon(
+    this.name, {
+    super.key,
+    this.size = 22,
+    this.color = const Color(0xFF111111),
+  });
+
+  /// Which icon to draw.
+  final CustomIconName name;
+
+  /// Square size in logical pixels.
+  final double size;
+
+  /// Stroke (and dot) colour.
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _CustomIconPainter(name: name, color: color),
+      ),
+    );
+  }
+}
+
+class _CustomIconPainter extends CustomPainter {
+  const _CustomIconPainter({required this.name, required this.color});
+
+  final CustomIconName name;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double s = size.width / 24;
+    canvas.scale(s);
+    final Paint stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.9
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final Paint fill = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+
+    void line(double x1, double y1, double x2, double y2) =>
+        canvas.drawLine(Offset(x1, y1), Offset(x2, y2), stroke);
+    void dot(double x, double y, [double r = 1.15]) =>
+        canvas.drawCircle(Offset(x, y), r, fill);
+    void circle(double x, double y, double r) =>
+        canvas.drawCircle(Offset(x, y), r, stroke);
+    void rrect(double x, double y, double w, double h, double r) =>
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, y, w, h),
+            Radius.circular(r),
+          ),
+          stroke,
+        );
+    void path(Path p) => canvas.drawPath(p, stroke);
+
+    Path shieldPath(double inset) {
+      final double l = 5 + inset;
+      final double r = 19 - inset;
+      final double t = 3.5 + inset;
+      final double b = 20.5 - inset * 0.6;
+      return Path()
+        ..moveTo(12, t)
+        ..lineTo(r, t + 2)
+        ..lineTo(r, 12)
+        ..cubicTo(r, 16.5, 15.5, 19, 12, b)
+        ..cubicTo(8.5, 19, l, 16.5, l, 12)
+        ..lineTo(l, t + 2)
+        ..close();
+    }
+
+    switch (name) {
+      case CustomIconName.flag:
+        line(6, 3, 6, 21);
+        path(
+          Path()
+            ..moveTo(6, 4)
+            ..cubicTo(9.5, 2.6, 13, 5.4, 18, 4)
+            ..lineTo(18, 11)
+            ..cubicTo(13, 12.4, 9.5, 9.6, 6, 11),
+        );
+      case CustomIconName.lock:
+        rrect(5, 10.5, 14, 9.5, 2.5);
+        path(
+          Path()
+            ..moveTo(8.2, 10.5)
+            ..lineTo(8.2, 7.6)
+            ..arcToPoint(
+              const Offset(15.8, 7.6),
+              radius: const Radius.circular(3.8),
+            )
+            ..lineTo(15.8, 10.5),
+        );
+        dot(12, 14.6, 1.3);
+        line(12, 15.6, 12, 17.2);
+      case CustomIconName.gamepad:
+        path(
+          Path()
+            ..moveTo(7.2, 7)
+            ..lineTo(16.8, 7)
+            ..cubicTo(19.6, 7, 21.4, 10.2, 21.2, 14.2)
+            ..cubicTo(21.1, 16.8, 18.6, 18, 16.6, 16.4)
+            ..lineTo(14.8, 15)
+            ..lineTo(9.2, 15)
+            ..lineTo(7.4, 16.4)
+            ..cubicTo(5.4, 18, 2.9, 16.8, 2.8, 14.2)
+            ..cubicTo(2.6, 10.2, 4.4, 7, 7.2, 7)
+            ..close(),
+        );
+        line(7.6, 10, 7.6, 13.4);
+        line(5.9, 11.7, 9.3, 11.7);
+        dot(15.6, 10.6);
+        dot(18, 13);
+      case CustomIconName.shieldCheck:
+        path(shieldPath(0));
+        path(
+          Path()
+            ..moveTo(8.8, 12)
+            ..lineTo(11.2, 14.4)
+            ..lineTo(15.4, 9.6),
+        );
+      case CustomIconName.bellOff:
+        path(
+          Path()
+            ..moveTo(6, 16.5)
+            ..lineTo(18, 16.5)
+            ..cubicTo(16.8, 14.8, 16.4, 13.4, 16.4, 11)
+            ..arcToPoint(
+              const Offset(7.6, 11),
+              radius: const Radius.circular(4.4),
+            )
+            ..cubicTo(7.6, 13.4, 7.2, 14.8, 6, 16.5)
+            ..close(),
+        );
+        line(10.2, 19.6, 13.8, 19.6);
+        line(4.5, 4, 19.5, 20);
+      case CustomIconName.timer:
+        line(9.5, 3.5, 14.5, 3.5);
+        line(12, 3.5, 12, 6.2);
+        circle(12, 14, 7.4);
+        line(12, 14, 12, 10.2);
+        line(12, 14, 15, 15.6);
+      case CustomIconName.shield:
+        path(shieldPath(0));
+        path(shieldPath(3.4));
+      case CustomIconName.phone:
+        path(
+          Path()
+            ..moveTo(6.8, 3.8)
+            ..lineTo(9.4, 3.8)
+            ..lineTo(10.6, 8)
+            ..lineTo(8.4, 9.8)
+            ..cubicTo(9.6, 12.2, 11.8, 14.4, 14.2, 15.6)
+            ..lineTo(16, 13.4)
+            ..lineTo(20.2, 14.6)
+            ..lineTo(20.2, 17.2)
+            ..cubicTo(20.2, 18.8, 18.9, 20, 17.4, 19.9)
+            ..cubicTo(10.6, 19.3, 4.7, 13.4, 4.1, 6.6)
+            ..cubicTo(4, 5.1, 5.2, 3.8, 6.8, 3.8)
+            ..close(),
+        );
+      case CustomIconName.spark:
+        path(
+          Path()
+            ..moveTo(11, 3)
+            ..cubicTo(11.7, 7.6, 13.4, 9.3, 18, 10)
+            ..cubicTo(13.4, 10.7, 11.7, 12.4, 11, 17)
+            ..cubicTo(10.3, 12.4, 8.6, 10.7, 4, 10)
+            ..cubicTo(8.6, 9.3, 10.3, 7.6, 11, 3)
+            ..close(),
+        );
+        dot(18.6, 16.8, 1.25);
+        dot(16.4, 20.2, 0.9);
+      case CustomIconName.calculator:
+        rrect(6, 3.5, 12, 17, 2.5);
+        line(8.8, 7.6, 15.2, 7.6);
+        for (final double y in <double>[11.6, 14.8, 18]) {
+          for (final double x in <double>[9.2, 12, 14.8]) {
+            dot(x, y, 1);
+          }
+        }
+      case CustomIconName.calendar:
+        rrect(4, 5.5, 16, 15, 2.5);
+        line(4, 10, 20, 10);
+        line(8, 3.5, 8, 7.5);
+        line(16, 3.5, 16, 7.5);
+        dot(8.2, 14, 1);
+        dot(12, 14, 1);
+        dot(15.8, 14, 1);
+        dot(8.2, 17.4, 1);
+        dot(12, 17.4, 1);
+      case CustomIconName.locationPin:
+        path(
+          Path()
+            ..moveTo(12, 21)
+            ..cubicTo(12, 21, 5.4, 15.2, 5.4, 10)
+            ..arcToPoint(
+              const Offset(18.6, 10),
+              radius: const Radius.circular(6.6),
+            )
+            ..cubicTo(18.6, 15.2, 12, 21, 12, 21)
+            ..close(),
+        );
+        circle(12, 10, 2.6);
+      case CustomIconName.clock:
+        circle(12, 12, 8.2);
+        line(12, 7.6, 12, 12);
+        line(12, 12, 15.4, 13.8);
+        // Small top knob, like a wall clock pin.
+        dot(12, 12, 1.1);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CustomIconPainter oldDelegate) =>
+      oldDelegate.name != name || oldDelegate.color != color;
+}
