@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../data/contract_store.dart';
 import '../domain/contract.dart';
+import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 import 'permission_setup.dart';
@@ -97,15 +98,81 @@ class _BlockerScreenState extends State<BlockerScreen>
     await _refresh();
   }
 
-  Widget _statusRow(String label, bool granted) {
-    return RuleRow(
-      label: label,
-      value: granted ? 'Accepted' : 'Permission needed',
-      valueColor: granted ? AppColors.success : AppColors.danger,
-      trailing: Icon(
-        granted ? Icons.check_circle_outline : Icons.error_outline,
-        color: granted ? AppColors.success : AppColors.danger,
-        size: AppSpacing.xl,
+  Widget _statusRow(
+    CustomIconName icon,
+    String title,
+    String subtitle,
+    bool on, {
+    bool last = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 18),
+      decoration: BoxDecoration(
+        border: last
+            ? null
+            : const Border(
+                bottom: BorderSide(color: AppColors.border, width: 0.7),
+              ),
+      ),
+      child: Row(
+        children: <Widget>[
+          Tooltip(
+            message: title,
+            child: CustomIcon(
+              icon,
+              size: 26,
+              color: on ? AppColors.textPrimary : AppColors.textMuted,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.lg),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  title,
+                  style: AppType.body.copyWith(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: AppType.bodySecondary.copyWith(
+                    fontSize: 13.5,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Text(
+            on ? 'On' : 'Off',
+            style: AppType.body.copyWith(
+              fontWeight: FontWeight.w700,
+              color: on ? AppColors.acceptedBlue : AppColors.danger,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Container(
+            width: 40,
+            height: 40,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? AppColors.acceptedBlue : AppColors.danger,
+              shape: BoxShape.circle,
+            ),
+            child: on
+                ? const Icon(Icons.check, size: 22, color: AppColors.onAccent)
+                : const CustomIcon(
+                    CustomIconName.lock,
+                    size: 20,
+                    color: AppColors.onAccent,
+                  ),
+          ),
+        ],
       ),
     );
   }
@@ -114,54 +181,57 @@ class _BlockerScreenState extends State<BlockerScreen>
   Widget build(BuildContext context) {
     final BlockerStatus? status = _status;
     final DisciplineContract contract = widget.contract;
-    final List<String> revoked =
-        status?.revokedCorePermissions ?? const <String>[];
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       children: <Widget>[
-        const Text('Blocker', style: AppType.title),
+        const Text('Blocker', style: AppType.sectionTitle),
         const SizedBox(height: AppSpacing.sm),
         const Text(
           'Blocking is enforced by the native layer, even when this '
           'app is closed.',
           style: AppType.bodySecondary,
         ),
-        if (revoked.isNotEmpty) ...<Widget>[
-          const SizedBox(height: AppSpacing.lg),
-          ErrorBanner(
-            'Permission revoked: ${revoked.join(', ')}. Your contract '
-            'is still signed and the 90 days keep running — re-enable '
-            'below to restore enforcement. The revocation is logged.',
-          ),
-        ],
+        // No revoked-permission banner here: the shell slim row
+        // already shows it once (Nur: same warning twice).
         if (_error != null) ...<Widget>[
           const SizedBox(height: AppSpacing.lg),
           ErrorBanner(_error!),
         ],
         const SectionHeader('Enforcement state'),
-        AppCard(
-          child: Column(
-            children: <Widget>[
-              if (status == null)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
-                  child: CircularProgressIndicator(color: AppColors.accent),
-                )
-              else ...<Widget>[
-                _statusRow(
-                  'Policy synced to native layer',
-                  status.policySynced,
-                ),
-                _statusRow('Blocking active now', status.blockingActive),
-                _statusRow('Exact alarms', status.exactAlarmEnabled),
-                _statusRow(
-                  'Notifications permission',
-                  status.notificationsEnabled,
-                ),
-              ],
-            ],
+        if (status == null)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
+            child: Center(
+              child: CircularProgressIndicator(color: AppColors.accent),
+            ),
+          )
+        else ...<Widget>[
+          _statusRow(
+            CustomIconName.shieldCheck,
+            'Policy synced',
+            'Rules are inside the phone blocker',
+            status.policySynced,
           ),
-        ),
+          _statusRow(
+            CustomIconName.lock,
+            'Blocking active now',
+            'Blocked apps stay blocked in locked time',
+            status.blockingActive,
+          ),
+          _statusRow(
+            CustomIconName.alarm,
+            'Exact alarms',
+            'Lock windows start at the exact minute',
+            status.exactAlarmEnabled,
+          ),
+          _statusRow(
+            CustomIconName.bell,
+            'Notifications',
+            'Warns before lock time starts',
+            status.notificationsEnabled,
+            last: true,
+          ),
+        ],
         const SectionHeader('Permissions'),
         PermissionSetup(platform: widget.platform),
         const SizedBox(height: AppSpacing.md),
@@ -171,37 +241,34 @@ class _BlockerScreenState extends State<BlockerScreen>
           onPressed: _sync,
         ),
         const SectionHeader('Enforced rules'),
-        AppCard(
-          child: Column(
-            children: <Widget>[
+        Column(
+          children: <Widget>[
+            RuleRow(
+              label: 'Blocked apps',
+              value: '${contract.blockedApps.length}',
+            ),
+            RuleRow(
+              label: 'Gaming apps',
+              value: '${contract.gamingApps.length}',
+            ),
+            RuleRow(
+              label: 'Gaming caps',
+              value:
+                  '${formatDurationMinutes(contract.gamingLimitMinutes)}/day · '
+                  '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week',
+            ),
+            RuleRow(
+              label: 'Short-video block',
+              value: contract.blockShortVideo ? 'On' : 'Off',
+            ),
+            for (final BlockWindow window in contract.notificationBlockWindows)
               RuleRow(
-                label: 'Blocked apps',
-                value: '${contract.blockedApps.length}',
+                label: window.label.isEmpty
+                    ? 'Notification window'
+                    : window.label,
+                value: blockWindowLabel(window),
               ),
-              RuleRow(
-                label: 'Gaming apps',
-                value: '${contract.gamingApps.length}',
-              ),
-              RuleRow(
-                label: 'Gaming caps',
-                value:
-                    '${formatDurationMinutes(contract.gamingLimitMinutes)}/day · '
-                    '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week',
-              ),
-              RuleRow(
-                label: 'Short-video block',
-                value: contract.blockShortVideo ? 'On' : 'Off',
-              ),
-              for (final BlockWindow window
-                  in contract.notificationBlockWindows)
-                RuleRow(
-                  label: window.label.isEmpty
-                      ? 'Notification window'
-                      : window.label,
-                  value: blockWindowLabel(window),
-                ),
-            ],
-          ),
+          ],
         ),
         const SizedBox(height: AppSpacing.huge),
       ],
