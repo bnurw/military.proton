@@ -48,6 +48,9 @@ abstract final class AppColors {
 
   /// Completed / allowed: deep green, readable on white.
   /// Granted/accepted blue (Nur): permission icon turns blue.
+  /// Selected chip fill: deep charcoal, softer than pure black
+  /// (owner: pure black marking looked too harsh).
+  static const Color selectedFill = Color(0xFF23232B);
   static const Color acceptedBlue = Color(0xFF1565C0);
   static const Color success = Color(0xFF1E7A34);
 
@@ -181,9 +184,7 @@ abstract final class AppType {
 
 /// The one app theme, built entirely from the tokens above.
 ThemeData buildAppTheme() {
-  const ColorScheme scheme = ColorScheme.light(
-    error: AppColors.danger,
-  );
+  const ColorScheme scheme = ColorScheme.light(error: AppColors.danger);
   return ThemeData(
     useMaterial3: true,
     brightness: Brightness.light,
@@ -271,18 +272,18 @@ ThemeData buildAppTheme() {
       inactiveTickMarkColor: AppColors.textMuted,
     ),
     switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith<Color>(
-        (Set<WidgetState> states) {
-          return AppColors.surface;
-        },
-      ),
-      trackColor: WidgetStateProperty.resolveWith<Color>(
-        (Set<WidgetState> states) {
-          return states.contains(WidgetState.selected)
-              ? AppColors.accent
-              : AppColors.border;
-        },
-      ),
+      thumbColor: WidgetStateProperty.resolveWith<Color>((
+        Set<WidgetState> states,
+      ) {
+        return AppColors.surface;
+      }),
+      trackColor: WidgetStateProperty.resolveWith<Color>((
+        Set<WidgetState> states,
+      ) {
+        return states.contains(WidgetState.selected)
+            ? AppColors.accent
+            : AppColors.border;
+      }),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: AppColors.surface,
@@ -299,18 +300,16 @@ ThemeData buildAppTheme() {
       ),
     ),
     checkboxTheme: CheckboxThemeData(
-      fillColor: WidgetStateProperty.resolveWith<Color>(
-        (Set<WidgetState> states) {
-          return states.contains(WidgetState.selected)
-              ? AppColors.accent
-              : AppColors.surface;
-        },
-      ),
+      fillColor: WidgetStateProperty.resolveWith<Color>((
+        Set<WidgetState> states,
+      ) {
+        return states.contains(WidgetState.selected)
+            ? AppColors.accent
+            : AppColors.surface;
+      }),
       checkColor: const WidgetStatePropertyAll<Color>(AppColors.onAccent),
       side: const BorderSide(color: AppColors.textMuted),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(4),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
     ),
   );
 }

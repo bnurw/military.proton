@@ -52,10 +52,7 @@ class SectionHeader extends StatelessWidget {
       );
     }
     return Padding(
-      padding: const EdgeInsets.only(
-        top: AppSpacing.xl,
-        bottom: AppSpacing.md,
-      ),
+      padding: const EdgeInsets.only(top: AppSpacing.xl, bottom: AppSpacing.md),
       child: Row(
         children: <Widget>[
           if (number != null)
@@ -80,16 +77,14 @@ class SectionHeader extends StatelessWidget {
             if (number != null) const SizedBox(width: AppSpacing.sm),
             Tooltip(
               message: text,
-                // Plain outline icon, no tile (Imishong Settings style).
-              child: CustomIcon(
-                icon!,
-                size: 26,
-              ),
+              // Plain outline icon, no tile (Imishong Settings style).
+              child: CustomIcon(icon!, size: 26),
             ),
           ],
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(text, style: AppType.sectionTitle),
                 if (subtitle != null) ...<Widget>[
@@ -171,9 +166,7 @@ class RuleRow extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
       decoration: const BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: AppColors.border, width: 0.7),
-        ),
+        border: Border(bottom: BorderSide(color: AppColors.border, width: 0.7)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -295,9 +288,7 @@ class SecondaryButton extends StatelessWidget {
               const SizedBox(
                 width: AppSpacing.lg,
                 height: AppSpacing.lg,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  ),
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
               const SizedBox(width: AppSpacing.md),
             ],
@@ -477,7 +468,6 @@ class TimePickerRow extends StatelessWidget {
   }
 }
 
-
 /// "3:00 PM" style label for a minute of day (users read 12-hour).
 String formatMinute12(int minuteOfDay) {
   final int minute = normaliseMinute(minuteOfDay);
@@ -572,10 +562,7 @@ class _CompactTimeDialogState extends State<_CompactTimeDialog> {
         children: <Widget>[
           Text(formatMinute12(_minuteOfDay), style: AppType.title),
           const SizedBox(height: AppSpacing.xs),
-          Text(
-            _pickingMinute ? 'Minute' : 'Hour',
-            style: AppType.caption,
-          ),
+          Text(_pickingMinute ? 'Minute' : 'Hour', style: AppType.caption),
           const SizedBox(height: AppSpacing.md),
           if (!_pickingMinute) ...<Widget>[
             _grid(<Widget>[
@@ -593,8 +580,7 @@ class _CompactTimeDialogState extends State<_CompactTimeDialog> {
               children: <Widget>[
                 for (final bool pm in <bool>[false, true])
                   Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 3),
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
                     child: ChoiceChip(
                       label: Text(pm ? 'PM' : 'AM'),
                       selected: _pm == pm,
@@ -732,9 +718,7 @@ class ToggleRow extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 16),
       decoration: const BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: AppColors.border, width: 0.7),
-        ),
+        border: Border(bottom: BorderSide(color: AppColors.border, width: 0.7)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -742,7 +726,7 @@ class ToggleRow extends StatelessWidget {
           if (icon != null) ...<Widget>[
             Tooltip(
               message: label,
-                // Plain outline icon, no tile (Imishong Settings style):
+              // Plain outline icon, no tile (Imishong Settings style):
               // black when on (lock closed), grey when off (lock open).
               child: Padding(
                 padding: const EdgeInsets.only(top: 1),
@@ -759,6 +743,7 @@ class ToggleRow extends StatelessWidget {
           ],
           Expanded(
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
                   label,
@@ -829,63 +814,44 @@ class FixedSelectGrid extends StatelessWidget {
             for (int i = 0; i < labels.length; i++)
               SizedBox(
                 width: cellWidth,
-                height: 52,
+                height: 46,
                 child: Semantics(
                   button: true,
                   selected: selected[i],
                   label: labels[i],
                   child: Material(
                     color: selected[i]
-                        ? AppColors.accent
+                        ? AppColors.selectedFill
                         : AppColors.surface,
                     shape: RoundedRectangleBorder(
-                      borderRadius:
-                          BorderRadius.circular(AppRadii.pill),
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
                       side: BorderSide(
                         color: selected[i]
-                            ? AppColors.accent
+                            ? AppColors.selectedFill
                             : AppColors.border,
                         width: 1.5,
                       ),
                     ),
                     child: InkWell(
-                      borderRadius:
-                          BorderRadius.circular(AppRadii.pill),
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
                       onTap: () => onTap(i),
                       child: Center(
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: AppSpacing.sm,
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              // Fixed check space: selected shows a
-                              // white tick, layout never shifts.
-                              SizedBox(
-                                width: 20,
-                                child: selected[i]
-                                    ? const Icon(
-                                        Icons.check,
-                                        size: 18,
-                                        color: AppColors.onAccent,
-                                      )
-                                    : null,
-                              ),
-                              Flexible(
-                                child: Text(
+                          child: Text(
                             labels[i],
                             maxLines: 1,
+                            textAlign: TextAlign.center,
                             overflow: TextOverflow.ellipsis,
                             style: AppType.body.copyWith(
+                              fontSize: 15,
                               fontWeight: FontWeight.w600,
                               color: selected[i]
                                   ? AppColors.onAccent
                                   : AppColors.textPrimary,
-                                ),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -904,11 +870,7 @@ class FixedSelectGrid extends StatelessWidget {
 /// outline. The main custom-select entry point (app picker).
 class BigAddButton extends StatelessWidget {
   /// Creates a big add button. Null [onPressed] disables it.
-  const BigAddButton({
-    required this.label,
-    required this.onPressed,
-    super.key,
-  });
+  const BigAddButton({required this.label, required this.onPressed, super.key});
 
   /// Button label, e.g. "+ Add custom app".
   final String label;
@@ -1028,24 +990,19 @@ class ValueSliderRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Expanded(
+              crossAxisAlignment: CrossAxisAlignment.start,
               child: Column(
-                  children: <Widget>[
+                children: <Widget>[
                   Text(
                     label,
-                    style: AppType.body.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: AppType.body.copyWith(fontWeight: FontWeight.w600),
                   ),
-                  if (subtitle != null)
-                    Text(subtitle!, style: AppType.caption),
+                  if (subtitle != null) Text(subtitle!, style: AppType.caption),
                 ],
               ),
             ),
             const SizedBox(width: AppSpacing.md),
-            Text(
-              valueText,
-              style: AppType.time.copyWith(fontSize: 22),
-            ),
+            Text(valueText, style: AppType.time.copyWith(fontSize: 22)),
           ],
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -1111,9 +1068,7 @@ class ErrorBanner extends StatelessWidget {
 
 /// Shows a plain snackbar message using the shared theme.
 void showAppMessage(BuildContext context, String message) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text(message)),
-  );
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 }
 
 /// A calm cap meter: label, used/cap text, and a thin progress bar.
@@ -1141,8 +1096,9 @@ class CapMeter extends StatelessWidget {
     final double fraction = capMinutes <= 0
         ? (usedMinutes > 0 ? 1 : 0)
         : (usedMinutes / capMinutes).clamp(0, 1).toDouble();
-    final bool overCap =
-        capMinutes <= 0 ? usedMinutes > 0 : usedMinutes >= capMinutes;
+    final bool overCap = capMinutes <= 0
+        ? usedMinutes > 0
+        : usedMinutes >= capMinutes;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Column(
@@ -1186,30 +1142,33 @@ class ProgressGridCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (Color background, Color foreground, Color border) =
-        switch (cell.state) {
+    final (
+      Color background,
+      Color foreground,
+      Color border,
+    ) = switch (cell.state) {
       // Nur's three shades: dark = completed, white = missed
       // (nothing filled), light grey = future. Today is blue.
       ProgressCellState.completed => (
-          AppColors.accent,
-          AppColors.onAccent,
-          AppColors.accent,
-        ),
+        AppColors.accent,
+        AppColors.onAccent,
+        AppColors.accent,
+      ),
       ProgressCellState.missed => (
-          AppColors.surface,
-          AppColors.danger,
-          AppColors.danger,
-        ),
+        AppColors.surface,
+        AppColors.danger,
+        AppColors.danger,
+      ),
       ProgressCellState.today => (
-          AppColors.acceptedBlue,
-          AppColors.onAccent,
-          AppColors.acceptedBlue,
-        ),
+        AppColors.acceptedBlue,
+        AppColors.onAccent,
+        AppColors.acceptedBlue,
+      ),
       ProgressCellState.lockedFuture => (
-          AppColors.surfaceRaised,
-          AppColors.textMuted,
-          AppColors.border,
-        ),
+        AppColors.surfaceRaised,
+        AppColors.textMuted,
+        AppColors.border,
+      ),
     };
     return Container(
       alignment: Alignment.center,
@@ -1289,10 +1248,8 @@ class CountdownText extends StatelessWidget {
   Widget build(BuildContext context) {
     final Duration value = remaining.isNegative ? Duration.zero : remaining;
     final String hours = value.inHours.toString().padLeft(2, '0');
-    final String minutes =
-        (value.inMinutes % 60).toString().padLeft(2, '0');
-    final String seconds =
-        (value.inSeconds % 60).toString().padLeft(2, '0');
+    final String minutes = (value.inMinutes % 60).toString().padLeft(2, '0');
+    final String seconds = (value.inSeconds % 60).toString().padLeft(2, '0');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
