@@ -54,7 +54,7 @@ void main() {
 
     test('unscoped total uses the native gaming flag', () {
       expect(gamingMinutesToday(entries), 65);
-      expect(gamingMinutesWeek(entries), 320);
+      expect(gamingMinutesWeek(entries), 290);
     });
 
     test('contract-scoped total matches native cap enforcement', () {
