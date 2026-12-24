@@ -2503,36 +2503,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ],
           ),
         ),
-      const SizedBox(height: AppSpacing.lg),
-      Container(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        decoration: BoxDecoration(
-          color: AppColors.selectedFill,
-          borderRadius: BorderRadius.circular(AppRadii.lg),
-        ),
-        child: const Row(
-          children: <Widget>[
-            CustomIcon(
-              CustomIconName.lock,
-              size: 28,
-              color: AppColors.onAccent,
-            ),
-            SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Text(
-                'Rules can ONLY be tightened, NEVER weakened or '
-                'time-shifted for 90 days',
-                style: TextStyle(
-                  color: AppColors.onAccent,
-                  fontSize: 15,
-                  height: 1.4,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
       const SizedBox(height: AppSpacing.md),
       AppCard(
         child: Column(
@@ -2584,6 +2554,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ),
           ],
         ),
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      const Text('Terms & Conditions', style: AppType.sectionTitle),
+      const SizedBox(height: AppSpacing.sm),
+      const Text(
+        'By signing, you agree: rules can ONLY be tightened, '
+        'NEVER weakened or time-shifted for 90 days. There is no '
+        'pause, skip, freeze or streak reset. Blocked apps, '
+        'windows and limits can only become stricter. Emergency '
+        'calls, alarms, bank codes and your contacts always work. '
+        'Everything stays offline on this phone; clearing storage '
+        'or uninstalling removes the contract.',
+        style: AppType.caption,
       ),
       const SizedBox(height: AppSpacing.md),
       Material(
