@@ -35,6 +35,7 @@ class BlockerAccessibilityService : AccessibilityService() {
     private var cachedCapsAtMs: Long = 0L
     private var cachedCapsPkg: String = ""
     private var lastHeartbeatAtMs: Long = 0L
+    private var lastShadeCloseAtMs: Long = 0L
 
     private fun gamingCaps(policy: Policy, pkg: String): CapState {
         val now = System.currentTimeMillis()
@@ -56,6 +57,25 @@ class BlockerAccessibilityService : AccessibilityService() {
         ) return
         val pkg = event.packageName?.toString().orEmpty()
         if (pkg.isBlank() || pkg == packageName) return
+
+        // Notification shade during a locked window: close it at once
+        // (Nur). Best effort only — Android gives consumer apps no API
+        // to truly disable the shade; lock-task pinning on the shield
+        // blocks it properly when pinning is accepted/provisioned.
+        // GLOBAL_ACTION_BACK collapses the shade on most OEM builds.
+        if (pkg == "com.android.systemui") {
+            val shadePolicy = PolicyStore.load(this)
+            if (shadePolicy != null && shadePolicy.signed &&
+                shadePolicy.activeLockedWindow(this) != null
+            ) {
+                val nowMs = System.currentTimeMillis()
+                if (nowMs - lastShadeCloseAtMs > 800L) {
+                    lastShadeCloseAtMs = nowMs
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                }
+            }
+            return
+        }
 
         val policy = PolicyStore.load(this) ?: return
         if (!policy.signed || policy.isExpired(this)) return

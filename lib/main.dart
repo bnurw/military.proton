@@ -17,6 +17,7 @@ import 'dart:async';
 import 'dart:io' show SocketException;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'data/audit_log.dart';
 import 'data/contract_store.dart';
@@ -48,6 +49,16 @@ void main() {
   runZonedGuarded(
     () {
       WidgetsFlutterBinding.ensureInitialized();
+      // White status/navigation bars with dark icons, like the app (Nur).
+      SystemChrome.setSystemUIOverlayStyle(
+        const SystemUiOverlayStyle(
+          statusBarColor: Color(0xFFF7F7F5),
+          statusBarIconBrightness: Brightness.dark,
+          statusBarBrightness: Brightness.light,
+          systemNavigationBarColor: Color(0xFFF7F7F5),
+          systemNavigationBarIconBrightness: Brightness.dark,
+        ),
+      );
       FlutterError.onError = (FlutterErrorDetails details) {
         FlutterError.presentError(details);
         unawaited(
@@ -1015,7 +1026,10 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         },
         destinations: const <NavigationDestination>[
           NavigationDestination(icon: Icon(Icons.today), label: 'Today'),
-          NavigationDestination(icon: Icon(Icons.grid_view), label: 'Analytics'),
+          NavigationDestination(
+            icon: Icon(Icons.grid_view),
+            label: 'Analytics',
+          ),
           NavigationDestination(
             icon: Icon(Icons.lock_outline),
             label: 'Locked',

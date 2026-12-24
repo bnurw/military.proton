@@ -60,7 +60,8 @@
         <activity
             android:name=".ShieldActivity"
             android:exported="false"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
+            android:lockTaskMode="if_whitelisted"
             android:excludeFromRecents="true"
             android:resizeableActivity="false"
             android:supportsPictureInPicture="false"

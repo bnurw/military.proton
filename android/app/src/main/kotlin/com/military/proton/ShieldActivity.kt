@@ -1,6 +1,8 @@
 package com.military.proton
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -31,7 +33,7 @@ class ShieldActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#0B0F0C"))
+            setBackgroundColor(Color.parseColor("#F7F7F5"))
             setPadding(64, 64, 64, 64)
         }
         fun text(value: String, size: Float, color: String, bold: Boolean = false) =
@@ -48,15 +50,15 @@ class ShieldActivity : Activity() {
             }
 
         val day = policy?.contractDay ?: 0
-        root.addView(text("MILITARY PROTON", 13f, "#7FB069", bold = true))
+        root.addView(text("MILITARY PROTON", 13f, "#5C5C58", bold = true))
         root.addView(
             text(
                 if (day in 1..90) "Day $day of 90" else "Your contract is active",
-                30f, "#E8EDE9", bold = true,
+                30f, "#111111", bold = true,
             )
         )
         val anchor = policy?.anchorName.orEmpty()
-        if (anchor.isNotBlank()) root.addView(text("Next anchor: $anchor", 16f, "#A9B4AB"))
+        if (anchor.isNotBlank()) root.addView(text("Next anchor: $anchor", 16f, "#5C5C58"))
         root.addView(
             text(
                 when {
@@ -64,7 +66,7 @@ class ShieldActivity : Activity() {
                     blockedPkg.isNotBlank() -> "This app is inside a locked block window."
                     else -> "This is inside a locked block window."
                 },
-                16f, "#A9B4AB",
+                16f, "#5C5C58",
             )
         )
         root.addView(Button(this).apply {
@@ -96,7 +98,16 @@ class ShieldActivity : Activity() {
     override fun onResume() {
         super.onResume()
         try {
-            startLockTask()
+            // Pin once: lock-task blocks Home/recents AND the
+            // notification shade while pinned. Without device-owner
+            // provisioning Android shows the pinning prompt; if the
+            // user declines, shade/home stay OS-escapable (honest
+            // limit) and accessibility re-shields blocked apps.
+            val am = getSystemService(Context.ACTIVITY_SERVICE)
+                as ActivityManager
+            if (am.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_NONE) {
+                startLockTask()
+            }
         } catch (_: Exception) {
             // Not provisioned for lock task: shield remains a plain
             // full-screen activity (documented platform limit).
