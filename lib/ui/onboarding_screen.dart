@@ -145,6 +145,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _seasonalObservance = draft.seasonalObservance;
         _islamicMethod = draft.islamicMethod;
         _hanafiAsr = draft.asrShadowFactor == 2;
+        _anchorOffsetsMinutes
+          ..clear()
+          ..addAll(draft.anchorOffsetsMinutes);
         _gamingLimitMinutes = draft.gamingLimitMinutes;
         _gamingWeeklyLimitMinutes = draft.gamingWeeklyLimitMinutes;
         _blockShortVideo = draft.blockShortVideo;
@@ -200,6 +203,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   bool _seasonalObservance = false;
   IslamicCalculationMethod _islamicMethod = IslamicCalculationMethod.mwl;
   bool _hanafiAsr = false;
+
+  /// Per-anchor offset in minutes from the calculated daily time
+  /// (Nur): never a fixed clock time, so the daily sun movement
+  /// is preserved. Bounded at pick time, locked at signing.
+  final Map<String, int> _anchorOffsetsMinutes = <String, int>{};
   int _gamingLimitMinutes = 30;
   int _gamingWeeklyLimitMinutes = 120;
   bool _blockShortVideo = true;
@@ -978,6 +986,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         seasonalObservance: _seasonalObservance,
         islamicMethod: _islamicMethod,
         asrShadowFactor: _hanafiAsr ? 2 : 1,
+        anchorOffsetsMinutes: <String, int>{
+          for (final MapEntry<String, int> e in _anchorOffsetsMinutes.entries)
+            if (e.value != 0) e.key: e.value.clamp(-90, 90),
+        },
       );
     } on ArgumentError catch (error) {
       errors.add('${error.message}');
@@ -1477,7 +1489,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         onTap: () => _openSection(
           icon: CustomIconName.clock,
           title: "Today's anchors",
-          subtitle: 'Your fixed times for today (preview).',
+          subtitle:
+              'Tap a time to change it, within its limit. '
+              'It locks at signing.',
           content: _anchorsSection,
         ),
       ),
@@ -1486,7 +1500,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   /// Anchor preview from the Step 1 values alone: location must be
   /// real; goal/deep-work placeholders never leave this preview.
-  AnchorSchedule? _previewSchedule() {
+  AnchorSchedule? _previewSchedule({bool withOffsets = true}) {
     final double? latitude = double.tryParse(_latitudeController.text.trim());
     final double? longitude = double.tryParse(_longitudeController.text.trim());
     final int? offset = int.tryParse(_offsetController.text.trim());
@@ -1526,6 +1540,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         seasonalObservance: _seasonalObservance,
         islamicMethod: _islamicMethod,
         asrShadowFactor: _hanafiAsr ? 2 : 1,
+        anchorOffsetsMinutes: withOffsets
+            ? _anchorOffsetsMinutes
+            : const <String, int>{},
       );
       return scheduleFor(preview, now);
     } on Object {
@@ -1736,9 +1753,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     ];
   }
 
+  /// Today's anchors, editable within limits (Nur): the edit is an
+  /// OFFSET from the calculated daily time, never a fixed clock
+  /// time, so prayer times keep moving with the sun every day.
+  /// Bounds: within 90 minutes of calculated, after the previous
+  /// anchor + 15 minutes, before the next anchor - 15 minutes,
+  /// whichever is tighter.
   List<Widget> _anchorsSection() {
-    final AnchorSchedule? previewSchedule = _previewSchedule();
-    if (previewSchedule == null) {
+    final AnchorSchedule? chosen = _previewSchedule();
+    final AnchorSchedule? calculated = _previewSchedule(withOffsets: false);
+    if (chosen == null || calculated == null) {
       return const <Widget>[
         Text(
           'Detect your location first. Your fixed times for today '
@@ -1747,14 +1771,98 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
       ];
     }
+    final Map<String, Anchor> calculatedById = <String, Anchor>{
+      for (final Anchor a in calculated.anchors) a.id: a,
+    };
     return <Widget>[
-      Column(
+      const Text(
+        'Times move a little every day with the sun. Your change '
+        'is kept as minutes before or after the calculated time, '
+        'so it moves with it. Lock starts from your time.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      for (int i = 0; i < chosen.anchors.length; i++)
+        _anchorRow(chosen, calculatedById, i),
+    ];
+  }
+
+  Widget _anchorRow(
+    AnchorSchedule chosen,
+    Map<String, Anchor> calculatedById,
+    int index,
+  ) {
+    final Anchor anchor = chosen.anchors[index];
+    final Anchor calc = calculatedById[anchor.id] ?? anchor;
+    final int offset = _anchorOffsetsMinutes[anchor.id] ?? 0;
+    final int calcAbs = calc.absoluteStartMinute;
+    int lowAbs = calcAbs - 90;
+    int highAbs = calcAbs + 90;
+    if (index > 0) {
+      final int prev = chosen.anchors[index - 1].absoluteStartMinute + 15;
+      if (prev > lowAbs) lowAbs = prev;
+    }
+    if (index + 1 < chosen.anchors.length) {
+      final int next = chosen.anchors[index + 1].absoluteStartMinute - 15;
+      if (next < highAbs) highAbs = next;
+    }
+    if (lowAbs > highAbs) {
+      lowAbs = calcAbs;
+      highAbs = calcAbs;
+    }
+    final String offsetLabel = offset == 0
+        ? 'calculated time'
+        : '${offset > 0 ? '+' : ''}${offset}m';
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.border, width: 0.7)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          for (final Anchor anchor in previewSchedule.anchors)
-            RuleRow(label: anchor.name, value: anchor.timeLabel),
+          TimePickerRow(
+            label: anchor.name,
+            minuteOfDay: anchor.minuteOfDay,
+            onChanged: (int picked) {
+              int diff = picked - calc.minuteOfDay;
+              if (diff > 720) diff -= 1440;
+              if (diff < -720) diff += 1440;
+              final int wantedAbs = calcAbs + diff;
+              final int clampedAbs = wantedAbs.clamp(lowAbs, highAbs);
+              _mutate(() {
+                final int newOffset = clampedAbs - calcAbs;
+                if (newOffset == 0) {
+                  _anchorOffsetsMinutes.remove(anchor.id);
+                } else {
+                  _anchorOffsetsMinutes[anchor.id] = newOffset;
+                }
+              });
+              if (clampedAbs != wantedAbs) {
+                _showError(
+                  '${anchor.name} can be '
+                  '${formatMinute12(lowAbs)} - ${formatMinute12(highAbs)} '
+                  'only.',
+                );
+              }
+            },
+          ),
+          Text(
+            'Calculated today ${calc.timeLabel}, your time '
+            '${anchor.timeLabel} ($offsetLabel). '
+            'Limit ${formatMinute12(lowAbs)} - '
+            '${formatMinute12(highAbs)}.',
+            style: AppType.caption,
+          ),
+          if (offset != 0)
+            TextButton(
+              onPressed: () =>
+                  _mutate(() => _anchorOffsetsMinutes.remove(anchor.id)),
+              child: const Text('Use calculated time'),
+            ),
         ],
       ),
-    ];
+    );
   }
 
   /// Step 2 list page (Nur): clean settings-style rows only —
@@ -2700,6 +2808,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               '${contract.startDate.day.toString().padLeft(2, '0')}'
               ', 90 days',
         ),
+        for (final Anchor anchor in scheduleFor(
+          contract,
+          DateTime.now(),
+        ).anchors)
+          RuleRow(
+            label: anchor.name,
+            value: (contract.anchorOffsetsMinutes[anchor.id] ?? 0) == 0
+                ? anchor.timeLabel
+                : '${anchor.timeLabel} '
+                      '(${contract.anchorOffsetsMinutes[anchor.id]! > 0 ? '+' : ''}'
+                      '${contract.anchorOffsetsMinutes[anchor.id]}m from '
+                      'calculated, moves daily)',
+          ),
         RuleRow(label: 'Blocked apps', value: _appNames(contract.blockedApps)),
         RuleRow(label: 'Gaming apps', value: _appNames(contract.gamingApps)),
         RuleRow(
