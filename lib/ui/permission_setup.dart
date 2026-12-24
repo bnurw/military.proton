@@ -251,25 +251,33 @@ class _PermissionSetupState extends State<PermissionSetup>
   Widget _permissionCard(_PermissionStep step, BlockerStatus status) {
     final bool granted = step.granted(status);
     final bool checking = _checking.contains(step.label);
-    return AppCard(
+    // Flat row, Imishong Settings style: plain icon, label +
+    // grey description, status icon right, hairline divider.
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 18),
+      decoration: const BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: AppColors.border, width: 0.7),
+        ),
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Tooltip(
             message: step.label,
             triggerMode: TooltipTriggerMode.longPress,
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: AppColors.surfaceRaised,
-                borderRadius: BorderRadius.circular(AppRadii.md),
-                border: Border.all(color: AppColors.border),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: CustomIcon(
+                step.icon,
+                size: 26,
+                color: granted
+                    ? AppColors.textPrimary
+                    : AppColors.textSecondary,
               ),
-              child: Center(child: CustomIcon(step.icon, size: 22)),
             ),
           ),
-          const SizedBox(width: AppSpacing.md),
+          const SizedBox(width: AppSpacing.lg),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -277,19 +285,22 @@ class _PermissionSetupState extends State<PermissionSetup>
                 Text(
                   step.label,
                   style: AppType.body.copyWith(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 16.5,
                   ),
                 ),
-                const SizedBox(height: AppSpacing.xs),
+                const SizedBox(height: 3),
                 Text(
                   step.why,
                   style: AppType.bodySecondary.copyWith(
-                    fontSize: 14,
+                    fontSize: 13.5,
                     height: 1.45,
                   ),
                 ),
-                const SizedBox(height: AppSpacing.md),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
                 // Icon only (Nur): red circle = tap for permission,
                 // spinning = checking, green check = accepted.
                 // Long press shows the word.
@@ -346,9 +357,6 @@ class _PermissionSetupState extends State<PermissionSetup>
                       ),
                     ),
                   ),
-              ],
-            ),
-          ),
         ],
       ),
     );
@@ -403,10 +411,7 @@ class _PermissionSetupState extends State<PermissionSetup>
           ),
           const SizedBox(height: AppSpacing.lg),
           for (final _PermissionStep step in _steps)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.lg),
-              child: _permissionCard(step, status),
-            ),
+            _permissionCard(step, status),
         ],
         if (isIos) ...<Widget>[
           const SizedBox(height: AppSpacing.md),

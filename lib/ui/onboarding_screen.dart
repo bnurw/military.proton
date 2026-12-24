@@ -1587,22 +1587,23 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     String body, {
     bool last = false,
   }) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: last ? 0 : AppSpacing.lg),
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      decoration: BoxDecoration(
+        border: last
+            ? null
+            : const Border(
+                bottom: BorderSide(color: AppColors.border, width: 0.7),
+              ),
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: AppColors.surfaceRaised,
-              borderRadius: BorderRadius.circular(AppRadii.md),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Center(child: CustomIcon(icon, size: 22)),
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: CustomIcon(icon, size: 26),
           ),
-          const SizedBox(width: AppSpacing.md),
+          const SizedBox(width: AppSpacing.lg),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1610,11 +1611,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 Text(
                   title,
                   style: AppType.body.copyWith(
-                    fontWeight: FontWeight.w700,
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(body, style: AppType.bodySecondary),
+                const SizedBox(height: 3),
+                Text(
+                  body,
+                  style: AppType.bodySecondary.copyWith(
+                    fontSize: 13.5,
+                    height: 1.45,
+                  ),
+                ),
               ],
             ),
           ),

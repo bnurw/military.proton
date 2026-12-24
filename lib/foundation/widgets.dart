@@ -82,20 +82,11 @@ class SectionHeader extends StatelessWidget {
             Tooltip(
               message: text,
               triggerMode: TooltipTriggerMode.longPress,
-              child: Container(
-                width: 40,
-                height: 40,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceRaised,
-                  borderRadius: BorderRadius.circular(AppRadii.md),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: CustomIcon(
-                  icon!,
-                  size: 22,
-                  color: AppColors.textPrimary,
-                ),
+              // Plain outline icon, no tile (Imishong Settings style).
+              child: CustomIcon(
+                icon!,
+                size: 26,
+                color: AppColors.textPrimary,
               ),
             ),
           ],
@@ -729,8 +720,8 @@ class ToggleRow extends StatelessWidget {
   /// Optional explanation under the label.
   final String? subtitle;
 
-  /// Symbol shown at the left when on (Nur: symbol first, so people
-  /// understand without reading). Black tile when on, grey when off.
+  /// Symbol shown plain at the left when on (Nur: symbol first, so
+  /// people understand without reading). Black when on, grey when off.
   final CustomIconName? icon;
 
   /// Symbol when off, e.g. open lock. Defaults to [icon].
@@ -744,35 +735,34 @@ class ToggleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      decoration: const BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: AppColors.border, width: 0.7),
+        ),
+      ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           if (icon != null) ...<Widget>[
             Tooltip(
               message: label,
               triggerMode: TooltipTriggerMode.longPress,
-              child: Container(
-                width: 44,
-                height: 44,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: value ? AppColors.accent : AppColors.surfaceRaised,
-                  borderRadius: BorderRadius.circular(AppRadii.md),
-                  border: Border.all(
-                    color: value ? AppColors.accent : AppColors.border,
-                  ),
-                ),
+              // Plain outline icon, no tile (Imishong Settings style):
+              // black when on (lock closed), grey when off (lock open).
+              child: Padding(
+                padding: const EdgeInsets.only(top: 1),
                 child: CustomIcon(
                   value ? icon! : (offIcon ?? icon!),
-                  size: 22,
+                  size: 26,
                   color: value
-                      ? AppColors.onAccent
+                      ? AppColors.textPrimary
                       : AppColors.textSecondary,
                 ),
               ),
             ),
-            const SizedBox(width: AppSpacing.md),
+            const SizedBox(width: AppSpacing.lg),
           ],
           Expanded(
             child: Column(
@@ -780,7 +770,10 @@ class ToggleRow extends StatelessWidget {
               children: <Widget>[
                 Text(
                   label,
-                  style: AppType.body.copyWith(fontWeight: FontWeight.w700),
+                  style: AppType.body.copyWith(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 if (subtitle != null) ...<Widget>[
                   const SizedBox(height: 2),
