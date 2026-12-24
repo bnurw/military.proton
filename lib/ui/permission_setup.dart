@@ -199,8 +199,9 @@ class _PermissionSetupState extends State<PermissionSetup>
   Future<void> _presentPicker(String purpose) async {
     setState(() => _busy = true);
     try {
-      final bool presented = await widget.platform
-          .presentFamilyActivityPicker(purpose: purpose);
+      final bool presented = await widget.platform.presentFamilyActivityPicker(
+        purpose: purpose,
+      );
       if (mounted && !presented) {
         showAppMessage(
           context,
@@ -256,9 +257,7 @@ class _PermissionSetupState extends State<PermissionSetup>
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 18),
       decoration: const BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: AppColors.border, width: 0.7),
-        ),
+        border: Border(bottom: BorderSide(color: AppColors.border, width: 0.7)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -300,58 +299,53 @@ class _PermissionSetupState extends State<PermissionSetup>
             ),
           ),
           const SizedBox(width: AppSpacing.md),
-                // Icon only (Nur): red circle = tap for permission,
-                // spinning = checking, green check = accepted.
-                // Long press shows the word.
-                if (checking)
-                  const Tooltip(
-                    message: 'Checking…',
-                            child: SizedBox(
-                      width: 48,
-                      height: 48,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 3,
-                        color: AppColors.accent,
-                      ),
-                    ),
-                  )
-                else if (granted)
-                  TweenAnimationBuilder<double>(
-                    tween: Tween<double>(begin: 0.6, end: 1),
-                    duration: const Duration(milliseconds: 350),
-                    curve: Curves.easeOutBack,
-                    builder:
-                        (BuildContext context, double scale, Widget? child) =>
-                            Transform.scale(scale: scale, child: child),
-                    child: const Tooltip(
-                      message: 'Accepted',
-                                child: CircleAvatar(
-                        radius: 24,
-                        backgroundColor: AppColors.acceptedBlue,
-                        child: Icon(
-                          Icons.check,
-                          size: 24,
-                          color: AppColors.onAccent,
-                        ),
-                      ),
-                    ),
-                  )
-                else
-                  Tooltip(
-                    message: 'Permission',
-                            child: InkWell(
-                      onTap: _busy ? null : () => _request(step),
-                      customBorder: const CircleBorder(),
-                      child: const CircleAvatar(
-                        radius: 24,
-                        backgroundColor: AppColors.danger,
-                        child: CustomIcon(
-                          CustomIconName.lock,
-                          color: AppColors.onAccent,
-                        ),
-                      ),
-                    ),
+          // Icon only (Nur): red circle = tap for permission,
+          // spinning = checking, green check = accepted.
+          // Long press shows the word.
+          if (checking)
+            const Tooltip(
+              message: 'Checking…',
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: CircularProgressIndicator(
+                  strokeWidth: 3,
+                  color: AppColors.accent,
+                ),
+              ),
+            )
+          else if (granted)
+            TweenAnimationBuilder<double>(
+              tween: Tween<double>(begin: 0.6, end: 1),
+              duration: const Duration(milliseconds: 350),
+              curve: Curves.easeOutBack,
+              builder: (BuildContext context, double scale, Widget? child) =>
+                  Transform.scale(scale: scale, child: child),
+              child: const Tooltip(
+                message: 'Accepted',
+                child: CircleAvatar(
+                  radius: 24,
+                  backgroundColor: AppColors.acceptedBlue,
+                  child: Icon(Icons.check, size: 24, color: AppColors.onAccent),
+                ),
+              ),
+            )
+          else
+            Tooltip(
+              message: 'Permission',
+              child: InkWell(
+                onTap: _busy ? null : () => _request(step),
+                customBorder: const CircleBorder(),
+                child: const CircleAvatar(
+                  radius: 24,
+                  backgroundColor: AppColors.danger,
+                  child: CustomIcon(
+                    CustomIconName.lock,
+                    color: AppColors.onAccent,
                   ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -382,27 +376,12 @@ class _PermissionSetupState extends State<PermissionSetup>
             child: CircularProgressIndicator(color: AppColors.accent),
           )
         else ...<Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadii.pill),
-                  child: LinearProgressIndicator(
-                    value: _steps.isEmpty ? 0 : accepted / _steps.length,
-                    minHeight: 8,
-                    backgroundColor: AppColors.surfaceRaised,
-                    color: accepted == _steps.length
-                        ? AppColors.acceptedBlue
-                        : AppColors.accent,
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Text(
-                '$accepted of ${_steps.length} accepted',
-                style: AppType.body.copyWith(fontWeight: FontWeight.w700),
-              ),
-            ],
+          Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              '$accepted of ${_steps.length} accepted',
+              style: AppType.body.copyWith(fontWeight: FontWeight.w700),
+            ),
           ),
           const SizedBox(height: AppSpacing.lg),
           for (final _PermissionStep step in _steps)
@@ -433,10 +412,7 @@ class _PermissionSetupState extends State<PermissionSetup>
           Center(
             child: TextButton(
               onPressed: _busy ? null : _skipWithWarning,
-              child: const Text(
-                'Skip for now',
-                style: AppType.bodySecondary,
-              ),
+              child: const Text('Skip for now', style: AppType.bodySecondary),
             ),
           ),
         ],
