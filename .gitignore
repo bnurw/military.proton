@@ -1,0 +1,60 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.buildlog/
+.history
+.svn/
+migrate_working_dir/
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# VS Code
+.vscode/
+
+# Flutter/Dart/Pub
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+build/
+
+# Android
+android/local.properties
+android/**/GeneratedPluginRegistrant.java
+android/.gradle/
+android/captures/
+# gradlew + gradle-wrapper.jar are NOT ignored: the jar is binary and absent from
+# text-only snapshot pushes, so CI bootstraps the official wrapper when missing
+*.apk
+*.aab
+
+# Signing secrets — never commit
+android/key.properties
+*.jks
+*.keystore
+key.properties
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# iOS
+**/ios/Pods/
+**/ios/.symlinks/
+**/ios/Flutter/ephemeral/
+**/ios/Flutter/flutter_export_environment.sh
+**/ios/Runner/GeneratedPluginRegistrant.*
+**/ios/DerivedData/
+
+# Coverage / test output
+coverage/

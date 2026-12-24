@@ -1,0 +1,38 @@
+# Military Proton — Supabase local/project configuration (minimal).
+# Full reference: https://supabase.com/docs/guides/local-development/cli/config
+project_id = "ratchet-90"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:3000"
+# The contract is account-bound on purpose: reinstalling and signing in
+# restores the same locked contract. Anonymous sign-in would defeat that.
+enable_anonymous_sign_ins = false
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+enable_confirmations = false
+
+[functions.server-time]
+# Time attestation carries no user data; the HMAC secret is the protection.
+# Keep verify_jwt = false so a locked-out client can still learn true time.
+verify_jwt = false
+
+[functions.contracts]
+# HTTP API: verifies the Supabase JWT itself and forwards the caller's token
+# to RPCs so RLS/auth.uid() apply. Platform JWT verification stays on.
+verify_jwt = true

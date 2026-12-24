@@ -1,0 +1,408 @@
+/// The signed contract: read-only rules plus tighten-only actions.
+///
+/// This screen deliberately contains no weakening control of any kind —
+/// no remove, no reduce, no pause, no reset. Every action builds a
+/// candidate contract, runs it through the ratchet validator, and only
+/// then hands it to the app root for persistence and backend sync.
+library;
+
+import 'package:flutter/material.dart';
+
+import '../domain/contract.dart';
+import '../domain/ratchet.dart';
+import '../foundation/constants.dart';
+import '../foundation/tokens.dart';
+import '../foundation/widgets.dart';
+
+/// Callback that persists/syncs an already ratchet-validated tightening.
+/// Returns an error message to display, or null on success.
+typedef TightenCallback = Future<String?> Function(
+  DisciplineContract candidate,
+);
+
+/// Read-only contract view with tighten-only actions.
+class ContractScreen extends StatefulWidget {
+  /// Creates the contract screen.
+  const ContractScreen({
+    required this.contract,
+    required this.onTighten,
+    super.key,
+  });
+
+  /// The current signed contract.
+  final DisciplineContract contract;
+
+  /// Tightening handler owned by the app root.
+  final TightenCallback onTighten;
+
+  @override
+  State<ContractScreen> createState() => _ContractScreenState();
+}
+
+class _ContractScreenState extends State<ContractScreen> {
+  bool _busy = false;
+
+  DisciplineContract get _contract => widget.contract;
+
+  Future<void> _submit(DisciplineContract candidate) async {
+    final RatchetResult result = validateTightening(_contract, candidate);
+    if (result.isRejected) {
+      if (mounted) {
+        showAppMessage(context, result.summary);
+      }
+      return;
+    }
+    setState(() => _busy = true);
+    final String? failure = await widget.onTighten(candidate);
+    if (!mounted) {
+      return;
+    }
+    setState(() => _busy = false);
+    showAppMessage(
+      context,
+      failure ?? 'Contract tightened. Version ${candidate.version}.',
+    );
+  }
+
+  DisciplineContract _candidate({
+    Set<String>? blockedApps,
+    int? gamingLimitMinutes,
+    List<BlockWindow>? notificationBlockWindows,
+    int? strictness,
+    bool? seasonalObservance,
+  }) {
+    return _contract.copyWith(
+      blockedApps: blockedApps,
+      gamingLimitMinutes: gamingLimitMinutes,
+      notificationBlockWindows: notificationBlockWindows,
+      strictness: strictness,
+      seasonalObservance: seasonalObservance,
+      version: _contract.version + 1,
+    );
+  }
+
+  Future<void> _addBlockedApp() async {
+    final TextEditingController controller = TextEditingController();
+    final String? packageName = await showDialog<String>(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          title: const Text('Block another app'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Text(
+                'This cannot be undone during the contract.',
+                style: AppType.bodySecondary,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AppTextField(
+                controller: controller,
+                label: 'Package name',
+                hint: 'com.example.game',
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.of(context).pop(controller.text.trim());
+              },
+              child: const Text('Block it'),
+            ),
+          ],
+        );
+      },
+    );
+    controller.dispose();
+    if (packageName == null || packageName.isEmpty) {
+      return;
+    }
+    final String normalised = packageName.toLowerCase();
+    if (_contract.isAppBlocked(normalised)) {
+      if (mounted) {
+        showAppMessage(context, '$normalised is already blocked.');
+      }
+      return;
+    }
+    await _submit(
+      _candidate(
+        blockedApps: <String>{..._contract.blockedApps, normalised},
+      ),
+    );
+  }
+
+  Future<void> _extendWindow(int index, {required bool extendStart}) async {
+    final List<BlockWindow> windows =
+        List<BlockWindow>.of(_contract.notificationBlockWindows);
+    final BlockWindow window = windows[index];
+    final BlockWindow extended;
+    if (extendStart) {
+      if (window.startMinute == 0 && !window.isOvernight) {
+        showAppMessage(context, 'This window already starts at midnight.');
+        return;
+      }
+      extended = BlockWindow(
+        startMinute: normaliseMinute(window.startMinute - 30),
+        endMinute: window.endMinute,
+        label: window.label,
+      );
+    } else {
+      if (window.endMinute == minutesPerDay) {
+        showAppMessage(context, 'This window already ends at midnight.');
+        return;
+      }
+      extended = BlockWindow(
+        startMinute: window.startMinute,
+        endMinute: window.endMinute + 30 > minutesPerDay
+            ? minutesPerDay
+            : window.endMinute + 30,
+        label: window.label,
+      );
+    }
+    windows[index] = extended;
+    await _submit(_candidate(notificationBlockWindows: windows));
+  }
+
+  Future<void> _lowerGamingLimit() async {
+    if (_contract.gamingLimitMinutes == 0) {
+      showAppMessage(context, 'Gaming is already fully blocked.');
+      return;
+    }
+    int selected = _contract.gamingLimitMinutes;
+    final int? chosen = await showDialog<int>(
+      context: context,
+      builder: (BuildContext context) {
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setDialogState) {
+            return AlertDialog(
+              title: const Text('Lower gaming limit'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    '$selected min/day (now '
+                    '${_contract.gamingLimitMinutes}). '
+                    'It can never go back up.',
+                    style: AppType.bodySecondary,
+                  ),
+                  Slider(
+                    value: selected.toDouble(),
+                            max: _contract.gamingLimitMinutes.toDouble(),
+                    divisions: _contract.gamingLimitMinutes == 0
+                        ? 1
+                        : _contract.gamingLimitMinutes,
+                    label: '$selected min',
+                    onChanged: (double value) {
+                      setDialogState(() => selected = value.round());
+                    },
+                  ),
+                ],
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cancel'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(selected),
+                  child: const Text('Lower it'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (chosen == null || chosen == _contract.gamingLimitMinutes) {
+      return;
+    }
+    await _submit(_candidate(gamingLimitMinutes: chosen));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final DisciplineContract contract = _contract;
+    final List<String> sortedApps = contract.blockedApps.toList()..sort();
+    return ListView(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      children: <Widget>[
+        const Text('Signed contract', style: AppType.title),
+        const SizedBox(height: AppSpacing.sm),
+        const Text(
+          'These rules can only become stricter until day '
+          '$contractLengthDays ends.',
+          style: AppType.bodySecondary,
+        ),
+        const SectionHeader('Locked'),
+        AppCard(
+          child: Column(
+            children: <Widget>[
+              RuleRow(label: 'Goal', value: contract.goal),
+              RuleRow(label: 'Faith mode', value: contract.faithMode.label),
+              if (contract.faithMode == FaithMode.islam)
+                RuleRow(
+                  label: 'Calculation method',
+                  value:
+                      '${contract.islamicMethod.label} · Asr factor '
+                      '${contract.asrShadowFactor}',
+                ),
+              RuleRow(
+                label: 'Period',
+                value:
+                    '${_dateLabel(contract.startDate)} – '
+                    '${_dateLabel(contract.lastDay)}',
+              ),
+              RuleRow(label: 'Timezone', value: contract.timezoneId),
+              RuleRow(
+                label: 'Strictness',
+                value:
+                    '${contract.strictness} · '
+                    '${strictnessLabel(contract.strictness)}',
+              ),
+              RuleRow(
+                label: 'Seasonal observance',
+                value: contract.seasonalObservance ? 'On' : 'Off',
+              ),
+              RuleRow(
+                label: 'Policy version',
+                value: '${contract.version}',
+              ),
+              for (final DeepWorkBlock block in contract.deepWorkBlocks)
+                RuleRow(
+                  label: block.label,
+                  value:
+                      '${formatMinute(block.startMinute)}–'
+                      '${formatMinute(block.endMinute)}',
+                ),
+              for (final String contact in contract.emergencyContacts)
+                RuleRow(label: 'Emergency contact', value: contact),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        const Text(whitelistSummary, style: AppType.bodySecondary),
+        const SectionHeader('Blocked apps'),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              if (sortedApps.isEmpty)
+                const Text('No apps blocked.', style: AppType.bodySecondary),
+              for (final String app in sortedApps)
+                RuleRow(label: app, value: 'Blocked'),
+              const SizedBox(height: AppSpacing.md),
+              SecondaryButton(
+                label: 'Block another app',
+                onPressed: _busy ? null : _addBlockedApp,
+              ),
+            ],
+          ),
+        ),
+        const SectionHeader('Notification blocking'),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              if (contract.notificationBlockWindows.isEmpty)
+                const Text(
+                  'No notification windows.',
+                  style: AppType.bodySecondary,
+                ),
+              for (int i = 0;
+                  i < contract.notificationBlockWindows.length;
+                  i++) ...<Widget>[
+                RuleRow(
+                  label: contract.notificationBlockWindows[i].label.isEmpty
+                      ? 'Window ${i + 1}'
+                      : contract.notificationBlockWindows[i].label,
+                  value: blockWindowLabel(
+                    contract.notificationBlockWindows[i],
+                  ),
+                ),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _extendWindow(i, extendStart: true),
+                        child: const Text('Start 30m earlier'),
+                      ),
+                    ),
+                    Expanded(
+                      child: TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _extendWindow(i, extendStart: false),
+                        child: const Text('End 30m later'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SectionHeader('Gaming'),
+        AppCard(
+          child: Column(
+            children: <Widget>[
+              RuleRow(
+                label: 'Daily limit',
+                value: '${contract.gamingLimitMinutes} min',
+              ),
+              const SizedBox(height: AppSpacing.md),
+              SecondaryButton(
+                label: 'Lower gaming limit',
+                onPressed: _busy ? null : _lowerGamingLimit,
+              ),
+            ],
+          ),
+        ),
+        const SectionHeader('Raise strictness'),
+        Wrap(
+          spacing: AppSpacing.sm,
+          children: <Widget>[
+            for (int level = contract.strictness + 1; level <= 5; level++)
+              ChoiceChip(
+                label: Text('$level · ${strictnessLabel(level)}'),
+                selected: false,
+                onSelected: _busy
+                    ? null
+                    : (bool _) {
+                        _submit(_candidate(strictness: level));
+                      },
+              ),
+            if (contract.strictness >= 5)
+              const Text(
+                'Already at maximum strictness.',
+                style: AppType.bodySecondary,
+              ),
+          ],
+        ),
+        if (!contract.seasonalObservance) ...<Widget>[
+          const SectionHeader('Seasonal observance'),
+          SecondaryButton(
+            label: 'Enable ${contract.faithMode.seasonalLabel}',
+            onPressed: _busy
+                ? null
+                : () => _submit(_candidate(seasonalObservance: true)),
+          ),
+        ],
+        const SizedBox(height: AppSpacing.huge),
+      ],
+    );
+  }
+
+  String _dateLabel(DateTime date) {
+    final String month = date.month.toString().padLeft(2, '0');
+    final String day = date.day.toString().padLeft(2, '0');
+    return '${date.year}-$month-$day';
+  }
+}

@@ -1,0 +1,479 @@
+{
+  "_comment": "Golden anchor fixtures shared by server (supabase/functions/_shared/anchors.ts) and Dart client tests (test/anchors_test.dart). SINGLE FOUNDATION: regenerate from the TS engine when anchor math changes; never hand-edit expected times. tolerance_minutes covers NOAA/Almanac approximation differences between the two solar cores. input.timezoneOffsetMinutes is the UTC offset of input.timezone on input.dateLocal, carried explicitly because the Dart engine takes a locked offset, not a tz database.",
+  "version": 1,
+  "tolerance_minutes": 6,
+  "cases": [
+    {
+      "id": "dhaka-islam-karachi-hanafi-winter",
+      "city": "Dhaka",
+      "input": {
+        "faithMode": "islam",
+        "dateLocal": "2026-12-24",
+        "timezone": "Asia/Dhaka",
+        "lat": 23.8103,
+        "lng": 90.4125,
+        "config": {
+          "islamMethod": "karachi",
+          "asrFactor": 2
+        },
+        "timezoneOffsetMinutes": 360
+      },
+      "expected": [
+        {
+          "anchor_name": "fajr",
+          "start_local": "05:17",
+          "end_local": "06:38",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "dhuhr",
+          "start_local": "11:58",
+          "end_local": "12:58",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "asr",
+          "start_local": "15:42",
+          "end_local": "17:18",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "maghrib",
+          "start_local": "17:18",
+          "end_local": "18:03",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "isha",
+          "start_local": "18:38",
+          "end_local": "19:38",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        }
+      ]
+    },
+    {
+      "id": "karachi-islam-karachi-hanafi-winter",
+      "city": "Karachi",
+      "input": {
+        "faithMode": "islam",
+        "dateLocal": "2026-12-24",
+        "timezone": "Asia/Karachi",
+        "lat": 24.8608,
+        "lng": 67.0011,
+        "config": {
+          "islamMethod": "karachi",
+          "asrFactor": 2
+        },
+        "timezoneOffsetMinutes": 300
+      },
+      "expected": [
+        {
+          "anchor_name": "fajr",
+          "start_local": "05:52",
+          "end_local": "07:13",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "dhuhr",
+          "start_local": "12:31",
+          "end_local": "13:31",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "asr",
+          "start_local": "16:13",
+          "end_local": "17:49",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "maghrib",
+          "start_local": "17:49",
+          "end_local": "18:34",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "isha",
+          "start_local": "19:10",
+          "end_local": "20:10",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        }
+      ]
+    },
+    {
+      "id": "karachi-islam-mwl-shafii-winter",
+      "city": "Karachi",
+      "input": {
+        "faithMode": "islam",
+        "dateLocal": "2026-12-24",
+        "timezone": "Asia/Karachi",
+        "lat": 24.8608,
+        "lng": 67.0011,
+        "config": {
+          "islamMethod": "mwl",
+          "asrFactor": 1
+        },
+        "timezoneOffsetMinutes": 300
+      },
+      "expected": [
+        {
+          "anchor_name": "fajr",
+          "start_local": "05:52",
+          "end_local": "07:13",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "dhuhr",
+          "start_local": "12:31",
+          "end_local": "13:31",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "asr",
+          "start_local": "15:29",
+          "end_local": "17:49",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "maghrib",
+          "start_local": "17:49",
+          "end_local": "18:34",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "isha",
+          "start_local": "19:06",
+          "end_local": "20:06",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        }
+      ]
+    },
+    {
+      "id": "london-islam-mwl-summer-dst",
+      "city": "London",
+      "input": {
+        "faithMode": "islam",
+        "dateLocal": "2026-06-21",
+        "timezone": "Europe/London",
+        "lat": 51.5074,
+        "lng": -0.1278,
+        "config": {
+          "islamMethod": "mwl",
+          "asrFactor": 1
+        },
+        "timezoneOffsetMinutes": 60
+      },
+      "expected": [
+        {
+          "anchor_name": "fajr",
+          "start_local": "02:30",
+          "end_local": "04:43",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": true
+        },
+        {
+          "anchor_name": "dhuhr",
+          "start_local": "13:02",
+          "end_local": "14:02",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "asr",
+          "start_local": "17:25",
+          "end_local": "21:21",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "maghrib",
+          "start_local": "21:21",
+          "end_local": "22:06",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "isha",
+          "start_local": "23:26",
+          "end_local": "00:26",
+          "seasonal_mode": "none",
+          "is_required": true,
+          "estimated": true
+        }
+      ]
+    },
+    {
+      "id": "dhaka-islam-ramadan-jumuah",
+      "city": "Dhaka",
+      "input": {
+        "faithMode": "islam",
+        "dateLocal": "2026-02-20",
+        "timezone": "Asia/Dhaka",
+        "lat": 23.8103,
+        "lng": 90.4125,
+        "config": {
+          "islamMethod": "karachi",
+          "asrFactor": 2
+        },
+        "timezoneOffsetMinutes": 360
+      },
+      "expected": [
+        {
+          "anchor_name": "suhoor",
+          "start_local": "04:13",
+          "end_local": "05:13",
+          "seasonal_mode": "ramadan+jumuah",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "fajr",
+          "start_local": "05:13",
+          "end_local": "06:29",
+          "seasonal_mode": "ramadan+jumuah",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "jumuah",
+          "start_local": "12:12",
+          "end_local": "13:42",
+          "seasonal_mode": "ramadan+jumuah",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "asr",
+          "start_local": "16:19",
+          "end_local": "17:56",
+          "seasonal_mode": "ramadan+jumuah",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "maghrib",
+          "start_local": "17:56",
+          "end_local": "18:41",
+          "seasonal_mode": "ramadan+jumuah",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "iftar",
+          "start_local": "17:56",
+          "end_local": "18:26",
+          "seasonal_mode": "ramadan+jumuah",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "isha",
+          "start_local": "19:12",
+          "end_local": "20:12",
+          "seasonal_mode": "ramadan+jumuah",
+          "is_required": true,
+          "estimated": false
+        }
+      ]
+    },
+    {
+      "id": "dhaka-hinduism-fasting",
+      "city": "Dhaka",
+      "input": {
+        "faithMode": "hinduism",
+        "dateLocal": "2026-12-24",
+        "timezone": "Asia/Dhaka",
+        "lat": 23.8103,
+        "lng": 90.4125,
+        "config": {
+          "fasting": true
+        },
+        "timezoneOffsetMinutes": 360
+      },
+      "expected": [
+        {
+          "anchor_name": "brahma_muhurta",
+          "start_local": "05:02",
+          "end_local": "05:50",
+          "seasonal_mode": "fasting",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "morning_aarti",
+          "start_local": "06:38",
+          "end_local": "07:08",
+          "seasonal_mode": "fasting",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "evening_aarti",
+          "start_local": "17:03",
+          "end_local": "17:33",
+          "seasonal_mode": "fasting",
+          "is_required": true,
+          "estimated": false
+        }
+      ]
+    },
+    {
+      "id": "london-christianity-sabbath",
+      "city": "London",
+      "input": {
+        "faithMode": "christianity",
+        "dateLocal": "2026-12-27",
+        "timezone": "Europe/London",
+        "lat": 51.5074,
+        "lng": -0.1278,
+        "timezoneOffsetMinutes": 0
+      },
+      "expected": [
+        {
+          "anchor_name": "morning_prayer",
+          "start_local": "06:00",
+          "end_local": "06:30",
+          "seasonal_mode": "sabbath",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "evening_prayer",
+          "start_local": "18:00",
+          "end_local": "18:30",
+          "seasonal_mode": "sabbath",
+          "is_required": true,
+          "estimated": false
+        }
+      ]
+    },
+    {
+      "id": "london-christianity-lent-sabbath",
+      "city": "London",
+      "input": {
+        "faithMode": "christianity",
+        "dateLocal": "2026-03-01",
+        "timezone": "Europe/London",
+        "lat": 51.5074,
+        "lng": -0.1278,
+        "timezoneOffsetMinutes": 0
+      },
+      "expected": [
+        {
+          "anchor_name": "morning_prayer",
+          "start_local": "06:00",
+          "end_local": "06:30",
+          "seasonal_mode": "sabbath+lent",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "evening_prayer",
+          "start_local": "18:00",
+          "end_local": "18:30",
+          "seasonal_mode": "sabbath+lent",
+          "is_required": true,
+          "estimated": false
+        }
+      ]
+    },
+    {
+      "id": "dhaka-buddhism-digital-fast",
+      "city": "Dhaka",
+      "input": {
+        "faithMode": "buddhism",
+        "dateLocal": "2026-12-24",
+        "timezone": "Asia/Dhaka",
+        "lat": 23.8103,
+        "lng": 90.4125,
+        "config": {
+          "digitalFast": true
+        },
+        "timezoneOffsetMinutes": 360
+      },
+      "expected": [
+        {
+          "anchor_name": "sunrise_meditation",
+          "start_local": "06:38",
+          "end_local": "07:08",
+          "seasonal_mode": "digital_fast",
+          "is_required": true,
+          "estimated": false
+        },
+        {
+          "anchor_name": "sunset_meditation",
+          "start_local": "16:48",
+          "end_local": "17:18",
+          "seasonal_mode": "digital_fast",
+          "is_required": true,
+          "estimated": false
+        }
+      ]
+    }
+  ],
+  "deep_work_cases": [
+    {
+      "id": "dhaka-deep-work-between-fajr-dhuhr",
+      "input": {
+        "faithMode": "islam",
+        "dateLocal": "2026-12-24",
+        "timezone": "Asia/Dhaka",
+        "lat": 23.8103,
+        "lng": 90.4125,
+        "config": {
+          "islamMethod": "karachi",
+          "asrFactor": 2
+        },
+        "timezoneOffsetMinutes": 360
+      },
+      "rules": [
+        {
+          "label": "Morning deep work",
+          "windowStartAnchor": "fajr+90",
+          "windowEndAnchor": "dhuhr-30",
+          "dailyLimitMinutes": 120
+        }
+      ],
+      "expected": [
+        {
+          "anchor_name": "deep_work_morning_deep_work",
+          "start_local": "06:47",
+          "end_local": "08:47"
+        }
+      ]
+    }
+  ]
+}

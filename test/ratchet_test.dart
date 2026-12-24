@@ -1,0 +1,268 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:military_proton/domain/contract.dart';
+import 'package:military_proton/domain/ratchet.dart';
+
+import 'test_contract.dart';
+
+void main() {
+  group('validateTightening accepts legal tightenings', () {
+    final DisciplineContract signed = buildContract();
+
+    test('adding a blocked app', () {
+      final DisciplineContract candidate = signed.copyWith(
+        blockedApps: <String>{...signed.blockedApps, 'com.example.social'},
+        version: 2,
+      );
+      expect(validateTightening(signed, candidate).isAllowed, isTrue);
+    });
+
+    test('lowering the gaming limit to zero', () {
+      final DisciplineContract candidate =
+          signed.copyWith(gamingLimitMinutes: 0, version: 2);
+      expect(validateTightening(signed, candidate).isAllowed, isTrue);
+    });
+
+    test('extending an overnight notification window on both ends', () {
+      final DisciplineContract candidate = signed.copyWith(
+        notificationBlockWindows: <BlockWindow>[
+          BlockWindow(startMinute: 21 * 60, endMinute: 7 * 60, label: 'Night'),
+        ],
+        version: 2,
+      );
+      expect(validateTightening(signed, candidate).isAllowed, isTrue);
+    });
+
+    test('merging windows into one larger union', () {
+      final DisciplineContract twoWindows = buildContract(
+        notificationBlockWindows: <BlockWindow>[
+          BlockWindow(startMinute: 13 * 60, endMinute: 14 * 60),
+          BlockWindow(startMinute: 15 * 60, endMinute: 16 * 60),
+        ],
+      );
+      final DisciplineContract merged = twoWindows.copyWith(
+        notificationBlockWindows: <BlockWindow>[
+          BlockWindow(startMinute: 13 * 60, endMinute: 16 * 60),
+        ],
+        version: 2,
+      );
+      expect(validateTightening(twoWindows, merged).isAllowed, isTrue);
+    });
+
+    test('raising strictness and enabling seasonal observance', () {
+      final DisciplineContract candidate = signed.copyWith(
+        strictness: 5,
+        seasonalObservance: true,
+        version: 2,
+      );
+      expect(validateTightening(signed, candidate).isAllowed, isTrue);
+    });
+
+    test('combined tightening', () {
+      final DisciplineContract candidate = signed.copyWith(
+        blockedApps: <String>{...signed.blockedApps, 'com.example.video'},
+        gamingLimitMinutes: 10,
+        strictness: 4,
+        version: 2,
+      );
+      expect(isLegalTightening(signed, candidate), isTrue);
+    });
+  });
+
+  group('validateTightening rejects every weakening', () {
+    final DisciplineContract signed = buildContract();
+
+    void expectRejected(
+      DisciplineContract candidate,
+      RatchetViolationCode code,
+    ) {
+      final RatchetResult result = validateTightening(signed, candidate);
+      expect(result.isRejected, isTrue, reason: '$result');
+      expect(
+        result.violations.map((RatchetViolation v) => v.code),
+        contains(code),
+      );
+    }
+
+    test('removing a blocked app', () {
+      expectRejected(
+        signed.copyWith(blockedApps: const <String>{}, version: 2),
+        RatchetViolationCode.blockedAppRemoved,
+      );
+    });
+
+    test('swapping a blocked app for a different one', () {
+      expectRejected(
+        signed.copyWith(
+          blockedApps: const <String>{'com.example.other'},
+          version: 2,
+        ),
+        RatchetViolationCode.blockedAppRemoved,
+      );
+    });
+
+    test('raising the gaming limit by one minute', () {
+      expectRejected(
+        signed.copyWith(gamingLimitMinutes: 31, version: 2),
+        RatchetViolationCode.gamingLimitIncreased,
+      );
+    });
+
+    test('shrinking notification coverage by one minute (overnight)', () {
+      expectRejected(
+        signed.copyWith(
+          notificationBlockWindows: <BlockWindow>[
+            BlockWindow(startMinute: 22 * 60, endMinute: 5 * 60 + 59),
+          ],
+          version: 2,
+        ),
+        RatchetViolationCode.notificationCoverageReduced,
+      );
+    });
+
+    test('dropping the notification window entirely', () {
+      expectRejected(
+        signed.copyWith(
+          notificationBlockWindows: const <BlockWindow>[],
+          version: 2,
+        ),
+        RatchetViolationCode.notificationCoverageReduced,
+      );
+    });
+
+    test('lowering strictness', () {
+      expectRejected(
+        signed.copyWith(strictness: 2, version: 2),
+        RatchetViolationCode.strictnessReduced,
+      );
+    });
+
+    test('disabling seasonal observance', () {
+      final DisciplineContract ramadan =
+          buildContract(seasonalObservance: true);
+      final RatchetResult result = validateTightening(
+        ramadan,
+        ramadan.copyWith(seasonalObservance: false, version: 2),
+      );
+      expect(result.isRejected, isTrue);
+      expect(
+        result.violations.map((RatchetViolation v) => v.code),
+        contains(RatchetViolationCode.seasonalObservanceDisabled),
+      );
+    });
+
+    test('changing faith mode', () {
+      expectRejected(
+        buildContract(faithMode: FaithMode.hindu, version: 2),
+        RatchetViolationCode.faithModeChanged,
+      );
+    });
+
+    test('editing the goal', () {
+      expectRejected(
+        buildContract(goal: 'An easier goal', version: 2),
+        RatchetViolationCode.goalChanged,
+      );
+    });
+
+    test('moving the start date', () {
+      expectRejected(
+        buildContract(startDate: DateTime.utc(2026, 12, 25), version: 2),
+        RatchetViolationCode.startDateChanged,
+      );
+    });
+
+    test('changing timezone or offset', () {
+      expectRejected(
+        buildContract(timezoneId: 'Asia/Kolkata', version: 2),
+        RatchetViolationCode.timezoneChanged,
+      );
+      expectRejected(
+        buildContract(timezoneOffsetMinutes: 330, version: 2),
+        RatchetViolationCode.timezoneOffsetChanged,
+      );
+    });
+
+    test('changing location to shift anchors', () {
+      expectRejected(
+        buildContract(latitude: 24.0, version: 2),
+        RatchetViolationCode.locationChanged,
+      );
+    });
+
+    test('changing anchor offsets', () {
+      expectRejected(
+        buildContract(
+          anchorOffsetsMinutes: const <String, int>{'fajr': 30},
+          version: 2,
+        ),
+        RatchetViolationCode.anchorOffsetsChanged,
+      );
+    });
+
+    test('moving a deep-work block', () {
+      expectRejected(
+        buildContract(
+          deepWorkBlocks: <DeepWorkBlock>[
+            DeepWorkBlock(startMinute: 10 * 60, durationMinutes: 90),
+          ],
+          version: 2,
+        ),
+        RatchetViolationCode.deepWorkBlocksChanged,
+      );
+    });
+
+    test('changing emergency contacts', () {
+      expectRejected(
+        buildContract(
+          emergencyContacts: const <String>['+8801999999999'],
+          version: 2,
+        ),
+        RatchetViolationCode.emergencyContactsChanged,
+      );
+    });
+
+    test('changing calculation method or Asr factor', () {
+      expectRejected(
+        buildContract(
+          islamicMethod: IslamicCalculationMethod.karachi,
+          version: 2,
+        ),
+        RatchetViolationCode.calculationMethodChanged,
+      );
+      expectRejected(
+        buildContract(asrShadowFactor: 2, version: 2),
+        RatchetViolationCode.calculationMethodChanged,
+      );
+    });
+
+    test('different contract id', () {
+      expectRejected(
+        buildContract(id: 'contract-2', version: 2),
+        RatchetViolationCode.contractIdChanged,
+      );
+    });
+
+    test('version replay and version skip', () {
+      expectRejected(
+        signed.copyWith(strictness: 4, version: 1),
+        RatchetViolationCode.versionNotMonotonic,
+      );
+      expectRejected(
+        signed.copyWith(strictness: 4, version: 3),
+        RatchetViolationCode.versionNotMonotonic,
+      );
+    });
+
+    test('all violations are reported together', () {
+      final DisciplineContract candidate = buildContract(
+        goal: 'Easier',
+        gamingLimitMinutes: 120,
+        strictness: 1,
+        blockedApps: const <String>{},
+        version: 2,
+      );
+      final RatchetResult result = validateTightening(signed, candidate);
+      expect(result.violations.length, greaterThanOrEqualTo(4));
+    });
+  });
+}

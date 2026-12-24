@@ -1,0 +1,581 @@
+openapi: 3.1.0
+info:
+  title: Military Proton API
+  version: 1.0.0
+  description: |
+    Multi-faith 90-day military routine / dopamine detox / deep work /
+    gaming+notification blocker. One-way ratchet contract: after signing,
+    rules can only tighten for 90 days. Any weakening attempt is rejected
+    by Postgres and returned as HTTP 403 CONTRACT_LOCKED_NO_WEAKENING.
+
+    There is deliberately NO pause, skip, reset, delete-contract or
+    streak-repair endpoint.
+
+    Canonical rules live in Postgres `locked_rules`; the `policy` object in
+    responses is a derived projection (single derivation, never stored).
+servers:
+  - url: https://{project-ref}.supabase.co/functions/v1
+    variables:
+      project-ref:
+        default: your-project-ref
+security:
+  - bearerAuth: []
+paths:
+  /contracts/sign:
+    post:
+      summary: Sign the binding 90-day contract
+      operationId: signContract
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignRequest'
+      responses:
+        '201':
+          description: Signed contract with locked rules and policy projection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Contract'
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/AlreadyExists' }
+        '422': { $ref: '#/components/responses/InvalidPolicy' }
+  /contracts/tighten:
+    post:
+      summary: Tighten the policy (increase-only)
+      description: |
+        Add blocked apps, widen notification windows, lower the gaming
+        limit or raise strictness. Deep-work blocks, anchor offsets,
+        emergency contacts and whitelist are locked and must match.
+      operationId: tightenContract
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contract_id, policy, expected_version]
+              properties:
+                contract_id: { type: string, format: uuid }
+                policy: { $ref: '#/components/schemas/Policy' }
+                expected_version: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Updated contract (version incremented)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Contract'
+        '403': { $ref: '#/components/responses/ContractLocked' }
+        '404': { $ref: '#/components/responses/ContractNotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+        '422': { $ref: '#/components/responses/InvalidPolicy' }
+  /contracts/rules:
+    post:
+      summary: Add one stricter locked rule
+      description: |
+        APP_BLOCK / NOTIF_BLOCK inserts tighten. GAMING_CAP lowers the cap.
+        DEEP_WORK after signing is rejected (locked at signing).
+      operationId: addLockedRule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contract_id, rule_type, target_identifier]
+              properties:
+                contract_id: { type: string, format: uuid }
+                rule_type:
+                  type: string
+                  enum: [APP_BLOCK, NOTIF_BLOCK, DEEP_WORK, GAMING_CAP]
+                target_identifier:
+                  type: string
+                  description: Package name, 'notifications:all', deep-work label, or 'gaming:all'
+                daily_limit_minutes: { type: [integer, 'null'], minimum: 0, maximum: 1440 }
+                window_start_anchor:
+                  type: [string, 'null']
+                  description: "'minute:1320', 'clock:22:00', 'fajr+45', 'sunrise-10'"
+                  pattern: '^(minute:[0-9]{1,4}|clock:[0-9]{2}:[0-9]{2}|[a-z][a-z0-9_]*([+-][0-9]{1,3})?)$'
+                window_end_anchor:
+                  type: [string, 'null']
+                  pattern: '^(minute:[0-9]{1,4}|clock:[0-9]{2}:[0-9]{2}|[a-z][a-z0-9_]*([+-][0-9]{1,3})?)$'
+                expected_version: { type: [integer, 'null'], minimum: 1 }
+      responses:
+        '201':
+          description: Updated contract
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Contract'
+        '403': { $ref: '#/components/responses/ContractLocked' }
+        '404': { $ref: '#/components/responses/ContractNotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+        '422': { $ref: '#/components/responses/InvalidPolicy' }
+  /contracts/contract:
+    get:
+      summary: Get a contract (or the active contract)
+      operationId: getContract
+      parameters:
+        - name: contract_id
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+          description: Omit to fetch the caller's ACTIVE contract
+      responses:
+        '200':
+          description: Contract with locked rules and policy projection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Contract'
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/ContractNotFound' }
+  /contracts/anchors/generate:
+    post:
+      summary: Generate and persist daily anchors for a date range
+      description: |
+        Deterministic multi-faith calculation from the locked rule
+        (faith, method, lat/lng, timezone, offsets) plus deep-work blocks
+        placed between spiritual windows. Persistence is idempotent;
+        an existing anchor never moves (409 ANCHOR_CONFLICT if recomputation
+        disagrees by more than 120 seconds).
+      operationId: generateAnchors
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contract_id, from_date_local, to_date_local]
+              properties:
+                contract_id: { type: string, format: uuid }
+                from_date_local: { type: string, format: date }
+                to_date_local: { type: string, format: date }
+      responses:
+        '200':
+          description: Persisted anchors
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  contract_id: { type: string, format: uuid }
+                  from: { type: string, format: date }
+                  to: { type: string, format: date }
+                  inserted: { type: integer }
+                  kept: { type: integer }
+                  anchors:
+                    type: array
+                    items: { $ref: '#/components/schemas/DailyAnchor' }
+        '404': { $ref: '#/components/responses/ContractNotFound' }
+        '409':
+          description: Anchor already persisted at a different time
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error:
+                  code: ANCHOR_CONFLICT
+                  message: 'ANCHOR_CONFLICT: fajr on 2026-12-24 already persisted; anchors never move'
+        '422': { $ref: '#/components/responses/InvalidPolicy' }
+  /contracts/anchors/complete:
+    post:
+      summary: Complete today's anchor (server-stamped)
+      description: No client date/time is accepted; the server clock in the locked timezone decides the day.
+      operationId: completeAnchor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contract_id, anchor_name]
+              properties:
+                contract_id: { type: string, format: uuid }
+                anchor_name: { type: string, example: fajr }
+      responses:
+        '200':
+          description: Completion recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  anchor_name: { type: string }
+                  date_local: { type: string, format: date }
+                  status: { type: string, enum: [COMPLETED] }
+                  server_time_utc: { type: string, format: date-time }
+        '403': { $ref: '#/components/responses/ContractLocked' }
+        '404': { $ref: '#/components/responses/ContractNotFound' }
+        '422': { $ref: '#/components/responses/InvalidPolicy' }
+  /contracts/bypass-attempt:
+    post:
+      summary: Report a detected bypass attempt (e.g. clock drift)
+      description: |
+        The client compares the device wall clock against the signed
+        server-time attestation; on drift it reports here. Server-dated;
+        daily_logs.bypass_attempts only ever increases.
+      operationId: logBypassAttempt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contract_id]
+              properties:
+                contract_id: { type: string, format: uuid }
+                reason: { type: string, example: clock_drift, maxLength: 80 }
+                client_drift_seconds: { type: [integer, 'null'] }
+      responses:
+        '200':
+          description: Attempt logged
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  date_local: { type: string, format: date }
+                  bypass_attempts: { type: integer }
+        '404': { $ref: '#/components/responses/ContractNotFound' }
+  /contracts/metrics:
+    post:
+      summary: Record today's deep-work / gaming minutes
+      description: Minutes are monotonic per day (greatest wins); they cannot be rewritten downward.
+      operationId: recordMetrics
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contract_id, deep_work_minutes, gaming_minutes]
+              properties:
+                contract_id: { type: string, format: uuid }
+                deep_work_minutes: { type: integer, minimum: 0, maximum: 1440 }
+                gaming_minutes: { type: integer, minimum: 0, maximum: 1440 }
+      responses:
+        '200':
+          description: Stored metrics
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  date_local: { type: string, format: date }
+                  deep_work_minutes: { type: integer }
+                  gaming_minutes: { type: integer }
+        '404': { $ref: '#/components/responses/ContractNotFound' }
+        '422': { $ref: '#/components/responses/InvalidPolicy' }
+  /contracts/streak/evaluate:
+    post:
+      summary: Judge elapsed days and return streak state
+      description: Incomplete elapsed days become permanent MISSED logs. Today is not judged early.
+      operationId: evaluateStreak
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contract_id]
+              properties:
+                contract_id: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Streak state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  contract_id: { type: string, format: uuid }
+                  status: { type: string, enum: [ACTIVE, COMPLETED] }
+                  today: { type: string, format: date }
+                  current_streak: { type: integer }
+                  completed_days: { type: integer }
+                  missed_days: { type: integer }
+                  broken: { type: boolean }
+                  start_date_utc: { type: string, format: date-time }
+                  end_date_utc: { type: string, format: date-time }
+        '404': { $ref: '#/components/responses/ContractNotFound' }
+  /contracts/scorecard:
+    get:
+      summary: Weekly scorecards derived from daily_logs
+      operationId: getScorecard
+      parameters:
+        - name: contract_id
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Scorecards by contract week (1..13)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  contract_id: { type: string, format: uuid }
+                  scorecards:
+                    type: array
+                    items: { $ref: '#/components/schemas/WeeklyScorecard' }
+        '404': { $ref: '#/components/responses/ContractNotFound' }
+  /server-time:
+    post:
+      summary: Signed server-time attestation (anti-cheat clock)
+      description: |
+        HMAC-SHA256 signed UTC timestamp. The client advances time from
+        the attested instant with the device monotonic clock (signature
+        verification is tamper-evidence; every state-changing backend
+        call re-derives time from the server clock regardless). Detected drift
+        is reported to /contracts/bypass-attempt. No auth required (the
+        attestation carries no user data); the HMAC secret never ships in
+        plaintext config and a missing/short secret fails closed (500).
+      operationId: serverTime
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nonce: { type: string, maxLength: 128 }
+                timezone_id: { type: string, example: Asia/Dhaka }
+      responses:
+        '200':
+          description: Signed attestation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  server_time_utc: { type: string, format: date-time }
+                  epoch_ms: { type: integer }
+                  timezone_id: { type: string }
+                  local_time: { type: string }
+                  utc_offset_seconds: { type: integer }
+                  nonce: { type: string }
+                  signature: { type: string, description: Hex HMAC-SHA256 over the canonical payload }
+                  algorithm: { type: string, enum: [HMAC-SHA256] }
+        '400':
+          description: Invalid timezone or nonce
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Supabase Auth access token
+  responses:
+    Unauthenticated:
+      description: Missing or invalid Supabase JWT
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: UNAUTHENTICATED, message: missing bearer token } }
+    ContractLocked:
+      description: |
+        The one-way ratchet rejected a weakening attempt. This is the core
+        guarantee of the product: while the contract is ACTIVE, rules can
+        only become stricter.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error:
+              code: CONTRACT_LOCKED_NO_WEAKENING
+              message: 'CONTRACT_LOCKED_NO_WEAKENING: a blocked app cannot be removed during the contract'
+    ContractNotFound:
+      description: Contract does not exist or is not owned by the caller
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: CONTRACT_NOT_FOUND, message: CONTRACT_NOT_FOUND } }
+    VersionConflict:
+      description: Stale expected_version; re-fetch the contract and retry the tightening
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error:
+              code: VERSION_CONFLICT
+              message: 'VERSION_CONFLICT: expected 3, current 4'
+    AlreadyExists:
+      description: An ACTIVE contract already exists for this user
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: ALREADY_EXISTS, message: duplicate key value violates unique constraint } }
+    InvalidPolicy:
+      description: Policy/config validation failed
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error:
+              code: INVALID_POLICY
+              message: 'INVALID_POLICY: emergency_contacts must be an array of at most 2'
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+    SignRequest:
+      type: object
+      required: [faith_mode, goal, timezone, lat, lng, policy]
+      properties:
+        faith_mode:
+          type: string
+          enum: [islam, hinduism, christianity, buddhism, universal]
+        goal: { type: string, maxLength: 280 }
+        timezone: { type: string, example: Asia/Dhaka }
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lng: { type: number, minimum: -180, maximum: 180 }
+        policy: { $ref: '#/components/schemas/Policy' }
+        locked_config: { $ref: '#/components/schemas/LockedConfig' }
+    Policy:
+      type: object
+      required: [blocked_apps, notification_windows, deep_work_blocks, strictness, gaming_limit_minutes]
+      properties:
+        blocked_apps:
+          type: array
+          items: { type: string }
+          example: [com.example.game, com.example.social]
+        notification_windows:
+          type: array
+          items:
+            type: object
+            required: [start_minute, end_minute]
+            properties:
+              target: { type: string, default: 'notifications:all' }
+              start_minute: { type: integer, minimum: 0, maximum: 1439 }
+              end_minute:
+                type: integer
+                minimum: 0
+                maximum: 1439
+                description: end <= start wraps past midnight
+        deep_work_blocks:
+          type: array
+          items:
+            type: object
+            required: [label]
+            properties:
+              label: { type: string, maxLength: 80 }
+              window_start_anchor:
+                type: string
+                description: "'fajr+90' (between spiritual windows) or 'minute:540'"
+              window_end_anchor: { type: string, example: 'dhuhr-30' }
+              start_minute: { type: integer, minimum: 0, maximum: 1439 }
+              end_minute: { type: integer, minimum: 0, maximum: 1439 }
+              daily_limit_minutes: { type: [integer, 'null'], minimum: 0, maximum: 1440 }
+        strictness: { type: integer, minimum: 1, maximum: 5 }
+        gaming_limit_minutes: { type: integer, minimum: 0, maximum: 1440 }
+    LockedConfig:
+      type: object
+      description: Immutable signed configuration; defaults filled at signing, never editable after
+      properties:
+        anchor_offsets:
+          type: object
+          additionalProperties: { type: integer, minimum: -180, maximum: 180 }
+        emergency_contacts:
+          type: array
+          maxItems: 2
+          items:
+            type: object
+            required: [name, phone]
+            properties:
+              name: { type: string }
+              phone: { type: string }
+        whitelist:
+          type: object
+          description: All four categories must stay true forever
+          properties:
+            emergency_calls: { type: boolean, enum: [true] }
+            dialer: { type: boolean, enum: [true] }
+            alarms: { type: boolean, enum: [true] }
+            otp: { type: boolean, enum: [true] }
+        islam_method: { type: string, enum: [karachi, mwl], default: karachi }
+        asr_factor: { type: integer, enum: [1, 2], default: 2, description: '2 = Hanafi, 1 = Shafi''i' }
+        fasting: { type: boolean, default: false }
+        digital_fast: { type: boolean, default: false }
+    LockedRule:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        rule_type: { type: string, enum: [APP_BLOCK, NOTIF_BLOCK, DEEP_WORK, GAMING_CAP] }
+        target_identifier: { type: string }
+        daily_limit_minutes: { type: [integer, 'null'] }
+        window_start_anchor: { type: [string, 'null'] }
+        window_end_anchor: { type: [string, 'null'] }
+        is_locked: { type: boolean }
+        created_at_utc: { type: string, format: date-time }
+    Contract:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        status: { type: string, enum: [ACTIVE, COMPLETED] }
+        faith_mode: { type: string, enum: [islam, hinduism, christianity, buddhism, universal] }
+        goal: { type: string }
+        timezone: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+        start_date_utc: { type: string, format: date-time }
+        end_date_utc:
+          type: string
+          format: date-time
+          description: start_date_utc + 90 days (exclusive)
+        signed_at_utc: { type: string, format: date-time }
+        agreement_hash: { type: string, description: sha256 of canonical contract+rules state }
+        strictness: { type: integer, minimum: 1, maximum: 5 }
+        version: { type: integer, minimum: 1 }
+        locked_config: { $ref: '#/components/schemas/LockedConfig' }
+        policy:
+          description: Derived projection of locked_rules (never stored)
+          type: object
+        locked_rules:
+          type: array
+          items: { $ref: '#/components/schemas/LockedRule' }
+    DailyAnchor:
+      type: object
+      properties:
+        anchorName: { type: string, example: fajr }
+        dateLocal: { type: string, format: date }
+        faithMode: { type: string }
+        startUtc: { type: string, format: date-time }
+        endUtc: { type: string, format: date-time }
+        startLocal: { type: string, example: '05:17' }
+        endLocal: { type: string, example: '06:38' }
+        seasonalMode:
+          type: string
+          enum: [none, ramadan, jumuah, ramadan+jumuah, sabbath, lent, sabbath+lent, fasting, digital_fast]
+        isRequired: { type: boolean }
+        estimated:
+          type: boolean
+          description: True when a high-latitude fallback produced the time
+    WeeklyScorecard:
+      type: object
+      properties:
+        contract_id: { type: string, format: uuid }
+        week_number: { type: integer, minimum: 1, maximum: 13 }
+        consistency_pct: { type: number, description: Completed required anchors / judged anchors in the week }
+        total_deep_work_mins: { type: integer }
+        total_gaming_mins: { type: integer }
+        missed_anchors: { type: integer }
+        total_bypass_attempts: { type: integer }
