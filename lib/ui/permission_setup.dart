@@ -257,8 +257,8 @@ class _PermissionSetupState extends State<PermissionSetup>
       if (mounted && !presented) {
         showAppMessage(
           context,
-          'App picker is iOS-only. On Android, blocked and gaming '
-          'apps are selected by package name during setup.',
+          'App picker is iOS only. On Android, blocked and gaming '
+          'apps are chosen during setup.',
         );
       }
     } finally {
@@ -274,7 +274,13 @@ class _PermissionSetupState extends State<PermissionSetup>
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          title: const Text('Skip permission setup?'),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.md),
+          ),
+          title: const Text(
+            'Skip permission setup?',
+            style: AppType.sectionTitle,
+          ),
           content: const Text(
             'Your contract is already signed. Skipping does not pause '
             'or weaken it: blocking starts the moment permissions are '
@@ -285,10 +291,12 @@ class _PermissionSetupState extends State<PermissionSetup>
           ),
           actions: <Widget>[
             TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
               onPressed: () => Navigator.of(context).pop(false),
               child: const Text('Stay and set up'),
             ),
             TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
               onPressed: () => Navigator.of(context).pop(true),
               child: const Text('Skip anyway'),
             ),
@@ -364,9 +372,12 @@ class _PermissionSetupState extends State<PermissionSetup>
                 child: SizedBox(
                   width: 48,
                   height: 48,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 3,
-                    color: AppColors.accent,
+                  child: Padding(
+                    padding: EdgeInsets.all(10),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 3,
+                      color: AppColors.accent,
+                    ),
                   ),
                 ),
               )
@@ -382,8 +393,8 @@ class _PermissionSetupState extends State<PermissionSetup>
                   child: CircleAvatar(
                     radius: 24,
                     backgroundColor: AppColors.acceptedBlue,
-                    child: Icon(
-                      Icons.check,
+                    child: CustomIcon(
+                      CustomIconName.shieldCheck,
                       size: 24,
                       color: AppColors.onAccent,
                     ),
@@ -444,14 +455,24 @@ class _PermissionSetupState extends State<PermissionSetup>
             child: CircularProgressIndicator(color: AppColors.accent),
           )
         else ...<Widget>[
-          Align(
-            alignment: Alignment.centerRight,
-            child: Text(
-              '$accepted of ${_steps.length} accepted',
-              style: AppType.body.copyWith(fontWeight: FontWeight.w700),
-            ),
+          Row(
+            children: <Widget>[
+              const Expanded(
+                child: Text('Accepted', style: AppType.bodySecondary),
+              ),
+              Text(
+                '$accepted of ${_steps.length}',
+                style: AppType.body.copyWith(
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: AppSpacing.md),
+          const Divider(height: 0.7, thickness: 0.7),
           for (final _PermissionStep step in _steps)
             _permissionCard(step, status),
         ],
@@ -644,9 +665,12 @@ class _PermissionDetailPageState extends State<_PermissionDetailPage>
                       child: SizedBox(
                         width: 48,
                         height: 48,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 3,
-                          color: AppColors.accent,
+                        child: Padding(
+                          padding: EdgeInsets.all(10),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 3,
+                            color: AppColors.accent,
+                          ),
                         ),
                       ),
                     )
@@ -656,8 +680,8 @@ class _PermissionDetailPageState extends State<_PermissionDetailPage>
                       child: CircleAvatar(
                         radius: 24,
                         backgroundColor: AppColors.acceptedBlue,
-                        child: Icon(
-                          Icons.check,
+                        child: CustomIcon(
+                          CustomIconName.shieldCheck,
                           size: 24,
                           color: AppColors.onAccent,
                         ),
@@ -699,9 +723,9 @@ class _PermissionDetailPageState extends State<_PermissionDetailPage>
                             width: 30,
                             height: 30,
                             alignment: Alignment.center,
-                            decoration: const BoxDecoration(
+                            decoration: BoxDecoration(
                               color: AppColors.selectedFill,
-                              shape: BoxShape.circle,
+                              borderRadius: BorderRadius.circular(4),
                             ),
                             child: Text(
                               '${i + 1}',
@@ -709,6 +733,9 @@ class _PermissionDetailPageState extends State<_PermissionDetailPage>
                                 color: AppColors.onAccent,
                                 fontWeight: FontWeight.w700,
                                 fontSize: 14,
+                                fontFeatures: <FontFeature>[
+                                  FontFeature.tabularFigures(),
+                                ],
                               ),
                             ),
                           ),

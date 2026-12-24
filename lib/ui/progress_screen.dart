@@ -63,7 +63,7 @@ class ProgressScreen extends StatelessWidget {
           height: 16,
           decoration: BoxDecoration(
             color: fill,
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(2),
             border: Border.all(color: border),
           ),
         ),
@@ -75,9 +75,9 @@ class ProgressScreen extends StatelessWidget {
 
   Widget _phaseRow(PhaseProgress phase, {bool last = false}) {
     final (String name, String line) = switch (phase.phase) {
-      1 => ('Hard', 'Days 1–30 · The hardest part. Survive it.'),
-      2 => ('Medium', 'Days 31–60 · It gets easier. Keep going.'),
-      _ => ('Normal', 'Days 61–90 · This is your life now.'),
+      1 => ('Hard', 'Days 1 to 30. The hardest part. Survive it.'),
+      2 => ('Medium', 'Days 31 to 60. It gets easier. Keep going.'),
+      _ => ('Normal', 'Days 61 to 90. This is your life now.'),
     };
     return Container(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
@@ -105,7 +105,12 @@ class ProgressScreen extends StatelessWidget {
               const SizedBox(width: AppSpacing.sm),
               Text(
                 '${phase.completedDays} / 30',
-                style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+                style: AppType.body.copyWith(
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
+                ),
               ),
             ],
           ),
@@ -113,10 +118,10 @@ class ProgressScreen extends StatelessWidget {
           Text(line, style: AppType.bodySecondary),
           const SizedBox(height: AppSpacing.sm),
           ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadii.pill),
+            borderRadius: BorderRadius.circular(2),
             child: LinearProgressIndicator(
               value: phase.fraction.clamp(0, 1).toDouble(),
-              minHeight: 6,
+              minHeight: 4,
               backgroundColor: AppColors.surfaceRaised,
               color: AppColors.accent,
             ),
@@ -172,7 +177,7 @@ class ProgressScreen extends StatelessWidget {
         .length;
     final String dayLine = dayNumber == null
         ? 'Outside the contract period'
-        : 'Day $dayNumber of $contractLengthDays · '
+        : 'Day $dayNumber of $contractLengthDays, '
               '${streak.currentStreak} day streak';
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -186,7 +191,7 @@ class ProgressScreen extends StatelessWidget {
           title: '90-day journey',
           subtitle: dayNumber == null
               ? dayLine
-              : 'Day $dayNumber of $contractLengthDays · '
+              : 'Day $dayNumber of $contractLengthDays, '
                     'longest ${streak.longestStreak}',
           onTap: () => _open(
             context,
@@ -211,8 +216,8 @@ class ProgressScreen extends StatelessWidget {
                 Text(
                   'Streak broken ${streak.brokenStreaks.length} '
                   '${streak.brokenStreaks.length == 1 ? 'time' : 'times'}. '
-                  'Permanent record. No freeze, no repair — '
-                  'today still counts.',
+                  'Permanent record. No freeze, no repair. '
+                  'Today still counts.',
                   style: AppType.body.copyWith(color: AppColors.danger),
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -225,7 +230,7 @@ class ProgressScreen extends StatelessWidget {
         SettingsRow(
           icon: CustomIconName.calendar,
           title: 'Every day',
-          subtitle: '$completed completed · $missed missed',
+          subtitle: '$completed completed, $missed missed',
           onTap: () => _open(
             context,
             icon: CustomIconName.calendar,
@@ -233,8 +238,13 @@ class ProgressScreen extends StatelessWidget {
             subtitle: 'All 90 days, one by one.',
             children: <Widget>[
               Text(
-                '$completed completed · $missed missed',
-                style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+                '$completed completed, $missed missed',
+                style: AppType.body.copyWith(
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
+                ),
               ),
               const SizedBox(height: AppSpacing.md),
               GridView.builder(
@@ -276,7 +286,7 @@ class ProgressScreen extends StatelessWidget {
         SettingsRow(
           icon: CustomIconName.chart,
           title: 'Usage graph',
-          subtitle: '1D · 7D · 30D · 50D',
+          subtitle: '1D, 7D, 30D, 50D',
           onTap: () => _open(
             context,
             icon: CustomIconName.chart,
@@ -301,9 +311,9 @@ class ProgressScreen extends StatelessWidget {
           icon: CustomIconName.gamepad,
           title: 'Gaming caps',
           subtitle:
-              '${formatDurationMinutes(contract.gamingLimitMinutes)}/day · '
+              '${formatDurationMinutes(contract.gamingLimitMinutes)} a day, '
               '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}'
-              '/week',
+              ' a week',
           onTap: () => _open(
             context,
             icon: CustomIconName.gamepad,
@@ -316,7 +326,7 @@ class ProgressScreen extends StatelessWidget {
           icon: CustomIconName.calculator,
           title: 'Weekly scorecard',
           subtitle: scorecard.hasData
-              ? 'Week ${scorecard.weekNumber} · '
+              ? 'Week ${scorecard.weekNumber}, '
                     '${scorecard.consistencyPct.toStringAsFixed(0)}% '
                     'consistency'
               : 'No recorded days this week yet',

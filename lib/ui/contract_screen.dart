@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import '../domain/contract.dart';
 import '../domain/ratchet.dart';
 import '../foundation/constants.dart';
+import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 
@@ -148,7 +149,13 @@ class _ContractScreenState extends State<ContractScreen> {
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          title: Text(gaming ? 'Add gaming app' : 'Block another app'),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.md),
+          ),
+          title: Text(
+            gaming ? 'Add gaming app' : 'Block another app',
+            style: AppType.sectionTitle,
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -167,10 +174,12 @@ class _ContractScreenState extends State<ContractScreen> {
           ),
           actions: <Widget>[
             TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
               onPressed: () => Navigator.of(context).pop(),
               child: const Text('Cancel'),
             ),
             TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
               onPressed: () {
                 Navigator.of(context).pop(controller.text.trim());
               },
@@ -259,12 +268,18 @@ class _ContractScreenState extends State<ContractScreen> {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
             return AlertDialog(
-              title: const Text('Lower weekly gaming limit'),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadii.md),
+              ),
+              title: const Text(
+                'Lower weekly gaming limit',
+                style: AppType.sectionTitle,
+              ),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   Text(
-                    '${formatDurationMinutes(selected)}/week (now '
+                    '${formatDurationMinutes(selected)} a week (now '
                     '${formatDurationMinutes(_contract.gamingWeeklyLimitMinutes)}). '
                     'It can never go back up.',
                     style: AppType.bodySecondary,
@@ -282,10 +297,12 @@ class _ContractScreenState extends State<ContractScreen> {
               ),
               actions: <Widget>[
                 TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
                   onPressed: () => Navigator.of(context).pop(),
                   child: const Text('Cancel'),
                 ),
                 TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
                   onPressed: () => Navigator.of(context).pop(selected),
                   child: const Text('Lower it'),
                 ),
@@ -320,12 +337,18 @@ class _ContractScreenState extends State<ContractScreen> {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
             return AlertDialog(
-              title: const Text('Lower gaming limit'),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadii.md),
+              ),
+              title: const Text(
+                'Lower gaming limit',
+                style: AppType.sectionTitle,
+              ),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   Text(
-                    '${formatDurationMinutes(selected)}/day (now '
+                    '${formatDurationMinutes(selected)} a day (now '
                     '${formatDurationMinutes(_contract.gamingLimitMinutes)}). '
                     'It can never go back up.',
                     style: AppType.bodySecondary,
@@ -345,10 +368,12 @@ class _ContractScreenState extends State<ContractScreen> {
               ),
               actions: <Widget>[
                 TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
                   onPressed: () => Navigator.of(context).pop(),
                   child: const Text('Cancel'),
                 ),
                 TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
                   onPressed: () => Navigator.of(context).pop(selected),
                   child: const Text('Lower it'),
                 ),
@@ -387,7 +412,11 @@ class _ContractScreenState extends State<ContractScreen> {
           '$contractLengthDays ends.',
           style: AppType.bodySecondary,
         ),
-        const SectionHeader('Locked'),
+        const SectionHeader(
+          'Locked',
+          icon: CustomIconName.lock,
+          subtitle: 'Read only. Nothing here can weaken.',
+        ),
         Column(
           children: <Widget>[
             RuleRow(label: 'Goal', value: contract.goal),
@@ -396,7 +425,7 @@ class _ContractScreenState extends State<ContractScreen> {
               RuleRow(
                 label: 'Calculation method',
                 value:
-                    '${contract.islamicMethod.label} · Asr factor '
+                    '${contract.islamicMethod.label}, Asr factor '
                     '${contract.asrShadowFactor}',
               ),
             RuleRow(
@@ -409,7 +438,7 @@ class _ContractScreenState extends State<ContractScreen> {
             RuleRow(
               label: 'Strictness',
               value:
-                  '${contract.strictness} · '
+                  '${contract.strictness}, '
                   '${strictnessLabel(contract.strictness)}',
             ),
             RuleRow(
@@ -423,7 +452,7 @@ class _ContractScreenState extends State<ContractScreen> {
                 value:
                     '${formatMinute12(block.startMinute)} – '
                     '${formatMinute12(block.endMinute)}'
-                    ' · ${formatDurationMinutes(block.durationMinutes)}',
+                    ', ${formatDurationMinutes(block.durationMinutes)}',
               ),
             for (final String contact in contract.emergencyContacts)
               RuleRow(label: 'Emergency contact', value: contact),
@@ -431,7 +460,11 @@ class _ContractScreenState extends State<ContractScreen> {
         ),
         const SizedBox(height: AppSpacing.md),
         const Text(whitelistSummary, style: AppType.bodySecondary),
-        const SectionHeader('Blocked apps'),
+        const SectionHeader(
+          'Blocked apps',
+          icon: CustomIconName.lock,
+          subtitle: 'Tap plus to add one. It cannot come off.',
+        ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -443,13 +476,17 @@ class _ContractScreenState extends State<ContractScreen> {
             for (final String app in sortedApps)
               RuleRow(label: 'Blocked', value: _appDisplayName(app)),
             const SizedBox(height: AppSpacing.md),
-            SecondaryButton(
-              label: '+ Add blocked app',
+            PlusAddButton(
+              label: 'Add blocked app',
               onPressed: _busy ? null : _addBlockedApp,
             ),
           ],
         ),
-        const SectionHeader('Notification blocking'),
+        const SectionHeader(
+          'Notification blocking',
+          icon: CustomIconName.bellOff,
+          subtitle: 'Windows can only grow.',
+        ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -478,18 +515,24 @@ class _ContractScreenState extends State<ContractScreen> {
                   children: <Widget>[
                     Expanded(
                       child: TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(64, 48),
+                        ),
                         onPressed: _busy
                             ? null
                             : () => _extendWindow(i, extendStart: true),
-                        child: const Text('Start 30m earlier'),
+                        child: const Text('Start 30 min earlier'),
                       ),
                     ),
                     Expanded(
                       child: TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(64, 48),
+                        ),
                         onPressed: _busy
                             ? null
                             : () => _extendWindow(i, extendStart: false),
-                        child: const Text('End 30m later'),
+                        child: const Text('End 30 min later'),
                       ),
                     ),
                   ],
@@ -498,7 +541,11 @@ class _ContractScreenState extends State<ContractScreen> {
             ],
           ],
         ),
-        const SectionHeader('Gaming'),
+        const SectionHeader(
+          'Gaming',
+          icon: CustomIconName.gamepad,
+          subtitle: 'Limits can only go down.',
+        ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -521,8 +568,8 @@ class _ContractScreenState extends State<ContractScreen> {
             for (final String app in sortedGamingApps)
               RuleRow(label: 'Gaming', value: _appDisplayName(app)),
             const SizedBox(height: AppSpacing.md),
-            SecondaryButton(
-              label: '+ Add gaming app',
+            PlusAddButton(
+              label: 'Add gaming app',
               onPressed: _busy ? null : _addGamingApp,
             ),
             const SizedBox(height: AppSpacing.md),
@@ -537,7 +584,11 @@ class _ContractScreenState extends State<ContractScreen> {
             ),
           ],
         ),
-        const SectionHeader('Short video'),
+        const SectionHeader(
+          'Short video',
+          icon: CustomIconName.shieldPlain,
+          subtitle: 'Reels and Shorts.',
+        ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -556,34 +607,48 @@ class _ContractScreenState extends State<ContractScreen> {
             ],
           ],
         ),
-        const SectionHeader('Raise strictness'),
+        const SectionHeader(
+          'Raise strictness',
+          icon: CustomIconName.tightenUp,
+          subtitle: 'Higher only. Never lower.',
+        ),
         Wrap(
           spacing: AppSpacing.sm,
           runSpacing: AppSpacing.sm,
           children: <Widget>[
             for (int level = contract.strictness + 1; level <= 5; level++)
-              InkWell(
-                onTap: _busy
-                    ? null
-                    : () => _submit(_candidate(strictness: level)),
-                borderRadius: BorderRadius.circular(AppRadii.pill),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.lg,
-                    vertical: AppSpacing.md,
+              Semantics(
+                button: true,
+                enabled: !_busy,
+                label:
+                    'Raise strictness to level $level, '
+                    '${strictnessLabel(level)}',
+                child: Material(
+                  color: AppColors.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadii.sm),
+                    side: const BorderSide(color: AppColors.border),
                   ),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(AppRadii.pill),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Text(
-                    '$level · ${strictnessLabel(level)}',
-                    style: AppType.body.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: _busy
-                          ? AppColors.textMuted
-                          : AppColors.textPrimary,
+                  child: InkWell(
+                    onTap: _busy
+                        ? null
+                        : () => _submit(_candidate(strictness: level)),
+                    borderRadius: BorderRadius.circular(AppRadii.sm),
+                    child: Container(
+                      height: 48,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.lg,
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        'Level $level, ${strictnessLabel(level)}',
+                        style: AppType.body.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: _busy
+                              ? AppColors.textMuted
+                              : AppColors.textPrimary,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -596,7 +661,11 @@ class _ContractScreenState extends State<ContractScreen> {
           ],
         ),
         if (!contract.seasonalObservance) ...<Widget>[
-          const SectionHeader('Seasonal observance'),
+          const SectionHeader(
+            'Seasonal observance',
+            icon: CustomIconName.calendar,
+            subtitle: 'Once on, it stays on.',
+          ),
           SecondaryButton(
             label: 'Enable ${contract.faithMode.seasonalLabel}',
             onPressed: _busy
@@ -605,7 +674,11 @@ class _ContractScreenState extends State<ContractScreen> {
           ),
         ],
         if (widget.auditExport != null) ...<Widget>[
-          const SectionHeader('Audit log'),
+          const SectionHeader(
+            'Audit log',
+            icon: CustomIconName.calculator,
+            subtitle: 'Your own record, in full.',
+          ),
           SecondaryButton(
             label: 'Copy audit log JSON',
             onPressed: () async {
@@ -619,7 +692,11 @@ class _ContractScreenState extends State<ContractScreen> {
           ),
         ],
         if (widget.onDeleteAccount != null) ...<Widget>[
-          const SectionHeader('Delete local data'),
+          const SectionHeader(
+            'Delete local data',
+            icon: CustomIconName.shieldPlain,
+            subtitle: 'Permanent. Read first.',
+          ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[

@@ -5,10 +5,12 @@
 /// (directly or through the shared widgets in `widgets.dart`). Change a
 /// token here and every screen changes with it.
 ///
-/// Design language (owner direction 2026-12-24): light, clear, calm.
-/// Near-white background, white cards with soft shadows, black primary
-/// text, grey secondary text, black primary actions. No gradients, no
-/// confetti colors; danger/success stay muted but readable on white.
+/// Design language (owner direction 2026-12-24): white and black,
+/// flat. White ground, hairline rules instead of shadows, black text
+/// and actions, neutral grey only for secondary text and dividers.
+/// Ledger/instrument feel: precise alignment, tabular numerals,
+/// sentence-case labels. No gradients, no decoration; danger, success
+/// and granted-blue appear only where they carry meaning.
 library;
 
 import 'package:flutter/material.dart';
@@ -16,29 +18,29 @@ import 'package:flutter/material.dart';
 /// Color tokens.
 abstract final class AppColors {
   /// App background: near-white.
-  static const Color background = Color(0xFFF7F7F5);
+  static const Color background = Color(0xFFFFFFFF);
 
   /// Card / sheet surface: white.
   static const Color surface = Color(0xFFFFFFFF);
 
   /// Raised surface (inputs, selected chips, progress track).
-  static const Color surfaceRaised = Color(0xFFF0F0EC);
+  static const Color surfaceRaised = Color(0xFFF2F2F2);
 
   /// Hairline borders and dividers: light grey.
-  static const Color border = Color(0xFFE3E3DE);
+  static const Color border = Color(0xFFE4E4E4);
 
   /// Primary text: near-black.
-  static const Color textPrimary = Color(0xFF111111);
+  static const Color textPrimary = Color(0xFF000000);
 
   /// Secondary text: grey, readable on white.
-  static const Color textSecondary = Color(0xFF5C5C58);
+  static const Color textSecondary = Color(0xFF4D4D4D);
 
   /// Muted/tertiary text.
-  static const Color textMuted = Color(0xFF8A8A84);
+  static const Color textMuted = Color(0xFF6B6B6B);
 
   /// The single accent: black (owner asked white/black). Used for
   /// primary actions, selected state, progress.
-  static const Color accent = Color(0xFF111111);
+  static const Color accent = Color(0xFF000000);
 
   /// Text on top of [accent]: white.
   static const Color onAccent = Color(0xFFFFFFFF);
@@ -57,7 +59,8 @@ abstract final class AppColors {
   /// Light danger tint for error banners on white.
   static const Color dangerSurface = Color(0xFFFDECEA);
 
-  /// Soft card shadow color.
+  /// Shadow color. Kept for the rare floating surface; the design
+  /// is flat, so cards and banners use hairlines, not shadows.
   static const Color shadow = Color(0x14000000);
 }
 
@@ -85,19 +88,20 @@ abstract final class AppSpacing {
   static const double huge = 48;
 }
 
-/// Corner-radius tokens: soft, rounded, friendly.
+/// Corner-radius tokens: tight and instrument-like. Radius grows
+/// with the surface; only chips are pills (owner rule).
 abstract final class AppRadii {
-  /// Small controls.
-  static const double sm = 10;
+  /// Small controls and grid cells.
+  static const double sm = 6;
 
   /// Inputs and buttons.
-  static const double md = 14;
+  static const double md = 10;
 
   /// Cards.
-  static const double lg = 18;
+  static const double lg = 12;
 
   /// Sheets and dialogs.
-  static const double xl = 22;
+  static const double xl = 16;
 
   /// Pill chips.
   static const double pill = 999;
@@ -107,24 +111,26 @@ abstract final class AppRadii {
 abstract final class AppType {
   /// Screen titles.
   static const TextStyle title = TextStyle(
-    fontSize: 30,
+    fontSize: 28,
     fontWeight: FontWeight.w700,
     height: 1.15,
+    letterSpacing: -0.5,
     color: AppColors.textPrimary,
   );
 
-  /// Section headers.
+  /// Section headers. Sentence case, semibold, no tracked-out
+  /// capitals: the hairline above the section does the separating.
   static const TextStyle sectionHeader = TextStyle(
-    fontSize: 13,
-    fontWeight: FontWeight.w700,
-    letterSpacing: 1.6,
-    color: AppColors.textMuted,
+    fontSize: 15,
+    fontWeight: FontWeight.w600,
+    height: 1.3,
+    color: AppColors.textPrimary,
   );
 
   /// Bold section title (numbered/icon headers, Nur: main headings
   /// must be bold and eye-catching).
   static const TextStyle sectionTitle = TextStyle(
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: FontWeight.w700,
     height: 1.25,
     color: AppColors.textPrimary,
@@ -163,7 +169,9 @@ abstract final class AppType {
     fontSize: 40,
     fontWeight: FontWeight.w700,
     height: 1.05,
+    letterSpacing: -1,
     color: AppColors.textPrimary,
+    fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
   );
 
   /// Anchor / rule times.
@@ -205,15 +213,30 @@ ThemeData buildAppTheme() {
         color: AppColors.textPrimary,
       ),
     ),
-    navigationBarTheme: const NavigationBarThemeData(
+    navigationBarTheme: NavigationBarThemeData(
       backgroundColor: AppColors.surface,
-      indicatorColor: AppColors.surfaceRaised,
-      labelTextStyle: WidgetStatePropertyAll<TextStyle>(AppType.caption),
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      // No filled indicator pill: selected is black symbol + label,
+      // unselected is grey. Flat, like the rest of the app.
+      indicatorColor: Colors.transparent,
+      height: 68,
+      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+      labelTextStyle: WidgetStateProperty.resolveWith<TextStyle>((
+        Set<WidgetState> states,
+      ) {
+        final bool selected = states.contains(WidgetState.selected);
+        return AppType.caption.copyWith(
+          fontSize: 12,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          color: selected ? AppColors.textPrimary : AppColors.textMuted,
+        );
+      }),
     ),
     dividerTheme: const DividerThemeData(
       color: AppColors.border,
-      thickness: 1,
-      space: 1,
+      thickness: 0.7,
+      space: 0.7,
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -239,19 +262,29 @@ ThemeData buildAppTheme() {
       ),
       contentPadding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.lg,
-        vertical: AppSpacing.lg,
+        vertical: 14,
       ),
     ),
     chipTheme: ChipThemeData(
       backgroundColor: AppColors.surface,
-      selectedColor: AppColors.accent,
+      selectedColor: AppColors.selectedFill,
+      // No tick in a chip, ever (owner rule): fill alone marks it.
+      showCheckmark: false,
       checkmarkColor: AppColors.onAccent,
       side: const BorderSide(color: AppColors.border),
-      labelStyle: AppType.body,
-      secondaryLabelStyle: AppType.body.copyWith(color: AppColors.onAccent),
+      labelStyle: AppType.body.copyWith(
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+      ),
+      secondaryLabelStyle: AppType.body.copyWith(
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        color: AppColors.onAccent,
+      ),
+      // 15px label + 12px vertical padding keeps chips >= 44 tall.
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
+        vertical: AppSpacing.md,
       ),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadii.pill),
@@ -267,8 +300,8 @@ ThemeData buildAppTheme() {
         color: AppColors.onAccent,
         fontWeight: FontWeight.w700,
       ),
-      trackHeight: 6,
-      thumbShape: RoundSliderThumbShape(enabledThumbRadius: 12),
+      trackHeight: 4,
+      thumbShape: RoundSliderThumbShape(enabledThumbRadius: 11),
       overlayShape: RoundSliderOverlayShape(overlayRadius: 22),
       tickMarkShape: RoundSliderTickMarkShape(tickMarkRadius: 2),
       activeTickMarkColor: AppColors.onAccent,

@@ -520,7 +520,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       TextField(
                         decoration: const InputDecoration(
                           hintText: 'Search apps',
-                          prefixIcon: Icon(Icons.search),
+                          prefixIcon: Icon(
+                            Icons.search,
+                            color: AppColors.textMuted,
+                          ),
                         ),
                         onChanged: (String value) {
                           setSheetState(() => query = value);
@@ -560,9 +563,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                           }
                                         });
                                       },
-                                      child: Padding(
+                                      child: Container(
+                                        constraints: const BoxConstraints(
+                                          minHeight: 56,
+                                        ),
                                         padding: const EdgeInsets.symmetric(
                                           vertical: AppSpacing.sm,
+                                        ),
+                                        decoration: const BoxDecoration(
+                                          border: Border(
+                                            bottom: BorderSide(
+                                              color: AppColors.border,
+                                              width: 0.7,
+                                            ),
+                                          ),
                                         ),
                                         child: Row(
                                           children: <Widget>[
@@ -763,7 +777,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 280),
               child: Container(
-                padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+                padding: const EdgeInsets.fromLTRB(8, 2, 2, 2),
                 decoration: BoxDecoration(
                   color: AppColors.selectedFill,
                   borderRadius: BorderRadius.circular(AppRadii.pill),
@@ -780,7 +794,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: AppColors.onAccent,
-                          fontSize: 14.5,
+                          fontSize: 15,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -789,8 +803,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     InkWell(
                       onTap: () => _mutate(() => onRemove(pkg)),
                       customBorder: const CircleBorder(),
-                      child: const Padding(
-                        padding: EdgeInsets.all(6),
+                      // 44px remove target, not just the glyph.
+                      child: const SizedBox(
+                        width: 44,
+                        height: 44,
                         child: Icon(
                           Icons.close,
                           size: 16,
@@ -829,13 +845,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadii.pill),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 5, 16, 5),
+          padding: const EdgeInsets.fromLTRB(6, 6, 16, 6),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 260),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                _appIcon(packageName, size: 30),
+                _appIcon(packageName, size: 32),
                 const SizedBox(width: AppSpacing.sm),
                 Flexible(
                   child: Text(
@@ -1049,7 +1065,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _locationNote = parts.isEmpty
             ? 'Location detected. Check the values below — they lock '
                   'at signing so anchor times cannot be shifted later.'
-            : 'Location detected: ${parts.join(' · ')}. Check the '
+            : 'Location detected: ${parts.join(', ')}. Check the '
                   'values below — they lock at signing so anchor times '
                   'cannot be shifted later.';
       }
@@ -1301,16 +1317,31 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 AppSpacing.huge,
               ),
               children: <Widget>[
-                Text('Step $_step of 4', style: AppType.sectionHeader),
+                Row(
+                  children: <Widget>[
+                    const Expanded(
+                      child: Text('Set up', style: AppType.sectionHeader),
+                    ),
+                    Text(
+                      'Step $_step of 4',
+                      style: AppType.caption.copyWith(
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const <FontFeature>[
+                          FontFeature.tabularFigures(),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: AppSpacing.sm),
                 LinearProgressIndicator(
                   value: _step / 4,
-                  minHeight: 6,
-                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                  minHeight: 4,
+                  borderRadius: BorderRadius.circular(2),
                   backgroundColor: AppColors.surfaceRaised,
                   color: AppColors.accent,
                 ),
-                const SizedBox(height: AppSpacing.lg),
+                const SizedBox(height: AppSpacing.xl),
                 if (_step == 1) ..._stepOne(),
                 if (_step == 2) ..._stepTwo(),
                 if (_step == 3) ..._stepThree(),
@@ -1385,7 +1416,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           locked: true,
           subtitle:
               '${_islamicMethod.label}'
-              '${_hanafiAsr ? ' · Hanafi Asr' : ''}',
+              '${_hanafiAsr ? ', Hanafi Asr' : ''}',
           onTap: () => _openSection(
             icon: CustomIconName.calculator,
             title: 'Calculation method',
@@ -1414,7 +1445,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             : <String>[
                 if (city.isNotEmpty) city,
                 if (timezone.isNotEmpty) timezone,
-              ].join(' · '),
+              ].join(', '),
         onTap: () => _openSection(
           icon: CustomIconName.locationPin,
           title: 'Location & timezone',
@@ -1685,7 +1716,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     Text(
                       'This place is mine',
                       style: TextStyle(
-                        fontSize: 16.5,
+                        fontSize: 16,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -1761,7 +1792,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         subtitle: blockedCount == 0
             ? 'No apps blocked yet'
             : '$blockedCount ${blockedCount == 1 ? 'app' : 'apps'} blocked'
-                  '${_blockShortVideo ? ' · Reels / Shorts blocked' : ''}',
+                  '${_blockShortVideo ? ', Reels / Shorts blocked' : ''}',
         onTap: () => _openSection(
           icon: CustomIconName.lock,
           title: 'Block social / short-form apps',
@@ -1774,7 +1805,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         title: 'Gaming caps',
         subtitle:
             '${formatDurationMinutes(_gamingLimitMinutes)}/day'
-            '${gamingCount == 0 ? '' : ' · $gamingCount gaming ${gamingCount == 1 ? 'app' : 'apps'}'}',
+            '${gamingCount == 0 ? '' : ', $gamingCount gaming ${gamingCount == 1 ? 'app' : 'apps'}'}',
         onTap: () => _openSection(
           icon: CustomIconName.gamepad,
           title: 'Gaming caps',
@@ -1804,7 +1835,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ? 'No silent time'
             : _windowLabel12(_notificationWindows.first) +
                   (_notificationWindows.length > 1
-                      ? ' · +${_notificationWindows.length - 1} more'
+                      ? ', +${_notificationWindows.length - 1} more'
                       : ''),
         onTap: () => _openSection(
           icon: CustomIconName.bellOff,
@@ -1819,7 +1850,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         subtitle: _deepWorkBlocks.isEmpty
             ? 'Not added yet'
             : '${_deepWorkBlocks.length} '
-                  '${_deepWorkBlocks.length == 1 ? 'block' : 'blocks'} · '
+                  '${_deepWorkBlocks.length == 1 ? 'block' : 'blocks'}, '
                   '${formatMinute12(_deepWorkBlocks.first.startMinute)}',
         onTap: () => _openSection(
           icon: CustomIconName.timer,
@@ -1831,7 +1862,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       SettingsRow(
         icon: CustomIconName.shield,
         title: 'Strictness',
-        subtitle: 'Level $_strictness · ${strictnessLabel(_strictness)}',
+        subtitle: 'Level $_strictness, ${strictnessLabel(_strictness)}',
         onTap: () => _openSection(
           icon: CustomIconName.shield,
           title: 'Strictness',
@@ -1916,7 +1947,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                   padding: const EdgeInsets.only(top: 8),
                                   child: Tooltip(
                                     message: title,
-                                    child: CustomIcon(icon, size: 26),
+                                    child: CustomIcon(icon, size: 24),
                                   ),
                                 ),
                                 const SizedBox(width: AppSpacing.md),
@@ -2338,7 +2369,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.lg),
                   decoration: BoxDecoration(
-                    color: AppColors.surfaceRaised,
+                    color: AppColors.surface,
                     borderRadius: BorderRadius.circular(AppRadii.md),
                     border: Border.all(color: AppColors.border),
                   ),
@@ -2352,23 +2383,23 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   ),
                 ),
                 Positioned(
-                  top: -12,
-                  right: -8,
+                  top: -16,
+                  right: -12,
                   child: Material(
                     color: AppColors.danger,
                     shape: const CircleBorder(),
-                    elevation: 2,
+                    elevation: 0,
                     child: InkWell(
                       customBorder: const CircleBorder(),
                       onTap: () {
                         _mutate(() => _notificationWindows.removeAt(i));
                       },
                       child: const SizedBox(
-                        width: 30,
-                        height: 30,
+                        width: 44,
+                        height: 44,
                         child: Icon(
                           Icons.close,
-                          size: 17,
+                          size: 18,
                           color: AppColors.onAccent,
                         ),
                       ),
@@ -2433,7 +2464,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             subtitle:
                 '${formatMinute12(_deepWorkStartMinute)} – '
                 '${formatMinute12(_deepWorkStartMinute + _deepWorkDurationMinutes)}'
-                ' · blocked apps stay blocked this whole time.',
+                ', blocked apps stay blocked this whole time.',
             valueText: formatDurationMinutes(_deepWorkDurationMinutes),
             value: _deepWorkDurationMinutes.toDouble(),
             min: 30,
@@ -2492,8 +2523,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               value:
                   '${formatMinute12(_deepWorkBlocks[i].startMinute)} – '
                   '${formatMinute12(_deepWorkBlocks[i].startMinute + _deepWorkBlocks[i].durationMinutes)}'
-                  ' · ${formatDurationMinutes(_deepWorkBlocks[i].durationMinutes)}',
+                  ', ${formatDurationMinutes(_deepWorkBlocks[i].durationMinutes)}',
               trailing: IconButton(
+                tooltip: 'Remove block',
                 icon: const Icon(Icons.close, color: AppColors.textMuted),
                 onPressed: () {
                   _mutate(() => _deepWorkBlocks.removeAt(i));
@@ -2519,7 +2551,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         columns: 2,
         labels: <String>[
           for (int level = 1; level <= 5; level++)
-            '$level · ${strictnessLabel(level)}',
+            '$level, ${strictnessLabel(level)}',
         ],
         selected: <bool>[
           for (int level = 1; level <= 5; level++) _strictness == level,
@@ -2594,7 +2626,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     bool last = false,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 16),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       decoration: BoxDecoration(
         border: last
             ? null
@@ -2607,7 +2639,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         children: <Widget>[
           Padding(
             padding: const EdgeInsets.only(top: 1),
-            child: CustomIcon(icon, size: 26),
+            child: CustomIcon(icon, size: 24),
           ),
           const SizedBox(width: AppSpacing.lg),
           Expanded(
@@ -2616,16 +2648,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               children: <Widget>[
                 Text(
                   title,
-                  style: AppType.body.copyWith(
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: AppType.body.copyWith(fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 3),
                 Text(
                   body,
                   style: AppType.bodySecondary.copyWith(
-                    fontSize: 13.5,
+                    fontSize: 13,
                     height: 1.45,
                   ),
                 ),
@@ -2663,7 +2692,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           RuleRow(
             label: 'Calculation',
             value:
-                '${contract.islamicMethod.label} · '
+                '${contract.islamicMethod.label}, '
                 'Asr factor ${contract.asrShadowFactor}',
           ),
         RuleRow(
@@ -2672,7 +2701,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               '${contract.startDate.year}-'
               '${contract.startDate.month.toString().padLeft(2, '0')}-'
               '${contract.startDate.day.toString().padLeft(2, '0')}'
-              ' · 90 days',
+              ', 90 days',
         ),
         RuleRow(label: 'Blocked apps', value: _appNames(contract.blockedApps)),
         RuleRow(label: 'Gaming apps', value: _appNames(contract.gamingApps)),
@@ -2683,7 +2712,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         RuleRow(
           label: 'Gaming caps',
           value:
-              '${formatDurationMinutes(contract.gamingLimitMinutes)}/day · '
+              '${formatDurationMinutes(contract.gamingLimitMinutes)}/day, '
               '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week',
         ),
         RuleRow(
@@ -2701,12 +2730,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             value:
                 '${formatMinute12(block.startMinute)} – '
                 '${formatMinute12(block.startMinute + block.durationMinutes)}'
-                ' · ${formatDurationMinutes(block.durationMinutes)}',
+                ', ${formatDurationMinutes(block.durationMinutes)}',
           ),
         RuleRow(
           label: 'Strictness',
           value:
-              '${contract.strictness} · '
+              '${contract.strictness}, '
               '${strictnessLabel(contract.strictness)}',
         ),
         RuleRow(
@@ -2771,14 +2800,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       const Text('Terms & Conditions', style: AppType.sectionTitle),
       const SizedBox(height: AppSpacing.sm),
       const Text(
-        'By signing, you agree: rules can ONLY be tightened, '
-        'NEVER weakened or time-shifted for 90 days. There is no '
+        'By signing, you agree: rules can only be tightened, '
+        'never weakened or time-shifted for 90 days. There is no '
         'pause, skip, freeze or streak reset. Blocked apps, '
         'windows and limits can only become stricter. Emergency '
         'calls, alarms, bank codes and your contacts always work. '
         'Everything stays offline on this phone; clearing storage '
         'or uninstalling removes the contract.',
-        style: AppType.caption,
+        style: AppType.bodySecondary,
       ),
       const SizedBox(height: AppSpacing.lg),
       // Ghost-letter signing (Nur): light grey MILITARY sits in the
@@ -2851,7 +2880,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         borderRadius: BorderRadius.circular(AppRadii.md),
         onTap: () => setState(() => _agreementAccepted = !_agreementAccepted),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
           child: Row(
             children: <Widget>[
               AnimatedContainer(
@@ -2862,7 +2891,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   color: _agreementAccepted
                       ? AppColors.accent
                       : AppColors.surface,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(AppRadii.sm),
                   border: Border.all(
                     color: _agreementAccepted
                         ? AppColors.accent
@@ -2882,7 +2911,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               const Expanded(
                 child: Text(
                   'I accept this agreement',
-                  style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
               ),
             ],
@@ -2899,9 +2928,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             foregroundColor: AppColors.onAccent,
             disabledBackgroundColor: AppColors.surfaceRaised,
             disabledForegroundColor: AppColors.textMuted,
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+            minimumSize: const Size.fromHeight(56),
+            padding: const EdgeInsets.symmetric(vertical: 14),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadii.pill),
+              borderRadius: BorderRadius.circular(AppRadii.md),
             ),
           ),
           child: Row(
@@ -2940,7 +2970,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: filled ? AppColors.surfaceRaised : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AppRadii.sm),
         border: Border.all(
           color: _signPhraseOk
               ? AppColors.success

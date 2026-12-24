@@ -1,11 +1,12 @@
 /// About Military Proton (Nur): what the app is for, how it works,
 /// honest limits, version. Opened from the 'i' button on Today.
 ///
-/// The header blurs as the page scrolls (BackdropFilter strength
-/// grows with scroll offset) and the small title fades in.
+/// Scroll blur header (Nur): the header blurs more as the page
+/// scrolls under it, a hairline appears, and the small title
+/// fades in.
 library;
 
-import 'dart:ui' as ui;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
@@ -57,7 +58,7 @@ class _AboutScreenState extends State<AboutScreen> {
             padding: const EdgeInsets.only(top: 2),
             child: Tooltip(message: title, child: CustomIcon(icon, size: 26)),
           ),
-          const SizedBox(width: AppSpacing.md),
+          const SizedBox(width: AppSpacing.lg),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -81,8 +82,10 @@ class _AboutScreenState extends State<AboutScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // 0 at top -> 1 after 120px of scroll: drives blur + title fade.
+    // 0 at top, 1 after 120px of scroll: blur grows 0 -> 14,
+    // hairline appears, small title fades in.
     final double t = (_offset / 120).clamp(0, 1).toDouble();
+    final double blur = 14 * t;
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -97,13 +100,14 @@ class _AboutScreenState extends State<AboutScreen> {
                 AppSpacing.huge,
               ),
               children: <Widget>[
-                Center(
+                Align(
+                  alignment: Alignment.centerLeft,
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(28),
+                    borderRadius: BorderRadius.circular(12),
                     child: Image.asset(
                       'assets/app_logo.png',
-                      width: 112,
-                      height: 112,
+                      width: 96,
+                      height: 96,
                       fit: BoxFit.cover,
                       errorBuilder:
                           (
@@ -111,13 +115,13 @@ class _AboutScreenState extends State<AboutScreen> {
                             Object error,
                             StackTrace? stack,
                           ) => Container(
-                            width: 112,
-                            height: 112,
+                            width: 96,
+                            height: 96,
                             color: AppColors.selectedFill,
                             child: const Center(
                               child: CustomIcon(
                                 CustomIconName.shield,
-                                size: 56,
+                                size: 48,
                                 color: AppColors.onAccent,
                               ),
                             ),
@@ -126,19 +130,17 @@ class _AboutScreenState extends State<AboutScreen> {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.lg),
-                const Center(child: Text(appName, style: AppType.title)),
+                const Text(appName, style: AppType.title),
                 const SizedBox(height: AppSpacing.sm),
                 const Text(
                   '90 days of military discipline. You sign once, '
-                  'and the rules only ever get tighter — never weaker.',
-                  textAlign: TextAlign.center,
+                  'and the rules only ever get tighter, never weaker.',
                   style: AppType.bodySecondary,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 const Text(
                   'We have no hate for our users. '
                   'We hide nothing from you.',
-                  textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 15,
                     height: 1.45,
@@ -146,18 +148,22 @@ class _AboutScreenState extends State<AboutScreen> {
                     color: AppColors.textPrimary,
                   ),
                 ),
-                const SectionHeader('What this app is for'),
+                const SectionHeader(
+                  'What this app is for',
+                  icon: CustomIconName.info,
+                  subtitle: 'The whole idea, in short.',
+                ),
                 _row(
                   CustomIconName.flag,
                   '90-day contract',
                   'One goal, 90 days. Hard, then Medium, then Normal. '
-                      'A missed day breaks the streak — no freeze, '
+                      'A missed day breaks the streak. No freeze, '
                       'no repair, no reset.',
                 ),
                 _row(
                   CustomIconName.tightenUp,
                   'One-way ratchet',
-                  'After signing, rules can ONLY be tightened, NEVER '
+                  'After signing, rules can only be tightened, never '
                       'weakened or time-shifted. Add blocked apps, '
                       'extend windows, lower gaming time. Nothing '
                       'comes off.',
@@ -197,12 +203,16 @@ class _AboutScreenState extends State<AboutScreen> {
                       'emergency contacts always work. Safety always '
                       'wins over the lock.',
                 ),
-                const SectionHeader('Honest limits'),
+                const SectionHeader(
+                  'Honest limits',
+                  icon: CustomIconName.eye,
+                  subtitle: 'What it cannot do.',
+                ),
                 _row(
                   CustomIconName.eye,
                   'What we cannot stop',
                   'Clearing storage or uninstalling removes the '
-                      'contract — there is no copy anywhere else. '
+                      'contract. There is no copy anywhere else. '
                       'Safe Mode and a second user profile are '
                       'outside any app\'s control.',
                 ),
@@ -214,26 +224,30 @@ class _AboutScreenState extends State<AboutScreen> {
                       'but blocking cannot hold.',
                 ),
                 const SizedBox(height: AppSpacing.xl),
-                const Center(
-                  child: Text(
-                    '$appName · Version 1.0.0',
-                    style: AppType.caption,
-                  ),
-                ),
+                const Text('Version 1.0.0', style: AppType.caption),
               ],
             ),
-            // Scroll-blur header (Nur): content blurs under it as
-            // you scroll; small title fades in.
+            // Scroll blur header (Nur): BackdropFilter blur grows
+            // with scroll, ground deepens, hairline appears,
+            // small title fades in.
             Positioned(
               top: 0,
               left: 0,
               right: 0,
               child: ClipRect(
                 child: BackdropFilter(
-                  filter: ui.ImageFilter.blur(sigmaX: 14 * t, sigmaY: 14 * t),
+                  filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
                   child: Container(
-                    color: AppColors.background.withValues(
-                      alpha: 0.55 + 0.35 * t,
+                    decoration: BoxDecoration(
+                      color: AppColors.background.withValues(
+                        alpha: 0.55 + 0.35 * t,
+                      ),
+                      border: Border(
+                        bottom: BorderSide(
+                          color: AppColors.border.withValues(alpha: t),
+                          width: 0.7,
+                        ),
+                      ),
                     ),
                     padding: const EdgeInsets.fromLTRB(
                       AppSpacing.lg,

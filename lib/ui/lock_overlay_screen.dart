@@ -121,16 +121,20 @@ class _LockOverlayScreenState extends State<LockOverlayScreen> {
                             ),
                           ),
                           const SizedBox(height: AppSpacing.xl),
-                          const Text(appName, style: AppType.sectionHeader),
+                          Text(
+                            appName,
+                            style: AppType.bodySecondary.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                           const SizedBox(height: AppSpacing.md),
                           Text(widget.activeLabel, style: AppType.title),
                           const SizedBox(height: AppSpacing.lg),
                           CountdownText(
                             remaining: _remaining,
                             label: widget.serverVerified
-                                ? 'remaining · verified time'
-                                : 'remaining · local anchored time, '
-                                      'lock holds',
+                                ? 'Remaining. Verified time.'
+                                : 'Remaining. Local time. Lock holds.',
                           ),
                           const SizedBox(height: AppSpacing.lg),
                           const Text(

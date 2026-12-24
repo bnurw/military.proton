@@ -250,7 +250,7 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
     return <Widget>[
       Text(
         _rangeDays == 1 ? 'Top apps today' : 'Screen time per day',
-        style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+        style: AppType.sectionTitle,
       ),
       const SizedBox(height: AppSpacing.md),
       _RangeChips(
@@ -302,6 +302,18 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
             ),
             child: Row(
               children: <Widget>[
+                SizedBox(
+                  width: 28,
+                  child: Text(
+                    '${i + 1}',
+                    style: AppType.bodySecondary.copyWith(
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const <FontFeature>[
+                        FontFeature.tabularFigures(),
+                      ],
+                    ),
+                  ),
+                ),
                 _appIcon(sorted[i].packageName, 44),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
@@ -318,9 +330,9 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
                       ),
                       Text(
                         '${formatDurationMinutes(sorted[i].minutesToday)} '
-                        'today · '
+                        'today, '
                         '${formatDurationMinutes(sorted[i].minutesWeek)} week'
-                        '${sorted[i].isGaming ? ' · gaming' : ''}',
+                        '${sorted[i].isGaming ? ', gaming' : ''}',
                         style: AppType.bodySecondary,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -358,7 +370,7 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
       if (contract.gamingApps.isEmpty) ...<Widget>[
         const Text(
           'No gaming apps categorised yet. Add them from Locked '
-          'Settings — the cap then measures their combined time.',
+          'settings. The cap then measures their combined time.',
           style: AppType.caption,
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -444,46 +456,53 @@ class _RangeChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: AppSpacing.sm,
-      runSpacing: AppSpacing.sm,
+    // Equal cells that never move or resize on tap (Nur), 48 high.
+    return Row(
       children: <Widget>[
-        for (final int days in const <int>[1, 7, 30, 50])
-          Semantics(
-            button: true,
-            selected: rangeDays == days,
-            label: '$days days',
-            child: InkWell(
-              onTap: () => onChanged(days),
-              borderRadius: BorderRadius.circular(AppRadii.pill),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.lg,
-                  vertical: AppSpacing.md,
-                ),
-                decoration: BoxDecoration(
-                  color: rangeDays == days
-                      ? AppColors.selectedFill
-                      : AppColors.surface,
-                  borderRadius: BorderRadius.circular(AppRadii.pill),
-                  border: Border.all(
+        for (final int days in const <int>[1, 7, 30, 50]) ...<Widget>[
+          if (days != 1) const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Semantics(
+              button: true,
+              selected: rangeDays == days,
+              label: '$days days',
+              child: Material(
+                color: rangeDays == days
+                    ? AppColors.selectedFill
+                    : AppColors.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadii.sm),
+                  side: BorderSide(
                     color: rangeDays == days
                         ? AppColors.selectedFill
                         : AppColors.border,
                   ),
                 ),
-                child: Text(
-                  '${days}D',
-                  style: AppType.body.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: rangeDays == days
-                        ? AppColors.onAccent
-                        : AppColors.textPrimary,
+                child: InkWell(
+                  onTap: () => onChanged(days),
+                  borderRadius: BorderRadius.circular(AppRadii.sm),
+                  child: SizedBox(
+                    height: 48,
+                    child: Center(
+                      child: Text(
+                        '${days}D',
+                        style: AppType.body.copyWith(
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const <FontFeature>[
+                            FontFeature.tabularFigures(),
+                          ],
+                          color: rangeDays == days
+                              ? AppColors.onAccent
+                              : AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
+        ],
       ],
     );
   }
@@ -511,6 +530,13 @@ class _DailyBarChart extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        Text(
+          'Highest day: ${formatDurationMinutes(maxMinutes)}',
+          style: AppType.caption.copyWith(
+            fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
         LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             // Bar width follows the real column width: a fixed 8px bar
@@ -540,6 +566,10 @@ class _DailyBarChart extends StatelessWidget {
                                 ),
                                 style: AppType.caption.copyWith(
                                   fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary,
+                                  fontFeatures: const <FontFeature>[
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                                 maxLines: 1,
                               ),
@@ -566,7 +596,7 @@ class _DailyBarChart extends StatelessWidget {
                                   ? AppColors.acceptedBlue
                                   : AppColors.selectedFill,
                               borderRadius: const BorderRadius.vertical(
-                                top: Radius.circular(6),
+                                top: Radius.circular(2),
                               ),
                               border: bars[i].minutes == null
                                   ? Border.all(color: AppColors.border)
@@ -583,7 +613,11 @@ class _DailyBarChart extends StatelessWidget {
                               i % labelEvery == 0 || i == bars.length - 1
                                   ? '${bars[i].date.day}/${bars[i].date.month}'
                                   : '',
-                              style: AppType.caption,
+                              style: AppType.caption.copyWith(
+                                fontFeatures: const <FontFeature>[
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
                               maxLines: 1,
                               softWrap: false,
                             ),
@@ -638,7 +672,7 @@ class _UsageBarChart extends StatelessWidget {
       height: height,
       decoration: BoxDecoration(
         color: color,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(2)),
       ),
     );
     return Column(
@@ -653,7 +687,10 @@ class _UsageBarChart extends StatelessWidget {
               Container(
                 width: 10,
                 height: 10,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
               const SizedBox(width: AppSpacing.xs),
               Text(label, style: AppType.caption),
@@ -690,6 +727,10 @@ class _UsageBarChart extends StatelessWidget {
                                 ),
                                 style: AppType.caption.copyWith(
                                   fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary,
+                                  fontFeatures: const <FontFeature>[
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                                 maxLines: 1,
                               ),
@@ -849,7 +890,7 @@ class _AppUsagePageState extends State<_AppUsagePage> {
                           if (entry.isGaming) 'Gaming app',
                           if (isBlocked) 'Blocked app',
                           if (!entry.isGaming && !isBlocked) 'Normal app',
-                        ].join(' · '),
+                        ].join(', '),
                         style: AppType.bodySecondary,
                       ),
                     ],
@@ -860,14 +901,18 @@ class _AppUsagePageState extends State<_AppUsagePage> {
             const SizedBox(height: AppSpacing.xl),
             Row(
               children: <Widget>[
-                stat(entry.minutesToday, 'today'),
+                stat(entry.minutesToday, 'Today'),
                 const SizedBox(width: AppSpacing.lg),
                 Container(width: 0.7, height: 64, color: AppColors.border),
                 const SizedBox(width: AppSpacing.lg),
-                stat(entry.minutesWeek, 'this week'),
+                stat(entry.minutesWeek, 'This week'),
               ],
             ),
-            const SectionHeader('Graph'),
+            const SectionHeader(
+              'Graph',
+              icon: CustomIconName.chart,
+              subtitle: '1D, 7D, 30D or 50D.',
+            ),
             _RangeChips(
               rangeDays: _rangeDays,
               onChanged: (int days) => setState(() => _rangeDays = days),
@@ -956,10 +1001,10 @@ class _GraphBar extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xs),
           ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadii.pill),
+            borderRadius: BorderRadius.circular(2),
             child: LinearProgressIndicator(
               value: fraction.clamp(0, 1).toDouble(),
-              minHeight: 12,
+              minHeight: 8,
               backgroundColor: AppColors.surfaceRaised,
               color: color,
             ),

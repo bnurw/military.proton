@@ -52,10 +52,10 @@ void main() {
       // White status/navigation bars with dark icons, like the app (Nur).
       SystemChrome.setSystemUIOverlayStyle(
         const SystemUiOverlayStyle(
-          statusBarColor: Color(0xFFF7F7F5),
+          statusBarColor: Color(0xFFFFFFFF),
           statusBarIconBrightness: Brightness.dark,
           statusBarBrightness: Brightness.light,
-          systemNavigationBarColor: Color(0xFFF7F7F5),
+          systemNavigationBarColor: Color(0xFFFFFFFF),
           systemNavigationBarIconBrightness: Brightness.dark,
         ),
       );
@@ -1038,29 +1038,56 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
           ],
         ),
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (int index) {
-          setState(() => _tab = index);
-        },
-        destinations: const <NavigationDestination>[
-          NavigationDestination(
-            icon: CustomIcon(CustomIconName.calendar, size: 24),
-            label: 'Today',
-          ),
-          NavigationDestination(
-            icon: CustomIcon(CustomIconName.chart, size: 24),
-            label: 'Analytics',
-          ),
-          NavigationDestination(
-            icon: CustomIcon(CustomIconName.lock, size: 24),
-            label: 'Locked',
-          ),
-          NavigationDestination(
-            icon: CustomIcon(CustomIconName.shield, size: 24),
-            label: 'Blocker',
-          ),
-        ],
+      // Hairline above the bar; selected is black, the rest grey.
+      // No indicator pill, no shadow: flat like every other surface.
+      bottomNavigationBar: DecoratedBox(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: AppColors.border, width: 0.7)),
+        ),
+        child: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: (int index) {
+            setState(() => _tab = index);
+          },
+          destinations: const <NavigationDestination>[
+            NavigationDestination(
+              icon: CustomIcon(
+                CustomIconName.calendar,
+                size: 24,
+                color: AppColors.textMuted,
+              ),
+              selectedIcon: CustomIcon(CustomIconName.calendar, size: 24),
+              label: 'Today',
+            ),
+            NavigationDestination(
+              icon: CustomIcon(
+                CustomIconName.chart,
+                size: 24,
+                color: AppColors.textMuted,
+              ),
+              selectedIcon: CustomIcon(CustomIconName.chart, size: 24),
+              label: 'Analytics',
+            ),
+            NavigationDestination(
+              icon: CustomIcon(
+                CustomIconName.lock,
+                size: 24,
+                color: AppColors.textMuted,
+              ),
+              selectedIcon: CustomIcon(CustomIconName.lock, size: 24),
+              label: 'Locked',
+            ),
+            NavigationDestination(
+              icon: CustomIcon(
+                CustomIconName.shield,
+                size: 24,
+                color: AppColors.textMuted,
+              ),
+              selectedIcon: CustomIcon(CustomIconName.shield, size: 24),
+              label: 'Blocker',
+            ),
+          ],
+        ),
       ),
     );
   }

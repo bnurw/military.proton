@@ -15,10 +15,10 @@ import '../domain/progress.dart';
 import 'custom_icons.dart';
 import 'tokens.dart';
 
-/// Section header. Plain form: small uppercase label (other screens).
-/// With [number]/[icon]/[subtitle]: bold title with a black number
-/// circle and/or icon tile and a one-line plain explanation, so each
-/// section is obvious at a glance (Nur).
+/// Section header. Plain form: sentence-case semibold label under a
+/// hairline rule, ledger style. With [number]/[icon]/[subtitle]:
+/// symbol first, then bold title and a one-line plain explanation,
+/// so each section is obvious at a glance (Nur).
 class SectionHeader extends StatelessWidget {
   /// Creates a section header.
   const SectionHeader(
@@ -30,10 +30,10 @@ class SectionHeader extends StatelessWidget {
     this.locked = false,
   });
 
-  /// Header text. Uppercase only in the plain form.
+  /// Header text, sentence case as passed.
   final String text;
 
-  /// Optional step number shown in a black circle.
+  /// Optional step number, shown as a tabular figure before the title.
   final int? number;
 
   /// Optional icon shown in a light rounded tile.
@@ -48,27 +48,43 @@ class SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (number == null && icon == null && subtitle == null) {
-      return Padding(
+      return Container(
+        margin: const EdgeInsets.only(top: AppSpacing.xl),
         padding: const EdgeInsets.only(
-          top: AppSpacing.xl,
-          bottom: AppSpacing.md,
-          left: AppSpacing.xs,
+          top: AppSpacing.lg,
+          bottom: AppSpacing.sm,
         ),
-        child: Text(text.toUpperCase(), style: AppType.sectionHeader),
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: AppColors.border, width: 0.7)),
+        ),
+        child: Text(text, style: AppType.sectionHeader),
       );
     }
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.xl, bottom: AppSpacing.md),
       child: Row(
         children: <Widget>[
+          if (number != null) ...<Widget>[
+            SizedBox(
+              width: 28,
+              child: Text(
+                '$number.',
+                style: AppType.sectionTitle.copyWith(
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
+                ),
+              ),
+            ),
+          ],
           if (icon != null) ...<Widget>[
             Tooltip(
               message: text,
               // Plain outline icon, no tile (Imishong Settings style).
-              child: CustomIcon(icon!, size: 26),
+              child: CustomIcon(icon!, size: 24),
             ),
+            const SizedBox(width: AppSpacing.md),
           ],
-          const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -137,7 +153,7 @@ class SettingsRow extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 18),
+          padding: const EdgeInsets.symmetric(vertical: 14),
           decoration: BoxDecoration(
             border: last
                 ? null
@@ -147,7 +163,7 @@ class SettingsRow extends StatelessWidget {
           ),
           child: Row(
             children: <Widget>[
-              Tooltip(message: title, child: CustomIcon(icon, size: 26)),
+              Tooltip(message: title, child: CustomIcon(icon, size: 24)),
               const SizedBox(width: AppSpacing.lg),
               Expanded(
                 child: Column(
@@ -159,7 +175,6 @@ class SettingsRow extends StatelessWidget {
                           child: Text(
                             title,
                             style: AppType.body.copyWith(
-                              fontSize: 16.5,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -176,7 +191,7 @@ class SettingsRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppType.bodySecondary.copyWith(
-                        fontSize: 13.5,
+                        fontSize: 13,
                         height: 1.4,
                       ),
                     ),
@@ -186,7 +201,7 @@ class SettingsRow extends StatelessWidget {
               const SizedBox(width: AppSpacing.sm),
               const CustomIcon(
                 CustomIconName.chevronRight,
-                size: 20,
+                size: 18,
                 color: AppColors.textMuted,
               ),
             ],
@@ -262,7 +277,7 @@ class DetailPage extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 8),
                     child: Tooltip(
                       message: title,
-                      child: CustomIcon(icon, size: 26),
+                      child: CustomIcon(icon, size: 24),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -300,7 +315,8 @@ class DetailPage extends StatelessWidget {
   }
 }
 
-/// A bordered surface card grouping related rows.
+/// A flat bordered surface grouping related rows. Hairline only,
+/// no shadow: separation comes from the rule, not elevation.
 class AppCard extends StatelessWidget {
   /// Creates a card around [child].
   const AppCard({required this.child, super.key, this.padding});
@@ -314,18 +330,11 @@ class AppCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: padding ?? const EdgeInsets.all(AppSpacing.xl),
+      padding: padding ?? const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadii.lg),
         border: Border.all(color: AppColors.border),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: AppColors.shadow,
-            blurRadius: 16,
-            offset: Offset(0, 4),
-          ),
-        ],
       ),
       child: child,
     );
@@ -371,16 +380,25 @@ class RuleRow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(label, style: AppType.caption),
-          const SizedBox(height: 3),
+          Text(
+            label,
+            style: AppType.bodySecondary.copyWith(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 2),
           Row(
             children: <Widget>[
               Expanded(
                 child: Text(
                   value,
-                  style: valueColor == null
-                      ? AppType.body
-                      : AppType.body.copyWith(color: valueColor),
+                  style: AppType.body.copyWith(
+                    color: valueColor,
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
+                  ),
                 ),
               ),
               if (trailing != null) ...<Widget>[
@@ -425,9 +443,10 @@ class PrimaryButton extends StatelessWidget {
           foregroundColor: AppColors.onAccent,
           disabledBackgroundColor: AppColors.surfaceRaised,
           disabledForegroundColor: AppColors.textMuted,
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+          minimumSize: const Size.fromHeight(52),
+          padding: const EdgeInsets.symmetric(vertical: 14),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.pill),
+            borderRadius: BorderRadius.circular(AppRadii.md),
           ),
         ),
         child: busy
@@ -475,9 +494,10 @@ class SecondaryButton extends StatelessWidget {
           foregroundColor: AppColors.textPrimary,
           backgroundColor: AppColors.surface,
           side: const BorderSide(color: AppColors.border),
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+          minimumSize: const Size.fromHeight(52),
+          padding: const EdgeInsets.symmetric(vertical: 14),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.pill),
+            borderRadius: BorderRadius.circular(AppRadii.md),
           ),
         ),
         child: Row(
@@ -592,11 +612,11 @@ class _AppTextFieldState extends State<AppTextField> {
           obscureText: widget.obscureText,
           maxLength: widget.maxLength,
           onChanged: widget.onChanged,
-          style: AppType.body.copyWith(fontSize: 14.5, height: 1.35),
+          style: AppType.body.copyWith(fontSize: 15, height: 1.35),
           decoration: InputDecoration(
             labelText: widget.label,
             hintText: widget.hint,
-            hintStyle: AppType.bodySecondary.copyWith(fontSize: 14.5),
+            hintStyle: AppType.bodySecondary.copyWith(fontSize: 15),
             helperText: widget.helperText,
             helperMaxLines: 2,
             helperStyle: AppType.caption,
@@ -604,7 +624,7 @@ class _AppTextFieldState extends State<AppTextField> {
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 14,
-              vertical: 12,
+              vertical: 13,
             ),
           ),
         ),
@@ -650,8 +670,9 @@ class TimePickerRow extends StatelessWidget {
     return InkWell(
       onTap: () => _pick(context),
       borderRadius: BorderRadius.circular(AppRadii.md),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 56),
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
         child: Row(
           children: <Widget>[
             Expanded(
@@ -668,18 +689,18 @@ class TimePickerRow extends StatelessWidget {
             ),
             Container(
               padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.lg,
-                vertical: AppSpacing.md,
+                horizontal: AppSpacing.md,
+                vertical: 10,
               ),
               decoration: BoxDecoration(
                 color: AppColors.surfaceRaised,
-                borderRadius: BorderRadius.circular(AppRadii.pill),
+                borderRadius: BorderRadius.circular(AppRadii.md),
                 border: Border.all(color: AppColors.border),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  const CustomIcon(CustomIconName.clock, size: 20),
+                  const CustomIcon(CustomIconName.clock, size: 18),
                   const SizedBox(width: AppSpacing.sm),
                   Text(formatMinute12(minuteOfDay), style: AppType.time),
                 ],
@@ -735,7 +756,7 @@ class _CompactTimeDialogState extends State<_CompactTimeDialog> {
   /// Hour first, then minute on the same face.
   Widget _clockFace() {
     const double size = 248;
-    const double radius = 96;
+    const double radius = 94;
     final List<int> values = _pickingMinute
         ? <int>[for (int m = 0; m < 60; m += 5) m]
         : <int>[12, for (int h = 1; h <= 11; h++) h];
@@ -780,8 +801,8 @@ class _CompactTimeDialogState extends State<_CompactTimeDialog> {
                   });
                 },
                 child: Container(
-                  width: 42,
-                  height: 42,
+                  width: 44,
+                  height: 44,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: selectedValue == values[i]
@@ -795,6 +816,9 @@ class _CompactTimeDialogState extends State<_CompactTimeDialog> {
                         : '${values[i]}',
                     style: AppType.body.copyWith(
                       fontWeight: FontWeight.w600,
+                      fontFeatures: const <FontFeature>[
+                        FontFeature.tabularFigures(),
+                      ],
                       color: selectedValue == values[i]
                           ? AppColors.onAccent
                           : AppColors.textPrimary,
@@ -954,58 +978,65 @@ class ToggleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppColors.border, width: 0.7)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          if (icon != null) ...<Widget>[
-            Tooltip(
-              message: label,
-              // Plain outline icon, no tile (Imishong Settings style):
-              // black when on (lock closed), grey when off (lock open).
-              child: Padding(
-                padding: const EdgeInsets.only(top: 1),
-                child: CustomIcon(
-                  value ? icon! : (offIcon ?? icon!),
-                  size: 26,
-                  color: value
-                      ? AppColors.textPrimary
-                      : AppColors.textSecondary,
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.lg),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  label,
-                  style: AppType.body.copyWith(
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (subtitle != null) ...<Widget>[
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle!,
-                    style: AppType.bodySecondary.copyWith(
-                      fontSize: 13.5,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-              ],
+    // Whole row toggles, not just the switch: one 56px target.
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onChanged == null ? null : () => onChanged!(!value),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+          decoration: const BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: AppColors.border, width: 0.7),
             ),
           ),
-          Switch(value: value, onChanged: onChanged),
-        ],
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              if (icon != null) ...<Widget>[
+                Tooltip(
+                  message: label,
+                  // Plain outline icon, no tile (Imishong Settings
+                  // style): black when on, grey when off.
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: CustomIcon(
+                      value ? icon! : (offIcon ?? icon!),
+                      size: 24,
+                      color: value
+                          ? AppColors.textPrimary
+                          : AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.lg),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      label,
+                      style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    if (subtitle != null) ...<Widget>[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle!,
+                        style: AppType.bodySecondary.copyWith(
+                          fontSize: 13,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Switch(value: value, onChanged: onChanged),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1053,7 +1084,7 @@ class FixedSelectGrid extends StatelessWidget {
             for (int i = 0; i < labels.length; i++)
               SizedBox(
                 width: cellWidth,
-                height: 46,
+                height: 48,
                 child: Semantics(
                   button: true,
                   selected: selected[i],
@@ -1208,17 +1239,19 @@ class ValueSliderRow extends StatelessWidget {
     }
   }
 
-  Widget _stepButton(IconData icon, double delta, bool enabled) {
+  Widget _stepButton(bool isPlus, double delta, bool enabled) {
+    final Color color = enabled ? AppColors.textPrimary : AppColors.textMuted;
     return IconButton(
       onPressed: enabled ? () => _move(delta) : null,
-      icon: Icon(icon, size: 20),
-      color: AppColors.textPrimary,
-      disabledColor: AppColors.textMuted,
+      tooltip: isPlus ? 'Increase' : 'Decrease',
+      icon: isPlus
+          ? CustomIcon(CustomIconName.plus, size: 20, color: color)
+          : Container(width: 16, height: 2, color: color),
       style: IconButton.styleFrom(
         backgroundColor: AppColors.surface,
         side: const BorderSide(color: AppColors.border),
         shape: const CircleBorder(),
-        minimumSize: const Size(40, 40),
+        minimumSize: const Size(44, 44),
         padding: EdgeInsets.zero,
       ),
     );
@@ -1233,14 +1266,17 @@ class ValueSliderRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Expanded(
-              crossAxisAlignment: CrossAxisAlignment.start,
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
                     label,
                     style: AppType.body.copyWith(fontWeight: FontWeight.w600),
                   ),
-                  if (subtitle != null) Text(subtitle!, style: AppType.caption),
+                  if (subtitle != null) ...<Widget>[
+                    const SizedBox(height: 2),
+                    Text(subtitle!, style: AppType.caption),
+                  ],
                 ],
               ),
             ),
@@ -1251,7 +1287,7 @@ class ValueSliderRow extends StatelessWidget {
         const SizedBox(height: AppSpacing.sm),
         Row(
           children: <Widget>[
-            _stepButton(Icons.remove, -step, value > min),
+            _stepButton(false, -step, value > min),
             Expanded(
               child: Slider(
                 value: value.clamp(min, max).toDouble(),
@@ -1262,7 +1298,7 @@ class ValueSliderRow extends StatelessWidget {
                 onChanged: onChanged,
               ),
             ),
-            _stepButton(Icons.add, step, value < max),
+            _stepButton(true, step, value < max),
           ],
         ),
       ],
@@ -1272,7 +1308,7 @@ class ValueSliderRow extends StatelessWidget {
 
 /// A calm inline error / rejection banner. No animation, no drama.
 class ErrorBanner extends StatelessWidget {
-  /// Creates a small premium floating error pill.
+  /// Creates a flat error banner. No shadow, no pill.
   const ErrorBanner(this.message, {super.key});
 
   /// Message text.
@@ -1288,14 +1324,7 @@ class ErrorBanner extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: AppColors.selectedFill,
-        borderRadius: BorderRadius.circular(AppRadii.pill),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: AppColors.shadow,
-            blurRadius: 18,
-            offset: Offset(0, 6),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(AppRadii.md),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1307,7 +1336,7 @@ class ErrorBanner extends StatelessWidget {
               message,
               style: const TextStyle(
                 color: AppColors.onAccent,
-                fontSize: 13.5,
+                fontSize: 14,
                 height: 1.35,
                 fontWeight: FontWeight.w500,
               ),
@@ -1369,22 +1398,26 @@ class CapMeter extends StatelessWidget {
                   Expanded(child: Text(label, style: AppType.bodySecondary)),
                   Text(
                     capMinutes <= 0
-                        ? '${formatDurationMinutes(shown)} · blocked'
+                        ? '${formatDurationMinutes(shown)}, blocked'
                         : '${formatDurationMinutes(shown)} / '
                               '${formatDurationMinutes(capMinutes)}',
                     style: AppType.body.copyWith(
+                      fontSize: 14,
                       color: overCap ? AppColors.danger : AppColors.textPrimary,
                       fontWeight: FontWeight.w600,
+                      fontFeatures: const <FontFeature>[
+                        FontFeature.tabularFigures(),
+                      ],
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: AppSpacing.sm),
               ClipRRect(
-                borderRadius: BorderRadius.circular(AppRadii.pill),
+                borderRadius: BorderRadius.circular(2),
                 child: LinearProgressIndicator(
                   value: fraction,
-                  minHeight: 6,
+                  minHeight: 4,
                   backgroundColor: AppColors.surfaceRaised,
                   color: overCap ? AppColors.danger : AppColors.accent,
                 ),
@@ -1449,6 +1482,7 @@ class ProgressGridCell extends StatelessWidget {
         style: AppType.caption.copyWith(
           color: foreground,
           fontWeight: FontWeight.w700,
+          fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
         ),
       ),
     );
@@ -1482,7 +1516,13 @@ class PhaseProgressBar extends StatelessWidget {
               ),
               Text(
                 '${progress.completedDays} / 30 completed',
-                style: AppType.body,
+                style: AppType.body.copyWith(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
+                ),
               ),
             ],
           ),

@@ -156,7 +156,11 @@ class _BlockerScreenState extends State<BlockerScreen>
               radius: 24,
               backgroundColor: on ? AppColors.acceptedBlue : AppColors.danger,
               child: on
-                  ? const Icon(Icons.check, size: 24, color: AppColors.onAccent)
+                  ? const CustomIcon(
+                      CustomIconName.shieldCheck,
+                      size: 24,
+                      color: AppColors.onAccent,
+                    )
                   : const CustomIcon(
                       CustomIconName.lock,
                       color: AppColors.onAccent,
@@ -174,13 +178,13 @@ class _BlockerScreenState extends State<BlockerScreen>
     final DisciplineContract contract = widget.contract;
     return ListView(
       padding: const EdgeInsets.fromLTRB(
-        AppSpacing.xl,
         AppSpacing.lg,
-        AppSpacing.xl,
+        AppSpacing.lg,
+        AppSpacing.lg,
         AppSpacing.lg,
       ),
       children: <Widget>[
-        const Text('Blocker', style: AppType.sectionTitle),
+        const Text('Blocker', style: AppType.title),
         const SizedBox(height: AppSpacing.sm),
         const Text(
           'Blocking is enforced by the native layer, even when this '
@@ -193,7 +197,11 @@ class _BlockerScreenState extends State<BlockerScreen>
           const SizedBox(height: AppSpacing.lg),
           ErrorBanner(_error!),
         ],
-        const SectionHeader('Enforcement state'),
+        const SectionHeader(
+          'Enforcement state',
+          icon: CustomIconName.shieldCheck,
+          subtitle: 'Live from the phone blocker.',
+        ),
         if (status == null)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
@@ -218,7 +226,11 @@ class _BlockerScreenState extends State<BlockerScreen>
           // Exact alarms / Notifications live once, under
           // Permissions below — not repeated here.
         ],
-        const SectionHeader('Permissions'),
+        const SectionHeader(
+          'Permissions',
+          icon: CustomIconName.lock,
+          subtitle: 'Blue is granted. Red needs action.',
+        ),
         PermissionSetup(platform: widget.platform),
         const SizedBox(height: AppSpacing.md),
         PrimaryButton(
@@ -226,7 +238,11 @@ class _BlockerScreenState extends State<BlockerScreen>
           busy: _busy,
           onPressed: _sync,
         ),
-        const SectionHeader('Enforced rules'),
+        const SectionHeader(
+          'Enforced rules',
+          icon: CustomIconName.shieldPlain,
+          subtitle: 'From your signed contract.',
+        ),
         Column(
           children: <Widget>[
             RuleRow(
@@ -240,8 +256,10 @@ class _BlockerScreenState extends State<BlockerScreen>
             RuleRow(
               label: 'Gaming caps',
               value:
-                  '${formatDurationMinutes(contract.gamingLimitMinutes)}/day · '
-                  '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week',
+                  '${formatDurationMinutes(contract.gamingLimitMinutes)} '
+                  'a day, '
+                  '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)} '
+                  'a week',
             ),
             RuleRow(
               label: 'Short-video block',

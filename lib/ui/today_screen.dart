@@ -192,11 +192,17 @@ class _TodayScreenState extends State<TodayScreen> {
         : _untilMinute(morningEnd);
 
     return ListView(
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      // Same 24px ledger margin as onboarding and detail pages.
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.md,
+        AppSpacing.xl,
+        AppSpacing.huge,
+      ),
       children: <Widget>[
         Row(
           children: <Widget>[
-            const Expanded(child: Text('Today', style: AppType.sectionTitle)),
+            const Expanded(child: Text('Today', style: AppType.title)),
             Tooltip(
               message: 'About',
               child: Material(
@@ -214,8 +220,8 @@ class _TodayScreenState extends State<TodayScreen> {
                     );
                   },
                   child: const SizedBox(
-                    width: 40,
-                    height: 40,
+                    width: 44,
+                    height: 44,
                     child: Center(
                       child: CustomIcon(CustomIconName.info, size: 22),
                     ),
@@ -225,22 +231,21 @@ class _TodayScreenState extends State<TodayScreen> {
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.xs),
+        const SizedBox(height: AppSpacing.sm),
         Text(
           contract.goal,
-          style: AppType.body.copyWith(
-            fontSize: 17,
-            fontWeight: FontWeight.w600,
-          ),
+          style: AppType.body.copyWith(fontWeight: FontWeight.w600),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
         const SizedBox(height: 2),
         Text(
-          '${contract.faithMode.label} · '
-          'Strictness ${contract.strictness}'
-          '${widget.serverVerified ? ' · verified time' : ' · local time'}',
-          style: AppType.bodySecondary,
+          '${contract.faithMode.label}, '
+          'strictness ${contract.strictness}, '
+          '${widget.serverVerified ? 'verified time' : 'local time'}',
+          style: AppType.caption.copyWith(
+            fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+          ),
         ),
         if (widget.timeWarning != null) ...<Widget>[
           const SizedBox(height: AppSpacing.md),
@@ -255,10 +260,10 @@ class _TodayScreenState extends State<TodayScreen> {
               Expanded(
                 child: Text(
                   morningLock && activeDeepWork == null
-                      ? '${_dayPartLabel(morningStart)} lock · '
+                      ? '${_dayPartLabel(morningStart)} lock, '
                             '${formatMinute12(morningStart)} – '
                             '${formatMinute12(morningEnd)}'
-                      : 'Locked now · $lockLabel',
+                      : 'Locked now: $lockLabel',
                   style: AppType.body.copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
@@ -285,8 +290,8 @@ class _TodayScreenState extends State<TodayScreen> {
             icon: CustomIconName.lock,
             title: 'Custom lock',
             subtitle: _customLockRemaining > Duration.zero
-                ? 'Locked · ${_customLockRemaining.inMinutes + 1} min left · '
-                      'emergency calls only'
+                ? 'Locked, ${_customLockRemaining.inMinutes + 1} min left. '
+                      'Emergency calls only.'
                 : 'Lock everything except emergency calls',
             onTap: _openCustomLock,
           ),
@@ -305,12 +310,12 @@ class _TodayScreenState extends State<TodayScreen> {
                   ),
                   const Text(
                     'of $contractLengthDays days',
-                    style: AppType.bodySecondary,
+                    style: AppType.caption,
                   ),
                 ],
               ),
             ),
-            Container(width: 0.7, height: 64, color: AppColors.border),
+            Container(width: 0.7, height: 58, color: AppColors.border),
             const SizedBox(width: AppSpacing.lg),
             Expanded(
               child: Column(
@@ -320,7 +325,7 @@ class _TodayScreenState extends State<TodayScreen> {
                     '${widget.streak.currentStreak}',
                     style: AppType.numeral,
                   ),
-                  const Text('day streak', style: AppType.bodySecondary),
+                  const Text('day streak', style: AppType.caption),
                 ],
               ),
             ),
@@ -339,17 +344,14 @@ class _TodayScreenState extends State<TodayScreen> {
           const SectionHeader('Deep work — single task'),
           Text(
             activeDeepWork.label,
-            style: AppType.body.copyWith(
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-            ),
+            style: AppType.body.copyWith(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: AppSpacing.sm),
           CountdownText(
             remaining: _untilMinute(activeDeepWork.endMinute),
             label:
-                'until ${formatMinute12(activeDeepWork.endMinute)} · '
-                'one task, nothing else',
+                'until ${formatMinute12(activeDeepWork.endMinute)}. '
+                'One task, nothing else.',
           ),
         ] else if (next != null) ...<Widget>[
           const SectionHeader('Next anchor'),
@@ -383,7 +385,7 @@ class _TodayScreenState extends State<TodayScreen> {
             timeLabel: formatMinute12(block.startMinute),
             label: block.label,
             note:
-                'Deep work · ${formatDurationMinutes(block.durationMinutes)} · '
+                'Deep work, ${formatDurationMinutes(block.durationMinutes)}, '
                 'anchored, cannot move',
             completed: widget.completedAnchorIds.contains(
               'deep_work:${block.label}',
@@ -403,7 +405,7 @@ class _TodayScreenState extends State<TodayScreen> {
           Text(
             schedule.flags
                 .map((String flag) => flag.replaceAll('_', ' '))
-                .join(' · '),
+                .join(', '),
             style: AppType.caption,
           ),
         ],
@@ -412,7 +414,7 @@ class _TodayScreenState extends State<TodayScreen> {
         RuleRow(
           label: 'Gaming cap',
           value:
-              '${formatDurationMinutes(contract.gamingLimitMinutes)}/day · '
+              '${formatDurationMinutes(contract.gamingLimitMinutes)}/day, '
               '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week',
         ),
         RuleRow(
@@ -424,7 +426,6 @@ class _TodayScreenState extends State<TodayScreen> {
           value:
               '${formatDurationMinutes(contract.notificationBlockedMinutes)}/day',
         ),
-        const SizedBox(height: AppSpacing.huge),
       ],
     );
   }
@@ -443,6 +444,7 @@ class _WarningRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
         decoration: const BoxDecoration(
           border: Border(
@@ -511,6 +513,7 @@ class _ChecklistRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
+      constraints: const BoxConstraints(minHeight: 56),
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.border, width: 0.7)),
@@ -518,7 +521,14 @@ class _ChecklistRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          SizedBox(width: 86, child: Text(timeLabel, style: AppType.time)),
+          // Fixed time column: every row's label starts on one line.
+          SizedBox(
+            width: 84,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Text(timeLabel, style: AppType.time),
+            ),
+          ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -526,46 +536,68 @@ class _ChecklistRow extends StatelessWidget {
                 Text(
                   label,
                   style: completed
-                      ? AppType.body.copyWith(color: AppColors.success)
+                      ? AppType.body.copyWith(
+                          color: AppColors.success,
+                          fontWeight: FontWeight.w600,
+                        )
                       : AppType.body,
                 ),
-                if (note.isNotEmpty) Text(note, style: AppType.caption),
+                if (note.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 2),
+                  Text(note, style: AppType.caption),
+                ],
               ],
             ),
           ),
+          // Fixed status column so Done / Later / Missed align.
           if (completed)
-            const Icon(
-              Icons.check,
-              color: AppColors.success,
-              size: AppSpacing.xl,
-            )
-          else if (gate.allowed)
-            FilledButton(
-              onPressed: onComplete,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.accent,
-                foregroundColor: AppColors.onAccent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppRadii.pill),
+            const SizedBox(
+              width: 72,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Icon(
+                  Icons.check,
+                  color: AppColors.success,
+                  size: AppSpacing.xl,
                 ),
               ),
-              child: const Text('Done'),
+            )
+          else if (gate.allowed)
+            SizedBox(
+              width: 72,
+              child: FilledButton(
+                onPressed: onComplete,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.accent,
+                  foregroundColor: AppColors.onAccent,
+                  minimumSize: const Size(72, 44),
+                  padding: EdgeInsets.zero,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadii.md),
+                  ),
+                ),
+                child: const Text('Done'),
+              ),
             )
           else
-            Text(
-              gate.reason.contains('missed') ||
-                      gate.reason.contains('passed') ||
-                      gate.reason.contains('over')
-                  ? 'Missed'
-                  : 'Later',
-              style: AppType.caption.copyWith(
-                color:
-                    gate.reason.contains('missed') ||
+            SizedBox(
+              width: 72,
+              child: Text(
+                gate.reason.contains('missed') ||
                         gate.reason.contains('passed') ||
                         gate.reason.contains('over')
-                    ? AppColors.danger
-                    : AppColors.textMuted,
-                fontWeight: FontWeight.w600,
+                    ? 'Missed'
+                    : 'Later',
+                textAlign: TextAlign.right,
+                style: AppType.caption.copyWith(
+                  color:
+                      gate.reason.contains('missed') ||
+                          gate.reason.contains('passed') ||
+                          gate.reason.contains('over')
+                      ? AppColors.danger
+                      : AppColors.textMuted,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
         ],
@@ -640,21 +672,20 @@ class _CustomLockPageState extends State<_CustomLockPage> {
       title: 'Custom lock',
       subtitle: 'Everything locked. Emergency calls only.',
       children: <Widget>[
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: <Widget>[
+        FixedSelectGrid(
+          columns: 4,
+          labels: <String>[
             for (final int m in <int>[15, 30, 60, 120])
-              ChoiceChip(
-                label: Text(formatDurationMinutes(m)),
-                selected: _minutes == m && _custom.text.trim().isEmpty,
-                showCheckmark: false,
-                onSelected: (_) => setState(() {
-                  _minutes = m;
-                  _custom.clear();
-                }),
-              ),
+              formatDurationMinutes(m),
           ],
+          selected: <bool>[
+            for (final int m in <int>[15, 30, 60, 120])
+              _minutes == m && _custom.text.trim().isEmpty,
+          ],
+          onTap: (int index) => setState(() {
+            _minutes = <int>[15, 30, 60, 120][index];
+            _custom.clear();
+          }),
         ),
         const SizedBox(height: AppSpacing.lg),
         AppTextField(
