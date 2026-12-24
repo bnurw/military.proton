@@ -1023,7 +1023,7 @@ class ValueSliderRow extends StatelessWidget {
 
 /// A calm inline error / rejection banner. No animation, no drama.
 class ErrorBanner extends StatelessWidget {
-  /// Creates an error banner showing [message].
+  /// Creates a small premium floating error pill.
   const ErrorBanner(this.message, {super.key});
 
   /// Message text.
@@ -1032,26 +1032,36 @@ class ErrorBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      margin: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.md,
+      ),
       decoration: BoxDecoration(
-        color: AppColors.dangerSurface,
-        borderRadius: BorderRadius.circular(AppRadii.lg),
-        border: Border.all(color: AppColors.danger),
+        color: AppColors.selectedFill,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: AppColors.shadow,
+            blurRadius: 18,
+            offset: Offset(0, 6),
+          ),
+        ],
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          const Icon(
-            Icons.error_outline,
-            size: AppSpacing.xl,
-            color: AppColors.danger,
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
+          const Icon(Icons.error_outline, size: 18, color: Color(0xFFFF8A80)),
+          const SizedBox(width: AppSpacing.sm),
+          Flexible(
             child: Text(
               message,
-              style: AppType.body.copyWith(color: AppColors.danger),
+              style: const TextStyle(
+                color: AppColors.onAccent,
+                fontSize: 13.5,
+                height: 1.35,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ],
