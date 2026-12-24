@@ -664,35 +664,35 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final double? longitude = double.tryParse(_longitudeController.text.trim());
     final int? offset = int.tryParse(_offsetController.text.trim());
     if (_goalController.text.trim().isEmpty) {
-      errors.add('Set your 90-day goal.');
+      errors.add('Write your 90-day goal.');
     } else if (_goalController.text.trim().length > 120) {
-      errors.add('Goal is too long. Write it in one short line.');
+      errors.add('Goal is too long. One short line.');
     }
     if (latitude == null || latitude < -90 || latitude > 90) {
-      errors.add('Latitude must be a number in -90..90.');
+      errors.add('Latitude is wrong. Tap Detect.');
     }
     if (longitude == null || longitude < -180 || longitude > 180) {
-      errors.add('Longitude must be a number in -180..180.');
+      errors.add('Longitude is wrong. Tap Detect.');
     }
     if (offset == null || offset < -720 || offset > 840) {
-      errors.add('Timezone offset must be minutes in -720..840.');
+      errors.add('UTC offset is wrong. Bangladesh: 360.');
     }
     if (_timezoneController.text.trim().isEmpty) {
-      errors.add('Enter your timezone. Write Asia/Dhaka for Bangladesh.');
+      errors.add('Enter timezone: Asia/Dhaka.');
     } else if (!_timezoneController.text.trim().contains('/')) {
-      errors.add('Timezone is not complete. Write it like Asia/Dhaka.');
+      errors.add('Write timezone like Asia/Dhaka.');
     }
     if (!_timezoneConfirmed) {
-      errors.add('Confirm the timezone is yours — it locks at signing.');
+      errors.add('Tap Confirm — this is your place.');
     }
     if (!_locationDetected && _cityController.text.trim().isEmpty) {
-      errors.add('Detect your location or enter your city with coordinates.');
+      errors.add('Tap Detect my location first.');
     }
     if (latitude == 0 && longitude == 0) {
-      errors.add('Coordinates (0, 0) are not a real location.');
+      errors.add('That is not a real location. Tap Detect.');
     }
     if (_deepWorkBlocks.isEmpty) {
-      errors.add('Add at least one deep-work block.');
+      errors.add('Add one deep-work time.');
     }
     final String contactOne = _contactOneController.text.replaceAll(
       RegExp('[^0-9+]'),
@@ -703,10 +703,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       '',
     );
     if (contactOne.isNotEmpty && contactOne == contactTwo) {
-      errors.add(
-        'Emergency contact 1 and 2 cannot be the same number. '
-        'Give two different people.',
-      );
+      errors.add('Two contacts, two different people.');
     }
     if (errors.isNotEmpty) {
       return null;
@@ -858,7 +855,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Future<void> _sign() async {
     final List<String> errors = <String>[];
     if (!_agreementAccepted) {
-      errors.add('Accept the agreement to continue.');
+      errors.add('Accept the agreement first.');
     }
     if (_signingController.text.trim().toUpperCase() != signingPhrase) {
       errors.add('Type $signingPhrase to sign the contract.');
@@ -957,24 +954,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       final double? lat = double.tryParse(_latitudeController.text.trim());
       final double? lng = double.tryParse(_longitudeController.text.trim());
       if (lat == null || lng == null || (lat == 0 && lng == 0)) {
-        errors.add(
-          'Detect your location or enter real city coordinates first.',
-        );
+        errors.add('Tap Detect — real city coordinates needed.');
       } else if (lat < -90 || lat > 90) {
-        errors.add(
-          'Latitude is wrong. It must be between -90 and 90. '
-          'Tap Detect my location to fill the real number.',
-        );
+        errors.add('Latitude is wrong. Tap Detect.');
       } else if (lng < -180 || lng > 180) {
-        errors.add(
-          'Longitude is wrong. It must be between -180 and 180. '
-          'Tap Detect my location to fill the real number.',
-        );
+        errors.add('Longitude is wrong. Tap Detect.');
       }
       if (_timezoneController.text.trim().isEmpty || !_timezoneConfirmed) {
-        errors.add('Enter and confirm your IANA timezone.');
+        errors.add('Enter timezone, then tap Confirm.');
       } else if (!_timezoneController.text.trim().contains('/')) {
-        errors.add('Timezone is not complete. Write it like Asia/Dhaka.');
+        errors.add('Write timezone like Asia/Dhaka.');
       }
     }
     if (_step == 2) {
