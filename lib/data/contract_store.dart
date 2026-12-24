@@ -224,7 +224,7 @@ class ContractStore {
   }
 
   String? _syncQueueFallback;
-  String? _deviceIdFallback;
+  String? deviceIdFallback;
 
   /// Persists the offline sync queue (encrypted native blob, UI-03).
   Future<void> saveSyncQueue(SyncQueue queue) async {
@@ -258,19 +258,19 @@ class ContractStore {
     try {
       final String? stored = await _invoke<String>(PolicyMethod.loadDeviceId);
       if (stored != null && isValidDeviceId(stored)) {
-        _deviceIdFallback = stored;
+        deviceIdFallback = stored;
         return stored;
       }
     } on ContractStoreException {
-      if (_deviceIdFallback != null) {
-        return _deviceIdFallback!;
+      if (deviceIdFallback != null) {
+        return deviceIdFallback!;
       }
     }
     final Random random = Random.secure();
     final String generated = formatDeviceId(
       List<int>.generate(16, (int _) => random.nextInt(256)),
     );
-    _deviceIdFallback = generated;
+    deviceIdFallback = generated;
     try {
       await _invoke<void>(
         PolicyMethod.saveDeviceId,
@@ -699,7 +699,8 @@ class SupabaseRpcClient {
   SyncQueue _syncQueue = SyncQueue();
   bool _queueLoaded = false;
   AuthSession? _session;
-  String _deviceId = '';
+  /// Device fingerprint sent at sign/restore (BE-03 counterpart).
+  String deviceId = '';
 
   /// Whether a backend URL and key are configured.
   bool get isConfigured => _baseUrl.isNotEmpty && _anonKey.isNotEmpty;
@@ -709,14 +710,6 @@ class SupabaseRpcClient {
 
   /// The parsed live session, when login/restore/refresh provided one.
   AuthSession? get session => _session;
-
-  /// Device fingerprint sent at sign/restore (BE-03 counterpart).
-  String get deviceId => _deviceId;
-
-  /// Adopts the device fingerprint (from [ContractStore.deviceId]).
-  set deviceId(String value) {
-    _deviceId = value;
-  }
 
   /// Adopts a session access token (after login / restore).
   set accessToken(String token) {
@@ -934,7 +927,7 @@ class SupabaseRpcClient {
     }
     final Object? result = await _post(
       ApiRoute.signContract,
-      signContractRequestBody(contract, deviceId: _deviceId),
+      signContractRequestBody(contract, deviceId: deviceId),
     );
     final Object? id = switch (result) {
       final Map<Object?, Object?> map => map['id'],
@@ -1232,7 +1225,7 @@ class SupabaseRpcClient {
         code: 'ATTESTATION_NONCE_MISMATCH',
       );
     }
-    final String secret = BuildConfig.timeAttestationSecret;
+    const String secret = BuildConfig.timeAttestationSecret;
     if (secret.isNotEmpty) {
       final Object? signature = result['signature'];
       final Object? localTime = result['local_time'];
@@ -1286,8 +1279,8 @@ class SupabaseRpcClient {
         HttpHeaders.authorizationHeader,
         'Bearer $_accessToken',
       );
-      if (_deviceId.isNotEmpty) {
-        request.headers.set('x-device-id', _deviceId);
+      if (deviceId.isNotEmpty) {
+        request.headers.set('x-device-id', deviceId);
       }
       final HttpClientResponse response =
           await request.close().timeout(requestTimeout);
@@ -1334,8 +1327,8 @@ class SupabaseRpcClient {
       final String bearer =
           _accessToken.isNotEmpty ? _accessToken : _anonKey;
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearer');
-      if (_deviceId.isNotEmpty) {
-        request.headers.set('x-device-id', _deviceId);
+      if (deviceId.isNotEmpty) {
+        request.headers.set('x-device-id', deviceId);
       }
       request.write(jsonEncode(body));
       final HttpClientResponse response =
@@ -1380,8 +1373,8 @@ class SupabaseRpcClient {
       final String bearer =
           _accessToken.isNotEmpty ? _accessToken : _anonKey;
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearer');
-      if (_deviceId.isNotEmpty) {
-        request.headers.set('x-device-id', _deviceId);
+      if (deviceId.isNotEmpty) {
+        request.headers.set('x-device-id', deviceId);
       }
       final HttpClientResponse response =
           await request.close().timeout(requestTimeout);

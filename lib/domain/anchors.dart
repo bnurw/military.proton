@@ -823,7 +823,6 @@ const Map<FaithMode, List<AnchorDefinition>> anchorRegistry =
       source: AnchorSource.sunset,
       condition: AnchorCondition.ramadanOnly,
       note: 'Break the fast at Maghrib.',
-      windowDurationMinutes: 30,
       flagWhenPresent: 'ramadan',
     ),
     AnchorDefinition(
@@ -870,7 +869,6 @@ const Map<FaithMode, List<AnchorDefinition>> anchorRegistry =
       kind: AnchorKind.worship,
       source: AnchorSource.sunset,
       offsetMinutes: -15,
-      windowDurationMinutes: 30,
     ),
     AnchorDefinition(
       id: 'fast_break',
@@ -918,7 +916,6 @@ const Map<FaithMode, List<AnchorDefinition>> anchorRegistry =
       condition: AnchorCondition.lentSeasonal,
       note: 'Lent mode: fasting discipline at midday.',
       flagWhenPresent: 'lent',
-      windowDurationMinutes: 30,
     ),
     AnchorDefinition(
       id: 'evening_prayer',

@@ -68,7 +68,7 @@ void main() {
       expect(
         offsetMinutesForLocalDate(
           'America/New_York',
-          DateTime.utc(2026, 11, 1),
+          DateTime.utc(2026, 11),
         ),
         -300,
       );
@@ -182,7 +182,7 @@ void main() {
         longitude: -74.006,
       );
       final AnchorSchedule summer =
-          scheduleFor(contract, DateTime.utc(2026, 7, 1));
+          scheduleFor(contract, DateTime.utc(2026, 7));
       expect(
         summer.byId('dhuhr')!.minuteOfDay,
         inInclusiveRange(12 * 60 + 45, 13 * 60 + 15),
@@ -205,7 +205,7 @@ void main() {
     test('Ramadan anchors exist in Hijri month 9 without the flag', () {
       // 2026-02-20 is in Ramadan (golden fixture) and a Friday.
       final AnchorSchedule schedule = scheduleFor(
-        buildContract(seasonalObservance: false),
+        buildContract(),
         DateTime.utc(2026, 2, 20),
       );
       expect(schedule.byId('suhoor'), isNotNull);

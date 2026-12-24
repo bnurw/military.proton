@@ -20,7 +20,6 @@ void main() {
     test('Dhaka +6: ends local midnight day 91, not 6h late', () {
       final DisciplineContract contract = buildContract(
         startDate: DateTime.utc(2026, 12, 24),
-        timezoneOffsetMinutes: 360,
       );
       // Local midnight Dec 24 +6 = Dec 23 18:00Z.
       expect(contract.startInstantUtc, DateTime.utc(2026, 12, 23, 18));
@@ -92,8 +91,7 @@ void main() {
         ServerTimeAttestation(
           serverUtc: DateTime.utc(2026, 12, 24, 12),
           monotonicMillisAtReceipt: 100000,
-          timezoneOffsetMinutes: 360,
-        ),
+          ),
         deviceNow: DateTime.utc(2026, 12, 24, 12),
         monotonicMillis: 100000,
       );
@@ -109,8 +107,7 @@ void main() {
         ServerTimeAttestation(
           serverUtc: DateTime.utc(2026, 12, 24, 12),
           monotonicMillisAtReceipt: 0,
-          timezoneOffsetMinutes: 360,
-        ),
+          ),
         // Device clock set 6 hours ahead to escape a lock.
         deviceNow: DateTime.utc(2026, 12, 24, 18),
         monotonicMillis: 0,
