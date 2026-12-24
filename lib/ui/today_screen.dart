@@ -17,6 +17,7 @@ import '../domain/completion.dart';
 import '../domain/contract.dart';
 import '../domain/deep_work.dart';
 import '../domain/streak.dart';
+import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 
@@ -149,91 +150,94 @@ class _TodayScreenState extends State<TodayScreen> {
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       children: <Widget>[
-        const Text('Today', style: AppType.title),
-        const SizedBox(height: AppSpacing.sm),
+        const Text('Today', style: AppType.sectionTitle),
+        const SizedBox(height: AppSpacing.xs),
         Text(
           contract.goal,
-          style: AppType.title,
+          style: AppType.body.copyWith(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+          ),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
-        const SizedBox(height: AppSpacing.sm),
+        const SizedBox(height: 2),
         Text(
           '${contract.faithMode.label} · '
-          'Strictness ${contract.strictness} '
-          '(${strictnessLabel(contract.strictness)})'
+          'Strictness ${contract.strictness}'
           '${widget.serverVerified ? ' · verified time' : ' · local time'}',
           style: AppType.bodySecondary,
         ),
         if (widget.timeWarning != null) ...<Widget>[
-          const SizedBox(height: AppSpacing.lg),
-          ErrorBanner(widget.timeWarning!),
+          const SizedBox(height: AppSpacing.md),
+          _WarningRow(text: widget.timeWarning!),
         ],
         if (lockedNow) ...<Widget>[
           const SizedBox(height: AppSpacing.lg),
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  morningLock && activeDeepWork == null
-                      ? 'Morning lock: ${requiredAnchors.first.name} '
-                            'is not complete yet.'
-                      : 'Locked now: $lockLabel',
-                  style: AppType.body.copyWith(color: AppColors.accent),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                CountdownText(
-                  remaining: lockRemaining,
-                  label: 'remaining in this lock',
-                ),
-                if (widget.onOpenLockOverlay != null) ...<Widget>[
-                  const SizedBox(height: AppSpacing.md),
-                  SecondaryButton(
-                    label: 'Lock screen',
-                    onPressed: () {
-                      widget.onOpenLockOverlay!(lockLabel, lockRemaining);
-                    },
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-        const SectionHeader('Contract'),
-        AppCard(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          Row(
             children: <Widget>[
+              const CustomIcon(CustomIconName.lock, size: 22),
+              const SizedBox(width: AppSpacing.sm),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      dayNumber == null ? '—' : '$dayNumber',
-                      style: AppType.numeral,
-                    ),
-                    const Text(
-                      'of $contractLengthDays days',
-                      style: AppType.bodySecondary,
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      '${widget.streak.currentStreak}',
-                      style: AppType.numeral,
-                    ),
-                    const Text('day streak', style: AppType.bodySecondary),
-                  ],
+                child: Text(
+                  morningLock && activeDeepWork == null
+                      ? 'Morning lock · ${requiredAnchors.first.name}'
+                      : 'Locked now · $lockLabel',
+                  style: AppType.body.copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
             ],
           ),
+          const SizedBox(height: AppSpacing.sm),
+          CountdownText(
+            remaining: lockRemaining,
+            label: 'remaining in this lock',
+          ),
+          if (widget.onOpenLockOverlay != null) ...<Widget>[
+            const SizedBox(height: AppSpacing.md),
+            SecondaryButton(
+              label: 'Lock screen',
+              onPressed: () {
+                widget.onOpenLockOverlay!(lockLabel, lockRemaining);
+              },
+            ),
+          ],
+          const _Hairline(),
+        ],
+        const SectionHeader('Contract'),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    dayNumber == null ? '—' : '$dayNumber',
+                    style: AppType.numeral,
+                  ),
+                  const Text(
+                    'of $contractLengthDays days',
+                    style: AppType.bodySecondary,
+                  ),
+                ],
+              ),
+            ),
+            Container(width: 0.7, height: 64, color: AppColors.border),
+            const SizedBox(width: AppSpacing.lg),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    '${widget.streak.currentStreak}',
+                    style: AppType.numeral,
+                  ),
+                  const Text('day streak', style: AppType.bodySecondary),
+                ],
+              ),
+            ),
+          ],
         ),
         if (widget.streak.hasBroken) ...<Widget>[
           const SizedBox(height: AppSpacing.md),
@@ -246,80 +250,67 @@ class _TodayScreenState extends State<TodayScreen> {
         ],
         if (activeDeepWork != null) ...<Widget>[
           const SectionHeader('Deep work — single task'),
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(activeDeepWork.label, style: AppType.title),
-                const SizedBox(height: AppSpacing.sm),
-                CountdownText(
-                  remaining: _untilMinute(activeDeepWork.endMinute),
-                  label:
-                      'until ${formatMinute12(activeDeepWork.endMinute)} · '
-                      'one task, nothing else',
-                ),
-              ],
+          Text(
+            activeDeepWork.label,
+            style: AppType.body.copyWith(
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
             ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          CountdownText(
+            remaining: _untilMinute(activeDeepWork.endMinute),
+            label:
+                'until ${formatMinute12(activeDeepWork.endMinute)} · '
+                'one task, nothing else',
           ),
         ] else if (next != null) ...<Widget>[
           const SectionHeader('Next anchor'),
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                RuleRow(
-                  label: next.name,
-                  value: next.timeLabel,
-                  valueColor: AppColors.accent,
-                ),
-                CountdownText(
-                  remaining: _untilMinute(next.minuteOfDay),
-                  label: 'until ${next.name}',
-                ),
-              ],
-            ),
+          RuleRow(
+            label: next.name,
+            value: next.timeLabel,
+            valueColor: AppColors.accent,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          CountdownText(
+            remaining: _untilMinute(next.minuteOfDay),
+            label: 'until ${next.name}',
           ),
         ],
         const SectionHeader('Non-negotiables today'),
-        AppCard(
-          child: Column(
-            children: <Widget>[
-              for (final Anchor anchor in schedule.anchors)
-                _ChecklistRow(
-                  timeLabel: anchor.timeLabel,
-                  label: anchor.name,
-                  note: anchor.note,
-                  completed: widget.completedAnchorIds.contains(anchor.id),
-                  gate: anchorCompletionGate(
-                    anchorMinute: anchor.minuteOfDay,
-                    nowMinute: nowMinute,
-                    timeTrusted: widget.timeTrusted,
-                  ),
-                  onComplete: () => widget.onCompleteAnchor(anchor.id),
-                ),
-              for (final PlacedDeepWork block in placed)
-                _ChecklistRow(
-                  timeLabel: formatMinute12(block.startMinute),
-                  label: block.label,
-                  note:
-                      'Deep work · ${formatDurationMinutes(block.durationMinutes)} · '
-                      'anchored, cannot move',
-                  completed: widget.completedAnchorIds.contains(
-                    'deep_work:${block.label}',
-                  ),
-                  gate: deepWorkCompletionGate(
-                    startMinute: block.startMinute,
-                    endMinute: block.endMinute,
-                    nowMinute: nowMinute,
-                    timeTrusted: widget.timeTrusted,
-                  ),
-                  onComplete: () {
-                    widget.onCompleteAnchor('deep_work:${block.label}');
-                  },
-                ),
-            ],
+        for (final Anchor anchor in schedule.anchors)
+          _ChecklistRow(
+            timeLabel: anchor.timeLabel,
+            label: anchor.name,
+            note: anchor.note,
+            completed: widget.completedAnchorIds.contains(anchor.id),
+            gate: anchorCompletionGate(
+              anchorMinute: anchor.minuteOfDay,
+              nowMinute: nowMinute,
+              timeTrusted: widget.timeTrusted,
+            ),
+            onComplete: () => widget.onCompleteAnchor(anchor.id),
           ),
-        ),
+        for (final PlacedDeepWork block in placed)
+          _ChecklistRow(
+            timeLabel: formatMinute12(block.startMinute),
+            label: block.label,
+            note:
+                'Deep work · ${formatDurationMinutes(block.durationMinutes)} · '
+                'anchored, cannot move',
+            completed: widget.completedAnchorIds.contains(
+              'deep_work:${block.label}',
+            ),
+            gate: deepWorkCompletionGate(
+              startMinute: block.startMinute,
+              endMinute: block.endMinute,
+              nowMinute: nowMinute,
+              timeTrusted: widget.timeTrusted,
+            ),
+            onComplete: () {
+              widget.onCompleteAnchor('deep_work:${block.label}');
+            },
+          ),
         if (schedule.flags.isNotEmpty) ...<Widget>[
           const SizedBox(height: AppSpacing.md),
           Text(
@@ -330,33 +321,85 @@ class _TodayScreenState extends State<TodayScreen> {
           ),
         ],
         const SectionHeader('Restrictions in force'),
-        AppCard(
-          child: Column(
-            children: <Widget>[
-              RuleRow(
-                label: 'Blocked apps',
-                value: '${contract.blockedApps.length}',
-              ),
-              RuleRow(
-                label: 'Gaming cap',
-                value:
-                    '${formatDurationMinutes(contract.gamingLimitMinutes)}/day · '
-                    '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week',
-              ),
-              RuleRow(
-                label: 'Short-video block',
-                value: contract.blockShortVideo ? 'On' : 'Off',
-              ),
-              RuleRow(
-                label: 'Notification blocking',
-                value:
-                    '${formatDurationMinutes(contract.notificationBlockedMinutes)}/day',
-              ),
-            ],
-          ),
+        RuleRow(label: 'Blocked apps', value: '${contract.blockedApps.length}'),
+        RuleRow(
+          label: 'Gaming cap',
+          value:
+              '${formatDurationMinutes(contract.gamingLimitMinutes)}/day · '
+              '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week',
+        ),
+        RuleRow(
+          label: 'Short-video block',
+          value: contract.blockShortVideo ? 'On' : 'Off',
+        ),
+        RuleRow(
+          label: 'Notification blocking',
+          value:
+              '${formatDurationMinutes(contract.notificationBlockedMinutes)}/day',
         ),
         const SizedBox(height: AppSpacing.huge),
       ],
+    );
+  }
+}
+
+/// Slim flat warning: red lock symbol + short text + hairline.
+/// No red card wall (Nur).
+class _WarningRow extends StatelessWidget {
+  const _WarningRow({required this.text, this.onTap});
+
+  final String text;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+        decoration: const BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: AppColors.border, width: 0.7),
+          ),
+        ),
+        child: Row(
+          children: <Widget>[
+            const CustomIcon(
+              CustomIconName.lock,
+              size: 22,
+              color: AppColors.danger,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                text,
+                style: AppType.bodySecondary.copyWith(
+                  color: AppColors.danger,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            if (onTap != null)
+              const CustomIcon(
+                CustomIconName.chevronRight,
+                size: 20,
+                color: AppColors.textMuted,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Hairline extends StatelessWidget {
+  const _Hairline();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.only(top: AppSpacing.lg),
+      child: Divider(height: 0.7, thickness: 0.7, color: AppColors.border),
     );
   }
 }
@@ -380,8 +423,11 @@ class _ChecklistRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.border, width: 0.7)),
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[

@@ -29,6 +29,7 @@ import 'domain/ratchet.dart';
 import 'domain/streak.dart';
 import 'domain/time_guard.dart';
 import 'foundation/constants.dart';
+import 'foundation/custom_icons.dart';
 import 'foundation/tokens.dart';
 import 'foundation/widgets.dart';
 import 'ui/analytics_screen.dart';
@@ -92,8 +93,7 @@ class _HomePage extends StatefulWidget {
 class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
   final ContractStore _store = ContractStore();
   final BlockerPlatform _platform = BlockerPlatform();
-  late final SupabaseRpcClient _backend =
-      SupabaseRpcClient(queueStore: _store);
+  late final SupabaseRpcClient _backend = SupabaseRpcClient(queueStore: _store);
   final Stopwatch _monotonic = Stopwatch()..start();
 
   DisciplineContract? _contract;
@@ -172,8 +172,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         for (final DeepWorkBlock block in contract.deepWorkBlocks)
           'deep_work:${block.label}',
       };
-      final Set<String> done =
-          existing?.completedAnchorIds ?? const <String>{};
+      final Set<String> done = existing?.completedAnchorIds ?? const <String>{};
       final DayRecord judged = DayRecord(
         date: date,
         outcome: required.isNotEmpty && done.containsAll(required)
@@ -250,8 +249,8 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
       await _ensureSession();
       if (contract == null && _backend.isConfigured) {
         try {
-          final DisciplineContract? restored =
-              await _backend.fetchActiveContract();
+          final DisciplineContract? restored = await _backend
+              .fetchActiveContract();
           if (restored != null) {
             contract = restored;
             await _store.savePolicy(restored);
@@ -390,16 +389,15 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
       return;
     }
     try {
-      final int monotonicMillis = await _store.monotonicMillis() ??
-          _monotonic.elapsedMilliseconds;
-      final ServerTimeAttestation attestation =
-          await _backend.serverTimeAttestation(
-        timezoneId: contract.timezoneId,
-        timezoneOffsetMinutes: contract.timezoneOffsetMinutes,
-        monotonicMillis: monotonicMillis,
-      );
-      final AuthoritativeTime authoritative =
-          AuthoritativeTime.fromAttestation(
+      final int monotonicMillis =
+          await _store.monotonicMillis() ?? _monotonic.elapsedMilliseconds;
+      final ServerTimeAttestation attestation = await _backend
+          .serverTimeAttestation(
+            timezoneId: contract.timezoneId,
+            timezoneOffsetMinutes: contract.timezoneOffsetMinutes,
+            monotonicMillis: monotonicMillis,
+          );
+      final AuthoritativeTime authoritative = AuthoritativeTime.fromAttestation(
         attestation,
         deviceNow: DateTime.now(),
         monotonicMillis: monotonicMillis,
@@ -407,12 +405,10 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
       if (!mounted) {
         return;
       }
-      _monotonicOffsetMs =
-          monotonicMillis - _monotonic.elapsedMilliseconds;
+      _monotonicOffsetMs = monotonicMillis - _monotonic.elapsedMilliseconds;
       setState(() {
         _authoritativeTime = authoritative;
-        _authoritativeUtc =
-            authoritative.authoritativeUtc(monotonicMillis);
+        _authoritativeUtc = authoritative.authoritativeUtc(monotonicMillis);
       });
       // Pair the verified anchor into native enforcement (OS-01).
       try {
@@ -450,21 +446,22 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
   /// only on first load or monotonic reset (reboot), where the
   /// native anchor guard bounds forgery.
   Future<void> _anchorLocalTime(DisciplineContract contract) async {
-    final int monotonicMillis = await _store.monotonicMillis() ??
-        _monotonic.elapsedMilliseconds;
+    final int monotonicMillis =
+        await _store.monotonicMillis() ?? _monotonic.elapsedMilliseconds;
     final DateTime wallUtc = DateTime.now().toUtc();
-    final DateTime? existing =
-        _authoritativeTime.authoritativeUtc(monotonicMillis);
+    final DateTime? existing = _authoritativeTime.authoritativeUtc(
+      monotonicMillis,
+    );
     if (existing != null && _authoritativeTime.isLocalAnchor) {
-      final int driftMs =
-          wallUtc.difference(existing).inMilliseconds.abs();
+      final int driftMs = wallUtc.difference(existing).inMilliseconds.abs();
       if (driftMs > 5 * 60 * 1000) {
         final BypassAttempt attempt = BypassAttempt.fromTamperEvent(
           contractId: contract.id,
           event: TamperEvent(
             kind: BypassKind.clockTamper,
             detectedAtEpochMs: wallUtc.millisecondsSinceEpoch,
-            detail: 'Wall clock drift ${driftMs ~/ 1000}s vs '
+            detail:
+                'Wall clock drift ${driftMs ~/ 1000}s vs '
                 'monotonic anchor (logged locally).',
           ),
           monotonicMillis: monotonicMillis,
@@ -475,8 +472,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
           unawaited(_backend.queueBypassAttempt(attempt));
         }
       }
-      _monotonicOffsetMs =
-          monotonicMillis - _monotonic.elapsedMilliseconds;
+      _monotonicOffsetMs = monotonicMillis - _monotonic.elapsedMilliseconds;
       return;
     }
     final AuthoritativeTime local = AuthoritativeTime.localAnchor(
@@ -515,8 +511,9 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     final DisciplineContract? contract = _contract;
     final DateTime? authoritative = _authoritativeNowUtc;
     if (contract != null && authoritative != null) {
-      return authoritative
-          .add(Duration(minutes: contract.timezoneOffsetMinutes));
+      return authoritative.add(
+        Duration(minutes: contract.timezoneOffsetMinutes),
+      );
     }
     // No anchor yet (first frames): device time for display; the
     // local anchor is set on load/resume before completion matters.
@@ -622,8 +619,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
       for (final DeepWorkBlock block in contract.deepWorkBlocks)
         'deep_work:${block.label}',
     };
-    final bool allDone =
-        required.isNotEmpty && completed.containsAll(required);
+    final bool allDone = required.isNotEmpty && completed.containsAll(required);
     final DayRecord updated = DayRecord(
       date: today.date,
       outcome: allDone ? DayOutcome.completed : DayOutcome.pending,
@@ -662,11 +658,11 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     if (_backend.isConfigured) {
       unawaited(
         _platform.getUsageBreakdown().then((List<UsageEntry> entries) {
-        return _backend.queueDailyMetrics(
-          contractId: contract.id,
-          deepWorkMinutes: deepWorkMinutes,
-          gamingMinutes: gamingMinutesToday(entries),
-          contractLocalDate: _today,
+          return _backend.queueDailyMetrics(
+            contractId: contract.id,
+            deepWorkMinutes: deepWorkMinutes,
+            gamingMinutes: gamingMinutesToday(entries),
+            contractLocalDate: _today,
             recordedAtUtc: completedAtUtc,
           );
         }),
@@ -696,12 +692,17 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     unawaited(_refreshAuthoritativeTime());
     if (_backend.isConfigured) {
       unawaited(
-        _backend.signContract(contract).then<void>(
-          (String _) {},
-          onError: (Object _) {
-            auditLog.record(AuditCategory.sync, 'optional_backend_sign_failed');
-          },
-        ),
+        _backend
+            .signContract(contract)
+            .then<void>(
+              (String _) {},
+              onError: (Object _) {
+                auditLog.record(
+                  AuditCategory.sync,
+                  'optional_backend_sign_failed',
+                );
+              },
+            ),
       );
     }
     return null;
@@ -809,8 +810,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     final int weekStartDay = ((dayNumber - 1) ~/ 7) * 7 + 1;
     final List<int> missedMinutes = <int>[];
     for (int day = weekStartDay; day < dayNumber; day++) {
-      final DateTime date =
-          contract.startDate.add(Duration(days: day - 1));
+      final DateTime date = contract.startDate.add(Duration(days: day - 1));
       DayRecord? record;
       for (final DayRecord entry in _records) {
         if (entry.date == date) {
@@ -899,8 +899,8 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         onCompleteAnchor: _completeAnchor,
         timeWarning: tampered
             ? 'Time anchor unavailable (reboot before re-anchor). '
-                'Restrictions stay locked until the local anchor '
-                'is re-established.'
+                  'Restrictions stay locked until the local anchor '
+                  'is re-established.'
             : null,
         timeTrusted: _authoritativeTime.isTrusted,
         serverVerified: _authoritativeTime.hasAttestation,
@@ -945,35 +945,68 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     return Scaffold(
       body: SafeArea(
         child: Column(
-        children: <Widget>[
-          if (_sessionError != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.md,
-                AppSpacing.lg,
-                0,
+          children: <Widget>[
+            if (_sessionError != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.md,
+                  AppSpacing.lg,
+                  0,
+                ),
+                child: ErrorBanner(
+                  '$_sessionError Sync is paused; queued records are '
+                  'kept on this device and will send after login.',
+                ),
               ),
-              child: ErrorBanner(
-                '$_sessionError Sync is paused; queued records are '
-                'kept on this device and will send after login.',
+            if (_revokedPermissions.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.sm,
+                  AppSpacing.lg,
+                  0,
+                ),
+                child: InkWell(
+                  onTap: () => setState(() => _tab = 4),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.md,
+                    ),
+                    decoration: const BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(color: AppColors.border, width: 0.7),
+                      ),
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        const CustomIcon(
+                          CustomIconName.lock,
+                          size: 22,
+                          color: AppColors.danger,
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            '${_revokedPermissions.join(' + ')} off. '
+                            'Lock will not work.',
+                            style: AppType.bodySecondary.copyWith(
+                              color: AppColors.danger,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const CustomIcon(
+                          CustomIconName.chevronRight,
+                          size: 20,
+                          color: AppColors.textMuted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            ),
-          if (_revokedPermissions.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.md,
-                AppSpacing.lg,
-                0,
-              ),
-              child: ErrorBanner(
-                'Permission revoked: ${_revokedPermissions.join(', ')}. '
-                'Your contract is still signed and the 90 days keep '
-                'running — open the Blocker tab to re-enable.',
-              ),
-            ),
-          Expanded(child: screens[_tab]),
+            Expanded(child: screens[_tab]),
           ],
         ),
       ),
@@ -984,10 +1017,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         },
         destinations: const <NavigationDestination>[
           NavigationDestination(icon: Icon(Icons.today), label: 'Today'),
-          NavigationDestination(
-            icon: Icon(Icons.grid_view),
-            label: 'Progress',
-          ),
+          NavigationDestination(icon: Icon(Icons.grid_view), label: 'Progress'),
           NavigationDestination(
             icon: Icon(Icons.bar_chart),
             label: 'Analytics',
