@@ -2428,10 +2428,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         'phone. Your contract is stored encrypted on this device.',
         style: AppType.bodySecondary,
       ),
-      const SizedBox(height: AppSpacing.md),
-      const ErrorBanner(
-        'Rules can ONLY be tightened, NEVER weakened or time-shifted for 90 days',
-      ),
       const SectionHeader('Your exact locked rules'),
       if (contract == null)
         ErrorBanner(errors.join('\n'))
@@ -2507,6 +2503,36 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ],
           ),
         ),
+      const SizedBox(height: AppSpacing.lg),
+      Container(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        decoration: BoxDecoration(
+          color: AppColors.selectedFill,
+          borderRadius: BorderRadius.circular(AppRadii.lg),
+        ),
+        child: const Row(
+          children: <Widget>[
+            CustomIcon(
+              CustomIconName.lock,
+              size: 28,
+              color: AppColors.onAccent,
+            ),
+            SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Text(
+                'Rules can ONLY be tightened, NEVER weakened or '
+                'time-shifted for 90 days',
+                style: TextStyle(
+                  color: AppColors.onAccent,
+                  fontSize: 15,
+                  height: 1.4,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
       const SizedBox(height: AppSpacing.md),
       AppCard(
         child: Column(
