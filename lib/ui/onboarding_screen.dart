@@ -2175,6 +2175,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             SecondaryButton(
               label: 'Add deep-work block',
               onPressed: () {
+                final bool duplicate = _deepWorkBlocks.any(
+                  (DeepWorkBlock b) =>
+                      b.startMinute == _deepWorkStartMinute &&
+                      b.durationMinutes == _deepWorkDurationMinutes,
+                );
+                if (duplicate) {
+                  _showError('Already added. Change time first.');
+                  return;
+                }
                 _mutate(() {
                   _deepWorkBlocks.add(
                     DeepWorkBlock(
