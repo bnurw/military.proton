@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:military_proton/data/contract_store.dart';
 import 'package:military_proton/domain/contract.dart';
 import 'package:military_proton/domain/streak.dart';
+import 'package:military_proton/ui/blocker_screen.dart';
 import 'package:military_proton/ui/contract_screen.dart';
 import 'package:military_proton/ui/login_screen.dart';
 import 'package:military_proton/ui/onboarding_screen.dart';
@@ -55,7 +56,7 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('locked settings: no weaken controls, deletion present', (
+  testWidgets('locked settings: no weaken controls, no deletion here', (
     WidgetTester tester,
   ) async {
     _tallSurface(tester);
@@ -64,14 +65,30 @@ void main() {
         ContractScreen(
           contract: buildContract(),
           onTighten: (DisciplineContract candidate) async => null,
-          onDeleteAccount: () async => null,
         ),
       ),
     );
     expect(find.textContaining('Pause'), findsNothing);
     expect(find.textContaining('Remove blocked'), findsNothing);
     expect(find.textContaining('Reset streak'), findsNothing);
-    // SectionHeader renders uppercase.
+    // Deletion is security: it lives in Blocker, not in rules.
+    expect(find.text('Delete local data'), findsNothing);
+    expect(find.text('Audit log'), findsNothing);
+  });
+
+  testWidgets('blocker security: deletion present in its own page', (
+    WidgetTester tester,
+  ) async {
+    _tallSurface(tester);
+    await tester.pumpWidget(
+      _host(
+        BlockerScreen(
+          contract: buildContract(),
+          platform: BlockerPlatform(),
+          onDeleteAccount: () async => null,
+        ),
+      ),
+    );
     await tester.ensureVisible(find.text('Delete local data'));
     expect(find.text('Delete local data'), findsOneWidget);
     await tester.tap(find.text('Delete local data'));

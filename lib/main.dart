@@ -1058,15 +1058,18 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         platform: _platform,
         scorecard: _scorecard(contract),
         store: _store,
+        auditExport: auditLog.exportJson,
       ),
       ContractScreen(
         contract: contract,
         onTighten: _tighten,
-        auditExport: auditLog.exportJson,
-        onDeleteAccount: _deleteAccount,
         platform: _platform,
       ),
-      BlockerScreen(contract: contract, platform: _platform),
+      BlockerScreen(
+        contract: contract,
+        platform: _platform,
+        onDeleteAccount: _deleteAccount,
+      ),
     ];
     // No app-name bar (Nur): each page shows its own small title
     // inside the scroll, like his other apps.

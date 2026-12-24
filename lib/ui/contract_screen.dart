@@ -14,7 +14,6 @@
 library;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../data/contract_store.dart';
 import '../domain/contract.dart';
@@ -37,8 +36,6 @@ class ContractScreen extends StatefulWidget {
     required this.contract,
     required this.onTighten,
     super.key,
-    this.auditExport,
-    this.onDeleteAccount,
     this.platform,
   });
 
@@ -47,12 +44,6 @@ class ContractScreen extends StatefulWidget {
 
   /// Tightening handler owned by the app root.
   final TightenCallback onTighten;
-
-  /// Structured audit log JSON for export, when provided.
-  final String Function()? auditExport;
-
-  /// Account deletion handler (FA-10). Returns error or null.
-  final Future<String?> Function()? onDeleteAccount;
 
   /// Native bridge to mark blocked apps not installed on this
   /// phone. Null = unknown, rows show no warning either way.
@@ -78,8 +69,6 @@ class _ContractScreenState extends State<ContractScreen> {
   final ValueNotifier<Set<String>?> _installedPackages =
       ValueNotifier<Set<String>?>(null);
 
-  final TextEditingController _deleteController = TextEditingController();
-
   @override
   void initState() {
     super.initState();
@@ -96,7 +85,6 @@ class _ContractScreenState extends State<ContractScreen> {
 
   @override
   void dispose() {
-    _deleteController.dispose();
     _liveContract.dispose();
     _busy.dispose();
     _installedPackages.dispose();
@@ -669,30 +657,18 @@ class _ContractScreenState extends State<ContractScreen> {
           subtitle: contract.emergencyContacts.isEmpty
               ? 'Not added yet'
               : contract.emergencyContacts.join(', '),
-          last: widget.onDeleteAccount == null,
+          last: true,
           onTap: _editEmergencyContacts,
         ),
-        if (widget.onDeleteAccount != null)
-          SettingsRow(
-            icon: CustomIconName.shieldPlain,
-            title: 'Delete local data',
-            subtitle: 'Permanent. Read first.',
-            last: true,
-            onTap: () => _openSection(
-              icon: CustomIconName.shieldPlain,
-              title: 'Delete local data',
-              subtitle: 'Permanent. Read first.',
-              children: _deleteChildren,
-            ),
-          ),
         const SizedBox(height: AppSpacing.huge),
       ],
     );
   }
 
   /// Contract rules page: the signed values, read only, plus the
-  /// two word-labelled actions that belong to the contract itself
-  /// (seasonal observance, audit log copy).
+  /// one word-labelled action that belongs to the contract itself
+  /// (seasonal observance). Reports live in Analytics, security
+  /// and deletion live in Blocker (Nur regroup).
   List<Widget> _contractRulesChildren(
     BuildContext pageContext,
     DisciplineContract contract,
@@ -726,10 +702,6 @@ class _ContractScreenState extends State<ContractScreen> {
         value: contract.seasonalObservance ? 'On' : 'Off',
       ),
       RuleRow(label: 'Policy version', value: '${contract.version}'),
-      const Padding(
-        padding: EdgeInsets.only(top: AppSpacing.md),
-        child: Text(whitelistSummary, style: AppType.bodySecondary),
-      ),
       if (!contract.seasonalObservance) ...<Widget>[
         _subhead('Seasonal observance'),
         const Text('Once on, it stays on.', style: AppType.bodySecondary),
@@ -740,20 +712,6 @@ class _ContractScreenState extends State<ContractScreen> {
               ? null
               : () =>
                     _submit(pageContext, _candidate(seasonalObservance: true)),
-        ),
-      ],
-      if (widget.auditExport != null) ...<Widget>[
-        _subhead('Audit log'),
-        const Text('Your own record, in full.', style: AppType.bodySecondary),
-        const SizedBox(height: AppSpacing.md),
-        SecondaryButton(
-          label: 'Copy audit log JSON',
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: widget.auditExport!()));
-            if (pageContext.mounted) {
-              showAppMessage(pageContext, 'Audit log copied.');
-            }
-          },
         ),
       ],
     ];
@@ -939,66 +897,6 @@ class _ContractScreenState extends State<ContractScreen> {
           ),
           if (level < 5) const SizedBox(height: AppSpacing.md),
         ],
-    ];
-  }
-
-  /// Delete local data page: the full warning, the typed
-  /// confirmation, and the permanent delete action.
-  List<Widget> _deleteChildren(
-    BuildContext pageContext,
-    DisciplineContract contract,
-    bool busy,
-  ) {
-    return <Widget>[
-      const Text(
-        'There is no account and no server data: everything '
-        'is stored encrypted on this phone. Deleting local '
-        'data clears your session and records. Native '
-        'enforcement lifts only when you uninstall the app, '
-        'which also removes all local data. This is not a '
-        'way to weaken rules while keeping the contract, and it '
-        'cannot be undone. On-device enforcement ends when '
-        'you uninstall the app after deletion.',
-        style: AppType.bodySecondary,
-      ),
-      const SizedBox(height: AppSpacing.lg),
-      AppTextField(
-        controller: _deleteController,
-        label: 'Type DELETE to confirm',
-      ),
-      const SizedBox(height: AppSpacing.md),
-      SecondaryButton(
-        label: 'Delete my local data permanently',
-        busy: busy,
-        onPressed: busy
-            ? null
-            : () async {
-                if (_deleteController.text.trim() != deleteAccountPhrase) {
-                  showAppMessage(
-                    pageContext,
-                    'Type DELETE to confirm local data deletion.',
-                  );
-                  return;
-                }
-                // Captured before the await: on success the app
-                // root swaps this whole screen for onboarding, and
-                // this pushed page must be popped off the top.
-                final NavigatorState navigator = Navigator.of(pageContext);
-                _busy.value = true;
-                final String? failure = await widget.onDeleteAccount!();
-                if (failure == null) {
-                  navigator.popUntil((Route<dynamic> route) => route.isFirst);
-                  return;
-                }
-                if (!mounted) {
-                  return;
-                }
-                _busy.value = false;
-                if (pageContext.mounted) {
-                  showAppMessage(pageContext, failure);
-                }
-              },
-      ),
     ];
   }
 }

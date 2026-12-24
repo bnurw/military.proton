@@ -1,4 +1,4 @@
-/// Analytics tab (Nur): clean list, every section its own page
+/// Analytics tab, reports (Nur regroup): clean list, every section its own page
 /// inside (page inside page) — full details inside each page,
 /// nothing mixed on one page. Bottom menu is 4 tabs: Today,
 /// Analytics, Locked, Blocker.
@@ -8,6 +8,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../data/contract_store.dart';
 import '../domain/analytics.dart';
@@ -31,6 +32,7 @@ class ProgressScreen extends StatelessWidget {
     required this.scorecard,
     required this.store,
     super.key,
+    this.auditExport,
   });
 
   /// The signed contract.
@@ -53,6 +55,10 @@ class ProgressScreen extends StatelessWidget {
 
   /// Encrypted local store for usage history.
   final ContractStore store;
+
+  /// Structured audit log JSON for export (report, Nur regroup:
+  /// reports live in Analytics, not in Locked rules).
+  final String Function()? auditExport;
 
   Widget _legend(Color fill, Color border, String label) {
     return Row(
@@ -392,7 +398,7 @@ class ProgressScreen extends StatelessWidget {
                     '${scorecard.consistencyPct.toStringAsFixed(0)}% '
                     'consistency'
               : 'No recorded days this week yet',
-          last: true,
+          last: auditExport == null,
           onTap: () => _open(
             context,
             icon: CustomIconName.calculator,
@@ -401,6 +407,47 @@ class ProgressScreen extends StatelessWidget {
             children: <Widget>[_part(AnalyticsPart.scorecard)],
           ),
         ),
+        if (auditExport != null) ...<Widget>[
+          const SectionHeader(
+            'Records',
+            icon: CustomIconName.calculator,
+            subtitle: 'Your own record of what happened.',
+          ),
+          SettingsRow(
+            icon: CustomIconName.calculator,
+            title: 'Audit log',
+            subtitle: 'Your own record, in full',
+            last: true,
+            onTap: () => _open(
+              context,
+              icon: CustomIconName.calculator,
+              title: 'Audit log',
+              subtitle: 'Your own record, in full.',
+              children: <Widget>[
+                const Text(
+                  'Every tightening, lock and contact change is '
+                  'recorded on this phone. Copy it as JSON to keep '
+                  'or share your record.',
+                  style: AppType.bodySecondary,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                Builder(
+                  builder: (BuildContext pageContext) => SecondaryButton(
+                    label: 'Copy audit log JSON',
+                    onPressed: () async {
+                      await Clipboard.setData(
+                        ClipboardData(text: auditExport!()),
+                      );
+                      if (pageContext.mounted) {
+                        showAppMessage(pageContext, 'Audit log copied.');
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: AppSpacing.huge),
       ],
     );
