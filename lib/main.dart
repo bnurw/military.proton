@@ -903,6 +903,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
                 'is re-established.'
             : null,
         timeTrusted: _authoritativeTime.isTrusted,
+        serverVerified: _authoritativeTime.hasAttestation,
         today: _contractLocalNow,
         onOpenLockOverlay: (String label, Duration remaining) {
           Navigator.of(context).push(
@@ -913,7 +914,8 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
                   platform: _platform,
                   activeLabel: label,
                   remaining: remaining,
-                          );
+                  serverVerified: _authoritativeTime.hasAttestation,
+                );
               },
             ),
           );
