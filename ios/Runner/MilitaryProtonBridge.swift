@@ -54,11 +54,11 @@ final class MilitaryProtonBridge {
                 self.openDialer(call.arguments, result)
             case "saveSession", "saveDayRecords",
                  "saveSyncQueue", "saveDeviceId", "saveUsageHistory",
-                 "saveCustomLock":
+                 "saveCustomLock", "saveStudyMode":
                 self.keychainSave(call.method, call.arguments, result)
             case "loadSession", "loadDayRecords",
                  "loadSyncQueue", "loadDeviceId", "loadUsageHistory",
-                 "loadCustomLock":
+                 "loadCustomLock", "loadStudyMode":
                 result(self.keychainLoad(call.method))
             case "getMonotonicMillis":
                 // OS-01: Dart pairs this with verified server time.
@@ -554,6 +554,7 @@ final class MilitaryProtonBridge {
         case "saveDeviceId", "loadDeviceId": return "device_id"
         case "saveUsageHistory", "loadUsageHistory": return "usage_history"
         case "saveCustomLock", "loadCustomLock": return "custom_lock"
+        case "saveStudyMode", "loadStudyMode": return "study_mode"
         default: return "day_records"
         }
     }

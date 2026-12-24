@@ -67,6 +67,11 @@ class ContractStoreException implements Exception {
 /// active custom lock. Tighten-only: only ever moves later.
 int customLockEndEpochMsCache = 0;
 
+/// Shared Study mode end (epoch ms), loaded at startup and carried
+/// in every projection so a re-sync never drops a live session.
+/// Unlike custom lock this is a permission: it may end early.
+int studyModeEndEpochMsCache = 0;
+
 class ContractStore {
   /// Creates a store, optionally with an injected [channel] for tests.
   ContractStore({MethodChannel? channel})
@@ -91,6 +96,7 @@ class ContractStore {
           signed: true,
           serverTimeAnchor: serverTimeAnchor,
           customLockEndEpochMs: customLockEndEpochMsCache,
+          studyModeEndEpochMs: studyModeEndEpochMsCache,
         ),
       ),
     });
@@ -126,6 +132,52 @@ class ContractStore {
       }
     }
     return customLockEndEpochMsCache;
+  }
+
+  /// Loads the persisted Study mode end into the shared cache.
+  /// An expired session reads as 0, never as a live permission.
+  Future<int> loadStudyModeEnd() async {
+    try {
+      final String? stored = await _invoke<String>(PolicyMethod.loadStudyMode);
+      final int end = int.tryParse(stored ?? '') ?? 0;
+      studyModeEndEpochMsCache = end > DateTime.now().millisecondsSinceEpoch
+          ? end
+          : 0;
+    } on ContractStoreException {
+      // Cache/memory fallback stands.
+    }
+    return studyModeEndEpochMsCache;
+  }
+
+  /// Starts a YouTube Study session. The caller syncs the policy;
+  /// native caps a session at 90 minutes and keeps Shorts and
+  /// feed scrolling blocked throughout.
+  Future<int> startStudyMode(int durationMinutes) async {
+    final int minutes = durationMinutes.clamp(1, 90);
+    final int end = DateTime.now().millisecondsSinceEpoch + minutes * 60000;
+    studyModeEndEpochMsCache = end;
+    try {
+      await _invoke<void>(PolicyMethod.saveStudyMode, <String, Object?>{
+        'json': '$end',
+      });
+    } on ContractStoreException {
+      // Native policy projection below still carries the end.
+    }
+    return end;
+  }
+
+  /// Ends Study mode early. It is a permission, not a lock, so
+  /// ending is always allowed and writes 0 everywhere.
+  Future<int> endStudyMode() async {
+    studyModeEndEpochMsCache = 0;
+    try {
+      await _invoke<void>(PolicyMethod.saveStudyMode, <String, Object?>{
+        'json': '0',
+      });
+    } on ContractStoreException {
+      // The synced projection below still carries 0.
+    }
+    return 0;
   }
 
   /// Persists an unsigned onboarding [draft] so setup survives process
@@ -845,6 +897,7 @@ class BlockerPlatform {
           signed: true,
           serverTimeAnchor: serverTimeAnchor,
           customLockEndEpochMs: customLockEndEpochMsCache,
+          studyModeEndEpochMs: studyModeEndEpochMsCache,
         ),
       ),
     });

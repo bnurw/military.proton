@@ -789,8 +789,10 @@ class DisciplineContract {
   ///
   /// Only fields the ratchet permits to change are exposed here; identity
   /// fields (faith, goal, dates, timezone, location, offsets, deep-work
-  /// blocks, emergency contacts) cannot be altered through this API at
-  /// all. The result must still pass `validateTightening` before use.
+  /// blocks) cannot be altered through this API at all. Emergency
+  /// contacts are the one safety exception (owner decision): numbers
+  /// may change after signing. The result must still pass
+  /// `validateTightening` before use.
   DisciplineContract copyWith({
     Set<String>? blockedApps,
     int? gamingLimitMinutes,
@@ -800,6 +802,7 @@ class DisciplineContract {
     List<BlockWindow>? notificationBlockWindows,
     int? strictness,
     bool? seasonalObservance,
+    List<String>? emergencyContacts,
     int? version,
   }) {
     return DisciplineContract(
@@ -818,7 +821,7 @@ class DisciplineContract {
           notificationBlockWindows ?? this.notificationBlockWindows,
       deepWorkBlocks: deepWorkBlocks,
       strictness: strictness ?? this.strictness,
-      emergencyContacts: emergencyContacts,
+      emergencyContacts: emergencyContacts ?? this.emergencyContacts,
       timezoneId: timezoneId,
       timezoneOffsetMinutes: timezoneOffsetMinutes,
       latitude: latitude,

@@ -200,8 +200,9 @@ class _AboutScreenState extends State<AboutScreen> {
                   CustomIconName.phone,
                   'Emergency always open',
                   'Calls, dialer, alarms, bank codes and your two '
-                      'emergency contacts always work. Safety always '
-                      'wins over the lock.',
+                      'emergency contacts always work, and their '
+                      'numbers can be updated any time in the '
+                      'Locked tab. Safety always wins over the lock.',
                 ),
                 const SectionHeader(
                   'Honest limits',

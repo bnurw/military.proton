@@ -138,6 +138,13 @@ abstract final class PolicyMethod {
   /// Load custom-lock end epoch ms, or null.
   static const String loadCustomLock = 'loadCustomLock';
 
+  /// Persist Study mode end epoch ms (encrypted native blob).
+  /// Study mode is a permission, not a lock: ending early writes 0.
+  static const String saveStudyMode = 'saveStudyMode';
+
+  /// Load Study mode end epoch ms, or null.
+  static const String loadStudyMode = 'loadStudyMode';
+
   /// Persist the device fingerprint id (BE-03 counterpart).
   static const String saveDeviceId = 'saveDeviceId';
 

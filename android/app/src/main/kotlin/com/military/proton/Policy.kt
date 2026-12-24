@@ -60,6 +60,9 @@ data class Policy(
     val serverTimeAnchor: ServerTimeAnchor? = null,
     /** Custom lock end (epoch ms), 0 = none. Tighten-only. */
     val customLockEndEpochMs: Long = 0L,
+    /** Study mode end (epoch ms), 0 = none. A permission, not a
+     *  lock: may end early; native caps sessions at 90 minutes. */
+    val studyModeEndEpochMs: Long = 0L,
     /**
      * True only for the native synthetic fail-closed placeholder
      * (P0-4). Never parsed from projection JSON, so a client cannot
@@ -117,8 +120,19 @@ data class Policy(
         return (customLockEndEpochMs - now).coerceAtLeast(0L)
     }
 
+    /** Study session live now. Fail-closed time = no permission:
+     *  unknown time never grants YouTube. */
+    fun studyModeActive(context: Context): Boolean {
+        if (!signed || studyModeEndEpochMs <= 0L) return false
+        if (customLockActive(context)) return false
+        val now = effectiveNowMs(context) ?: return false
+        return now < studyModeEndEpochMs
+    }
+
     fun inNotificationBlockWindow(context: Context): Boolean {
         if (customLockActive(context)) return true
+        // Study mode: notifications stay silent for the session.
+        if (studyModeActive(context)) return true
         if (timeFailClosed(context)) return true
         val minute = nowMinute(context) ?: return false
         return notificationBlockWindows.any { it.contains(minute) }
@@ -223,6 +237,7 @@ data class Policy(
                 blockShortVideo = root.optBoolean("blockShortVideo", false),
                 emergencyContacts = contacts("emergencyContacts"),
                 customLockEndEpochMs = root.optLong("customLockEndEpochMs", 0L),
+                studyModeEndEpochMs = root.optLong("studyModeEndEpochMs", 0L),
                 serverTimeAnchor = root.optJSONObject("serverTimeAnchor")?.let { a ->
                     ServerTimeAnchor(
                         serverEpochMs = a.optLong("serverEpochMs", 0L),

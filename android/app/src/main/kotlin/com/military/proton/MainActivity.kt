@@ -252,6 +252,11 @@ class MainActivity : FlutterActivity() {
                             call.argument<String>("json").orEmpty()))
                     "loadCustomLock" -> result.success(
                         PolicyStore.loadBlob(this, "custom_lock"))
+                    "saveStudyMode" -> result.success(
+                        PolicyStore.saveBlob(this, "study_mode",
+                            call.argument<String>("json").orEmpty()))
+                    "loadStudyMode" -> result.success(
+                        PolicyStore.loadBlob(this, "study_mode"))
                     "saveDeviceId" -> result.success(
                         PolicyStore.saveBlob(this, "device_id",
                             call.argument<String>("json").orEmpty()))
@@ -463,6 +468,9 @@ class MainActivity : FlutterActivity() {
                 .asSequence()
                 .map { it.activityInfo }
                 .filter { it.packageName != packageName }
+                // Disabled/stub packages (e.g. a Messenger stub the
+                // user never installed) are not apps on this phone.
+                .filter { it.enabled && it.applicationInfo.enabled }
                 .filter { seen.add(it.packageName) }
                 .map { info ->
                     info to info.loadLabel(packageManager).toString()

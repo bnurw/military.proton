@@ -29,6 +29,58 @@ class PureLogicTest {
     }
 
     @Test
+    fun shortVideoTapGuardExactLabelOnly() {
+        // Tab tap: exact description shields at once.
+        assertEquals(
+            "Facebook Reels",
+            ShortVideoTapGuard.matchTap("com.facebook.lite", "Button", "Reels"),
+        )
+        assertEquals(
+            "YouTube Shorts",
+            ShortVideoTapGuard.matchTap(
+                "com.google.android.youtube", "Button", "Shorts",
+            ),
+        )
+        assertEquals(
+            "X Reels",
+            ShortVideoTapGuard.matchTap("com.twitter.android", "Button", "Reels"),
+        )
+        // Passive/partial labels never shield.
+        assertNull(
+            ShortVideoTapGuard.matchTap(
+                "com.google.android.youtube", "WatchWhileActivity", "Shorts shelf",
+            ),
+        )
+        assertNull(
+            ShortVideoTapGuard.matchTap("com.facebook.katana", "Feed", "Home"),
+        )
+        assertNull(
+            ShortVideoTapGuard.matchTap("com.example.other", "Button", "Reels"),
+        )
+    }
+
+    @Test
+    fun studyModeYouTubeOnlyAndXFeedGuarded() {
+        assertTrue(StudyMode.isYouTube("com.google.android.youtube"))
+        assertTrue(StudyMode.isYouTube("com.google.android.apps.youtube.mango"))
+        assertFalse(StudyMode.isYouTube("com.twitter.android"))
+        // X: entry/long video allowed, feed scrolling kicks.
+        FeedScrollGuard.reset("com.twitter.android")
+        assertFalse(FeedScrollGuard.recordScroll("com.twitter.android", 0))
+        assertFalse(FeedScrollGuard.recordScroll("com.twitter.android", 1000))
+        assertTrue(FeedScrollGuard.recordScroll("com.twitter.android", 2000))
+        assertEquals(
+            "X Reels",
+            ShortVideoRegistry.match("com.twitter.android", "ReelsActivity", null),
+        )
+        assertNull(
+            ShortVideoRegistry.match(
+                "com.twitter.android", "MediaViewerActivity", "Video",
+            ),
+        )
+    }
+
+    @Test
     fun windowContainmentNormalOvernightFullDay() {
         assertTrue(windowContains(600, 660, 600))
         assertTrue(windowContains(600, 660, 659))

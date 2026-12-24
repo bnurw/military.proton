@@ -45,7 +45,8 @@ class NotificationBlockerService : NotificationListenerService() {
             isBlockedOrGaming = pkg in policy.blockedPackages ||
                 pkg in policy.gamingPackages,
             suppressAllWindow = policy.activeLockedWindow(this) != null ||
-                policy.customLockActive(this),
+                policy.customLockActive(this) ||
+                policy.studyModeActive(this),
             notificationWindow = policy.inNotificationBlockWindow(this),
         )
         if (!suppress) return

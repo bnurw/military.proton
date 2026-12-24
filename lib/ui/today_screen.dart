@@ -42,6 +42,9 @@ class TodayScreen extends StatefulWidget {
     this.onOpenLockOverlay,
     this.customLockEndEpochMs = 0,
     this.onStartCustomLock,
+    this.studyModeEndEpochMs = 0,
+    this.onStartStudyMode,
+    this.onEndStudyMode,
     this.platform,
     this.onOpenAnalytics,
     this.onOpenLocked,
@@ -83,6 +86,15 @@ class TodayScreen extends StatefulWidget {
   /// Starts a custom lock for the given minutes, returns its end
   /// epoch ms. Tighten-only: cannot cancel or shorten.
   final Future<int> Function(int minutes)? onStartCustomLock;
+
+  /// Study mode end (epoch ms); 0/past = no session.
+  final int studyModeEndEpochMs;
+
+  /// Starts a YouTube Study session, returns its end epoch ms.
+  final Future<int> Function(int minutes)? onStartStudyMode;
+
+  /// Ends Study mode early. A permission, not a lock.
+  final Future<int> Function()? onEndStudyMode;
 
   /// Native bridge for live permission status and gaming time used.
   /// Null (tests, previews) shows those rows as not checked here —
@@ -216,6 +228,28 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     widget.onOpenLockOverlay?.call('Custom lock', remaining);
   }
 
+  Duration get _studyRemaining {
+    final int ms =
+        widget.studyModeEndEpochMs - DateTime.now().millisecondsSinceEpoch;
+    return ms <= 0 ? Duration.zero : Duration(milliseconds: ms);
+  }
+
+  Future<void> _openStudyMode() async {
+    final bool active = _studyRemaining > Duration.zero;
+    final Object? result = await Navigator.of(context).push<Object?>(
+      MaterialPageRoute<Object?>(
+        builder: (BuildContext context) =>
+            _StudyModePage(remaining: active ? _studyRemaining : null),
+      ),
+    );
+    if (!mounted || result == null) return;
+    if (result == 'end') {
+      await widget.onEndStudyMode?.call();
+    } else if (result is int) {
+      await widget.onStartStudyMode?.call(result);
+    }
+  }
+
   String _periodText(int startMinute, int endMinute) {
     return '${formatMinute12(startMinute)} – '
         '${formatMinute12(endMinute)}';
@@ -329,6 +363,9 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     required int nowMinute,
   }) {
     const String emergency = 'Emergency calls and alarms still come through.';
+    if (_studyRemaining > Duration.zero) {
+      return 'Silent during Study mode. $emergency';
+    }
     if (contract.allDayNotificationBlock) {
       return 'Silent all day (strictness 5). $emergency';
     }
@@ -634,6 +671,9 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     final DateTime customLockEnd = DateTime.fromMillisecondsSinceEpoch(
       widget.customLockEndEpochMs,
     );
+    final DateTime studyEnd = DateTime.fromMillisecondsSinceEpoch(
+      widget.studyModeEndEpochMs,
+    );
 
     // The dashboard does not arrive already complete (Nur): rows
     // rise in ledger order, numerals count up, rules fill — one
@@ -734,6 +774,20 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
                     'Emergency calls only.'
               : 'Lock everything except emergency calls',
           onTap: _openCustomLock,
+        ),
+      ],
+      if (widget.onStartStudyMode != null) ...<Widget>[
+        SettingsRow(
+          icon: CustomIconName.timer,
+          title: 'Study mode',
+          subtitle: _studyRemaining > Duration.zero
+              ? 'YouTube study until '
+                    '${formatMinute12(studyEnd.hour * 60 + studyEnd.minute)}, '
+                    '${_studyRemaining.inMinutes + 1} min left. '
+                    'Shorts and feed scrolling stay blocked.'
+              : 'Watch YouTube lessons. Shorts and scrolling '
+                    'stay blocked.',
+          onTap: _openStudyMode,
         ),
       ],
       const SectionHeader('Right now'),
@@ -1523,6 +1577,124 @@ class _CustomLockPageState extends State<_CustomLockPage> {
         const SizedBox(height: AppSpacing.lg),
         PrimaryButton(label: 'Start custom lock', onPressed: _confirm),
       ],
+    );
+  }
+}
+
+/// YouTube Study mode (Nur): people study on YouTube, not only
+/// scroll. One session where watching lessons is allowed, while
+/// Shorts and feed scrolling stay blocked and notifications stay
+/// silent. A permission, not a lock: it can end any time.
+class _StudyModePage extends StatefulWidget {
+  const _StudyModePage({this.remaining});
+
+  /// Time left when a session is already running.
+  final Duration? remaining;
+
+  @override
+  State<_StudyModePage> createState() => _StudyModePageState();
+}
+
+class _StudyModePageState extends State<_StudyModePage> {
+  int _minutes = 50;
+
+  @override
+  Widget build(BuildContext context) {
+    final Duration? remaining = widget.remaining;
+    return DetailPage(
+      icon: CustomIconName.timer,
+      title: 'Study mode',
+      subtitle: remaining != null
+          ? 'Studying now, ${remaining.inMinutes + 1} min left.'
+          : 'YouTube lessons, without the scroll.',
+      children: <Widget>[
+        const _StudyRule(
+          title: 'Watching is allowed',
+          body:
+              'Open YouTube and watch your lesson, even if '
+              'YouTube is in your blocked apps.',
+        ),
+        const _StudyRule(
+          title: 'Shorts and scrolling stay blocked',
+          body:
+              'Tapping Shorts brings the block screen at once. '
+              'Scrolling the feed does the same.',
+        ),
+        const _StudyRule(
+          title: 'Everything else stays as signed',
+          body:
+              'Other blocked apps stay blocked, notifications '
+              'stay silent, and a lock window still locks.',
+          last: true,
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        if (remaining != null) ...<Widget>[
+          PrimaryButton(
+            label: 'End study mode',
+            onPressed: () => Navigator.of(context).pop('end'),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          const Text(
+            'Study mode is a permission, not a lock. '
+            'Ending early is always allowed.',
+            style: AppType.bodySecondary,
+          ),
+        ] else ...<Widget>[
+          FixedSelectGrid(
+            columns: 3,
+            labels: <String>[
+              for (final int m in <int>[25, 50, 90]) formatDurationMinutes(m),
+            ],
+            selected: <bool>[
+              for (final int m in <int>[25, 50, 90]) _minutes == m,
+            ],
+            onTap: (int index) =>
+                setState(() => _minutes = <int>[25, 50, 90][index]),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          PrimaryButton(
+            label: 'Start study mode',
+            onPressed: () => Navigator.of(context).pop(_minutes),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// One plain rule line on the Study mode page: bold title, grey
+/// body, hairline under — same ledger language as the dashboard.
+class _StudyRule extends StatelessWidget {
+  const _StudyRule({
+    required this.title,
+    required this.body,
+    this.last = false,
+  });
+
+  final String title;
+  final String body;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+      decoration: BoxDecoration(
+        border: last
+            ? null
+            : const Border(bottom: BorderSide(color: AppColors.border)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            title,
+            style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 2),
+          Text(body, style: AppType.bodySecondary),
+        ],
+      ),
     );
   }
 }

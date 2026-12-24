@@ -187,6 +187,15 @@ object ShortVideoRegistry {
             listOf(""),
         ),
         ShortVideoSurface(
+            // X / Twitter: long video watching stays allowed;
+            // only a Reels-labelled surface shields. Class/desc
+            // hints are narrow on purpose — media-viewer classes
+            // would also catch the long videos Nur wants allowed.
+            "com.twitter.android", "X Reels",
+            listOf("Reels"),
+            listOf("Reels"),
+        ),
+        ShortVideoSurface(
             "com.snapchat.android", "Snapchat Spotlight",
             listOf("Spotlight"),
             listOf("Spotlight"),
@@ -242,6 +251,9 @@ object FeedScrollGuard {
         // entry grace, scroll-kick, Shorts surface still shields.
         "com.google.android.youtube",
         "com.google.android.apps.youtube.mango",
+        // X / Twitter (Nur): enter and watch long video, but
+        // feed/reels scrolling is the same loop — scroll-kick.
+        "com.twitter.android",
     )
     val messengerPackages: Set<String> = setOf(
         "com.facebook.orca",
@@ -273,6 +285,74 @@ object FeedScrollGuard {
 
     fun reset(packageName: String) {
         scrollTimes.remove(packageName)
+    }
+}
+
+/**
+ * Study mode (Nur): people study on YouTube, not only scroll.
+ * One timed session where YouTube entry and video watching are
+ * allowed even when YouTube is in the blocked list. Shorts and
+ * feed scrolling stay blocked (enforced in the service), other
+ * blocked apps stay blocked, and locked / custom-lock windows
+ * override the session. It is a permission, not a lock: ending
+ * early is always allowed.
+ */
+object StudyMode {
+    val youtubePackages: Set<String> = setOf(
+        "com.google.android.youtube",
+        "com.google.android.apps.youtube.mango", // YouTube Go
+    )
+    const val MAX_MINUTES: Long = 90L
+
+    fun isYouTube(packageName: String): Boolean =
+        packageName in youtubePackages
+}
+
+/**
+ * Reels/Shorts tab tap (Nur): tapping the Reels/Shorts section
+ * must bring the block screen at once, like opening a blocked
+ * app — no scroll needed. Only CLICK events count, and only an
+ * exact Reels/Shorts content description (or a class name that
+ * is exactly the tab surface), so a passive bottom-tab label or
+ * home shelf merely being visible never shields (the earlier
+ * false positive). Window-content changes still go through
+ * [ShortVideoRegistry] class hints as before.
+ */
+object ShortVideoTapGuard {
+    private val tapLabels: Map<String, String> = mapOf(
+        "com.google.android.youtube" to "YouTube Shorts",
+        "com.google.android.apps.youtube.mango" to "YouTube Shorts",
+        "com.instagram.android" to "Instagram Reels",
+        "com.instagram.lite" to "Instagram Reels",
+        "com.facebook.katana" to "Facebook Reels",
+        "com.facebook.lite" to "Facebook Reels",
+        "com.twitter.android" to "X Reels",
+    )
+
+    /** Label to shield with, or null when this click is not a
+     *  Reels/Shorts tab tap. */
+    fun matchTap(
+        packageName: String,
+        className: String?,
+        contentDescription: String?,
+    ): String? {
+        val label = tapLabels[packageName] ?: return null
+        val desc = contentDescription.orEmpty().trim()
+        if (desc.equals("Reels", true) || desc.equals("Shorts", true)) {
+            return label
+        }
+        // Some builds put the tab name in the class name of the
+        // clicked view instead of a description. Exact segment
+        // match only — a substring would catch passive containers.
+        val cls = className.orEmpty()
+        val lastSegment = cls.substringAfterLast('.')
+        if (lastSegment.equals("Reels", true) ||
+            lastSegment.equals("Shorts", true) ||
+            lastSegment.equals("Clips", true)
+        ) {
+            return label
+        }
+        return null
     }
 }
 
@@ -609,17 +689,24 @@ fun policyWeakeningViolations(old: Policy, new: Policy): List<String> {
     if (!old.whitelistPackages.containsAll(new.whitelistPackages)) {
         violations += "whitelist package added"
     }
-    // P0-3: emergency contacts are locked at signing as exact
-    // (phone, package) pairs. A package named by a contact is
-    // whitelisted, so adding/changing a pair after signing would be a
-    // whitelist injection; removing one would break the safety path.
-    // Display-name changes are not enforcement-relevant.
-    fun contactPairs(policy: Policy): Map<Pair<String, String>, Int> =
-        policy.emergencyContacts
-            .groupingBy { it.phone to it.pkg }
-            .eachCount()
-    if (contactPairs(old) != contactPairs(new)) {
-        violations += "emergency contacts changed"
+    // Emergency contacts are safety, not lock (owner decision):
+    // numbers may change after signing, still max 2, two different
+    // people, valid phones. The P0-3 injection guard stays: a
+    // contact may not name a NEW package (a named package is
+    // whitelisted), so editing numbers can never whitelist an app.
+    val oldContactPkgs = old.emergencyContacts.map { it.pkg }.toSet()
+    val newContactDigits = new.emergencyContacts.map {
+        it.phone.filter { ch -> ch.isDigit() }
+    }
+    val contactsValid = new.emergencyContacts.size <= 2 &&
+        newContactDigits.toSet().size == newContactDigits.size &&
+        new.emergencyContacts.all { contact ->
+            contact.pkg in oldContactPkgs &&
+                contact.phone.trim().matches(Regex("""\+?[0-9][0-9 \-]{5,18}""")) &&
+                contact.phone.count { it.isDigit() } in 7..15
+        }
+    if (!contactsValid) {
+        violations += "emergency contacts invalid or package injection"
     }
     if (!windowsCover(old.blockWindows, new.blockWindows)) {
         violations += "block window shortened or removed"
@@ -691,6 +778,14 @@ fun policyWeakeningViolations(old: Policy, new: Policy): List<String> {
         new.customLockEndEpochMs < old.customLockEndEpochMs
     ) {
         violations += "custom lock shortened or cancelled"
+    }
+    // Study mode is a permission, so ending/shortening is allowed,
+    // but a session may never be authored longer than 90 minutes
+    // past the candidate anchor time — no permanent YouTube pass.
+    if (anchorNow > 0 &&
+        new.studyModeEndEpochMs > anchorNow + StudyMode.MAX_MINUTES * 60_000L
+    ) {
+        violations += "study mode session longer than 90 minutes"
     }
     if (new.strictness < old.strictness) {
         violations += "strictness lowered"

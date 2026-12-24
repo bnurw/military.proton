@@ -9,6 +9,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../data/contract_store.dart';
 import '../domain/contract.dart';
 import '../domain/ratchet.dart';
 import '../foundation/constants.dart';
@@ -31,6 +32,7 @@ class ContractScreen extends StatefulWidget {
     super.key,
     this.auditExport,
     this.onDeleteAccount,
+    this.platform,
   });
 
   /// The current signed contract.
@@ -45,12 +47,42 @@ class ContractScreen extends StatefulWidget {
   /// Account deletion handler (FA-10). Returns error or null.
   final Future<String?> Function()? onDeleteAccount;
 
+  /// Native bridge to mark blocked apps not installed on this
+  /// phone. Null = unknown, rows show no warning either way.
+  final BlockerPlatform? platform;
+
   @override
   State<ContractScreen> createState() => _ContractScreenState();
 }
 
 class _ContractScreenState extends State<ContractScreen> {
   bool _busy = false;
+
+  /// Installed package names; null until known.
+  Set<String>? _installedPackages;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInstalled();
+  }
+
+  Future<void> _loadInstalled() async {
+    final BlockerPlatform? platform = widget.platform;
+    if (platform == null) return;
+    try {
+      final List<InstalledApp> apps = await platform.getInstalledApps();
+      if (!mounted || apps.isEmpty) return;
+      setState(() {
+        _installedPackages = <String>{
+          for (final InstalledApp app in apps) app.packageName,
+        };
+      });
+    } on ContractStoreException {
+      // Unknown stays unknown: no warning shown.
+    }
+  }
+
   final TextEditingController _deleteController = TextEditingController();
 
   @override
@@ -96,7 +128,10 @@ class _ContractScreenState extends State<ContractScreen> {
         .join(' ');
   }
 
-  Future<void> _submit(DisciplineContract candidate) async {
+  Future<void> _submit(
+    DisciplineContract candidate, {
+    String? successMessage,
+  }) async {
     final RatchetResult result = validateTightening(_contract, candidate);
     if (result.isRejected) {
       if (mounted) {
@@ -112,7 +147,9 @@ class _ContractScreenState extends State<ContractScreen> {
     setState(() => _busy = false);
     showAppMessage(
       context,
-      failure ?? 'Contract tightened. Version ${candidate.version}.',
+      failure ??
+          successMessage ??
+          'Contract tightened. Version ${candidate.version}.',
     );
   }
 
@@ -125,6 +162,7 @@ class _ContractScreenState extends State<ContractScreen> {
     List<BlockWindow>? notificationBlockWindows,
     int? strictness,
     bool? seasonalObservance,
+    List<String>? emergencyContacts,
   }) {
     return _contract.copyWith(
       blockedApps: blockedApps,
@@ -135,11 +173,33 @@ class _ContractScreenState extends State<ContractScreen> {
       notificationBlockWindows: notificationBlockWindows,
       strictness: strictness,
       seasonalObservance: seasonalObservance,
+      emergencyContacts: emergencyContacts,
       version: _contract.version + 1,
     );
   }
 
   Future<void> _addBlockedApp() => _addApp(gaming: false);
+
+  /// Emergency contacts are safety, not lock (owner decision):
+  /// numbers may change after signing. Max 2, two different
+  /// people, valid numbers — enforced again by the ratchet.
+  Future<void> _editEmergencyContacts() async {
+    final List<String>? contacts = await Navigator.of(context)
+        .push<List<String>>(
+          MaterialPageRoute<List<String>>(
+            builder: (BuildContext context) =>
+                _EmergencyContactsPage(initial: _contract.emergencyContacts),
+          ),
+        );
+    if (contacts == null || !mounted) return;
+    if (contacts.join(',') == _contract.emergencyContacts.join(',')) {
+      return;
+    }
+    await _submit(
+      _candidate(emergencyContacts: contacts),
+      successMessage: 'Emergency contacts updated.',
+    );
+  }
 
   Future<void> _addGamingApp() => _addApp(gaming: true);
 
@@ -454,12 +514,24 @@ class _ContractScreenState extends State<ContractScreen> {
                     '${formatMinute12(block.endMinute)}'
                     ', ${formatDurationMinutes(block.durationMinutes)}',
               ),
-            for (final String contact in contract.emergencyContacts)
-              RuleRow(label: 'Emergency contact', value: contact),
           ],
         ),
         const SizedBox(height: AppSpacing.md),
         const Text(whitelistSummary, style: AppType.bodySecondary),
+        const SectionHeader(
+          'Emergency contacts',
+          icon: CustomIconName.phone,
+          subtitle: 'Safety, not locked. Update any time.',
+        ),
+        SettingsRow(
+          icon: CustomIconName.phone,
+          title: 'Emergency contacts',
+          subtitle: contract.emergencyContacts.isEmpty
+              ? 'Not added yet. Tap to add.'
+              : contract.emergencyContacts.join(', '),
+          onTap: _busy ? () {} : _editEmergencyContacts,
+          last: true,
+        ),
         const SectionHeader(
           'Blocked apps',
           icon: CustomIconName.lock,
@@ -474,7 +546,15 @@ class _ContractScreenState extends State<ContractScreen> {
                 child: Text('No apps blocked.', style: AppType.bodySecondary),
               ),
             for (final String app in sortedApps)
-              RuleRow(label: 'Blocked', value: _appDisplayName(app)),
+              RuleRow(
+                label: 'Blocked',
+                value:
+                    _installedPackages != null &&
+                        !_installedPackages!.contains(app)
+                    ? '${_appDisplayName(app)}, not installed '
+                          'on this phone'
+                    : _appDisplayName(app),
+              ),
             const SizedBox(height: AppSpacing.md),
             PlusAddButton(
               label: 'Add blocked app',
@@ -753,5 +833,99 @@ class _ContractScreenState extends State<ContractScreen> {
     final String month = date.month.toString().padLeft(2, '0');
     final String day = date.day.toString().padLeft(2, '0');
     return '${date.year}-$month-$day';
+  }
+}
+
+/// Edit emergency contact numbers after signing (owner decision:
+/// safety, not lock). Max 2, two different people, valid numbers.
+class _EmergencyContactsPage extends StatefulWidget {
+  const _EmergencyContactsPage({required this.initial});
+
+  final List<String> initial;
+
+  @override
+  State<_EmergencyContactsPage> createState() => _EmergencyContactsPageState();
+}
+
+class _EmergencyContactsPageState extends State<_EmergencyContactsPage> {
+  late final TextEditingController _one = TextEditingController(
+    text: widget.initial.isNotEmpty ? widget.initial.first : '',
+  );
+  late final TextEditingController _two = TextEditingController(
+    text: widget.initial.length > 1 ? widget.initial[1] : '',
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    _one.dispose();
+    _two.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final List<String> contacts = <String>[
+      _one.text.trim(),
+      _two.text.trim(),
+    ].where((String c) => c.isNotEmpty).toList();
+    final List<String> digits = contacts
+        .map((String c) => c.replaceAll(RegExp(r'[^0-9]'), ''))
+        .toList();
+    final bool valid =
+        contacts.length <= 2 &&
+        digits.toSet().length == digits.length &&
+        contacts.every(
+          (String c) =>
+              RegExp(r'^\+?[0-9][0-9 \-]{5,18}$').hasMatch(c) &&
+              c.replaceAll(RegExp(r'[^0-9]'), '').length >= 7 &&
+              c.replaceAll(RegExp(r'[^0-9]'), '').length <= 15,
+        );
+    if (!valid) {
+      setState(
+        () => _error =
+            'Max 2 contacts, two different people, '
+            'valid phone numbers.',
+      );
+      return;
+    }
+    Navigator.of(context).pop(contacts);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DetailPage(
+      icon: CustomIconName.phone,
+      title: 'Emergency contacts',
+      subtitle: 'Safety, not locked. Their calls always come through.',
+      children: <Widget>[
+        AppTextField(
+          controller: _one,
+          label: 'Emergency contact 1 (phone)',
+          hint: '+8801712345678',
+          keyboardType: TextInputType.phone,
+        ),
+        AppTextField(
+          controller: _two,
+          label: 'Emergency contact 2 (phone)',
+          hint: '+8801812345678',
+          keyboardType: TextInputType.phone,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        const Text(
+          'Two different people. Changing a number is saved '
+          'in your audit log, without the number itself.',
+          style: AppType.caption,
+        ),
+        if (_error != null) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            _error!,
+            style: AppType.bodySecondary.copyWith(color: AppColors.danger),
+          ),
+        ],
+        const SizedBox(height: AppSpacing.lg),
+        PrimaryButton(label: 'Save contacts', onPressed: _save),
+      ],
+    );
   }
 }

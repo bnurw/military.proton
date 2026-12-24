@@ -827,11 +827,10 @@ begin
   end if;
   if (p_new -> 'deep_work_blocks') is distinct from (p_old -> 'deep_work_blocks')
      or (p_new -> 'anchor_offsets') is distinct from (p_old -> 'anchor_offsets')
-     or (p_new -> 'emergency_contacts') is distinct from (p_old -> 'emergency_contacts')
      or (p_new -> 'whitelist') is distinct from (p_old -> 'whitelist')
      or coalesce(p_new -> 'whitelist_apps', '[]'::jsonb)
           is distinct from coalesce(p_old -> 'whitelist_apps', '[]'::jsonb) then
-    raise exception 'CONTRACT_LOCKED_NO_WEAKENING: deep-work blocks, anchor offsets, emergency contacts and whitelist are locked at signing'
+    raise exception 'CONTRACT_LOCKED_NO_WEAKENING: deep-work blocks, anchor offsets and whitelist are locked at signing'
       using errcode = 'P0001';
   end if;
 end;

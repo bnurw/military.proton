@@ -110,6 +110,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
   DisciplineContract? _contract;
   bool _loading = true;
   int _customLockEndEpochMs = 0;
+  int _studyModeEndEpochMs = 0;
   bool _onboardingFinished = true;
   int _tab = 0;
   List<DayRecord> _records = <DayRecord>[];
@@ -273,6 +274,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     }
     _records = await _store.loadDayRecords();
     _customLockEndEpochMs = await _store.loadCustomLockEnd();
+    _studyModeEndEpochMs = await _store.loadStudyModeEnd();
     await _backend.loadPersistedQueue();
     _backend.deviceId = await _store.deviceId();
     final ({bool signedPolicyPresent, bool restoreRequired}) policyState =
@@ -863,9 +865,13 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     } on ContractStoreException catch (error) {
       return error.message;
     }
+    final bool contactsChanged =
+        accepted.emergencyContacts.join(',') !=
+        current.emergencyContacts.join(',');
     auditLog.record(
       AuditCategory.contract,
-      'contract_tightened',
+      contactsChanged ? 'emergency_contacts_changed' : 'contract_tightened',
+      // Never the numbers themselves in the audit log.
       detail: 'version=${accepted.version}',
     );
     setState(() => _contract = accepted);
@@ -975,6 +981,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         serverVerified: _authoritativeTime.hasAttestation,
         today: _contractLocalNow,
         customLockEndEpochMs: _customLockEndEpochMs,
+        studyModeEndEpochMs: _studyModeEndEpochMs,
         platform: _platform,
         onOpenAnalytics: () => setState(() => _tab = 1),
         onOpenLocked: () => setState(() => _tab = 2),
@@ -993,6 +1000,38 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
             // Shield still engages on next sync; overlay holds in-app.
           }
           auditLog.record(AuditCategory.contract, 'custom_lock_started');
+          return end;
+        },
+        onStartStudyMode: (int minutes) async {
+          final int end = await _store.startStudyMode(minutes);
+          if (mounted) {
+            setState(() => _studyModeEndEpochMs = end);
+          }
+          try {
+            await _platform.syncPolicy(
+              contract,
+              serverTimeAnchor: _authoritativeTime.serverTimeAnchor,
+            );
+          } on ContractStoreException {
+            // Session engages on next sync; end time is persisted.
+          }
+          auditLog.record(AuditCategory.contract, 'study_mode_started');
+          return end;
+        },
+        onEndStudyMode: () async {
+          final int end = await _store.endStudyMode();
+          if (mounted) {
+            setState(() => _studyModeEndEpochMs = end);
+          }
+          try {
+            await _platform.syncPolicy(
+              contract,
+              serverTimeAnchor: _authoritativeTime.serverTimeAnchor,
+            );
+          } on ContractStoreException {
+            // Projection carries 0 on next sync.
+          }
+          auditLog.record(AuditCategory.contract, 'study_mode_ended');
           return end;
         },
         onOpenLockOverlay: (String label, Duration remaining) {
@@ -1025,6 +1064,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         onTighten: _tighten,
         auditExport: auditLog.exportJson,
         onDeleteAccount: _deleteAccount,
+        platform: _platform,
       ),
       BlockerScreen(contract: contract, platform: _platform),
     ];

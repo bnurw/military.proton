@@ -16,8 +16,13 @@ import android.view.accessibility.AccessibilityEvent
  *  4. Gaming package at 100% of daily or weekly cap -> shield for the
  *     remainder of the day/week.
  *  5. Short-video surface (Reels/Shorts registry) when blockShortVideo.
- *  6. Feed scrolling in Facebook/Instagram (entry allowed so
- *     Messenger is reachable; scrolls shield) when blockShortVideo.
+ *  6. Feed scrolling in Facebook/Instagram/YouTube/X (entry
+ *     allowed so Messenger is reachable; scrolls shield) when
+ *     blockShortVideo.
+ *  7. Reels/Shorts tab TAP shields at once (click events only,
+ *     exact label — passive tab visibility never shields).
+ *  8. Study mode: YouTube watch allowed for one session; Shorts
+ *     and feed scrolling still shield; locked/custom override.
  *
  * Settings is NOT whitelisted: during locked windows it is shielded
  * like every other app, so permissions cannot be revoked mid-lock
@@ -115,7 +120,8 @@ class BlockerAccessibilityService : AccessibilityService() {
         event ?: return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
-            event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED
+            event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED &&
+            event.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED
         ) return
         val pkg = event.packageName?.toString().orEmpty()
         if (pkg.isBlank() || pkg == packageName) return
@@ -164,12 +170,46 @@ class BlockerAccessibilityService : AccessibilityService() {
             return
         }
 
+        val lockedWindow = policy.activeLockedWindow(this)
+        // Study mode (Nur): YouTube watch permission for one
+        // session. Locked/custom windows override it below.
+        val study = !customLock && lockedWindow == null &&
+            policy.studyModeActive(this) && StudyMode.isYouTube(pkg)
+
+        // Reels/Shorts tab tap (Nur): block screen at once, no
+        // scroll needed. Click events only + exact label, so a
+        // passive tab/shelf never shields. Applies in Study mode
+        // too (Shorts always blocked) and whenever the contract
+        // blocks short video.
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED &&
+            !customLock && lockedWindow == null &&
+            (policy.blockShortVideo || study)
+        ) {
+            val tapped = ShortVideoTapGuard.matchTap(
+                pkg,
+                event.className?.toString(),
+                event.contentDescription?.toString(),
+            )
+            if (tapped != null) {
+                ShieldLauncher.launch(
+                    this, pkg, "$tapped is blocked by your contract.",
+                )
+            }
+            return
+        }
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            // Ordinary taps never shield; window events decide.
+            if (!customLock && lockedWindow == null) return
+        }
+
         // Feed-scroll guard (Nur): entry/taps allowed so Messenger
         // is reachable inside Facebook; scrolling the feed shields.
+        // In Study mode YouTube feed scrolling still shields even
+        // if the contract toggle is off.
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED &&
-            !customLock && policy.activeLockedWindow(this) == null
+            !customLock && lockedWindow == null
         ) {
-            if (policy.blockShortVideo &&
+            if ((policy.blockShortVideo || study) &&
                 FeedScrollGuard.recordScroll(pkg, System.currentTimeMillis())
             ) {
                 ShieldLauncher.launch(this, pkg, FeedScrollGuard.reasonFor(pkg))
@@ -177,7 +217,7 @@ class BlockerAccessibilityService : AccessibilityService() {
             return
         }
 
-        val locked = policy.activeLockedWindow(this)
+        val locked = lockedWindow
         val reason: String = when {
             customLock ->
                 "Custom lock is active. Only emergency calls are " +
@@ -186,9 +226,11 @@ class BlockerAccessibilityService : AccessibilityService() {
                 "${locked.label.ifBlank { "Locked window" }} is active. " +
                     "Only emergency and whitelisted apps are available."
             pkg in policy.blockedPackages && policy.inBlockWindow(this) != null &&
+                !study &&
                 !(policy.blockShortVideo && pkg in FeedScrollGuard.feedPackages) ->
                 "This app is inside a locked block window."
-            pkg in policy.gamingPackages && gamingCaps(policy, pkg).exceeded -> {
+            !study && pkg in policy.gamingPackages &&
+                gamingCaps(policy, pkg).exceeded -> {
                 val caps = gamingCaps(policy, pkg)
                 if (!UsageStatsHelper.hasUsageAccess(this)) {
                     // OS-04: revoking usage access locks gaming.
@@ -202,7 +244,7 @@ class BlockerAccessibilityService : AccessibilityService() {
                         "is used up. Gaming unlocks tomorrow."
                 }
             }
-            policy.blockShortVideo -> {
+            policy.blockShortVideo || study -> {
                 val surface = ShortVideoRegistry.match(
                     pkg,
                     event.className?.toString(),

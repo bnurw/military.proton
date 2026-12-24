@@ -400,6 +400,7 @@ Map<String, Object?> nativePolicyProjection(
   DateTime? nowUtc,
   Map<String, Object?>? serverTimeAnchor,
   int customLockEndEpochMs = 0,
+  int studyModeEndEpochMs = 0,
 }) {
   final DateTime utc = (nowUtc ?? DateTime.now().toUtc()).toUtc();
   final DateTime contractLocal = utc.add(
@@ -474,6 +475,10 @@ Map<String, Object?> nativePolicyProjection(
     // Custom lock (Nur): everything except emergency calls/contacts
     // is shielded until this epoch. 0 = none. Tighten-only natively.
     'customLockEndEpochMs': customLockEndEpochMs,
+    // Study mode (Nur): YouTube watch permission for one session.
+    // Native still shields Shorts and feed scrolling, and locked /
+    // custom-lock windows override it. 0 = no session.
+    'studyModeEndEpochMs': studyModeEndEpochMs,
   };
 }
 

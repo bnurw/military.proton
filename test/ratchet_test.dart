@@ -17,8 +17,10 @@ void main() {
     });
 
     test('lowering the gaming limit to zero', () {
-      final DisciplineContract candidate =
-          signed.copyWith(gamingLimitMinutes: 0, version: 2);
+      final DisciplineContract candidate = signed.copyWith(
+        gamingLimitMinutes: 0,
+        version: 2,
+      );
       expect(validateTightening(signed, candidate).isAllowed, isTrue);
     });
 
@@ -137,8 +139,9 @@ void main() {
     });
 
     test('disabling seasonal observance', () {
-      final DisciplineContract ramadan =
-          buildContract(seasonalObservance: true);
+      final DisciplineContract ramadan = buildContract(
+        seasonalObservance: true,
+      );
       final RatchetResult result = validateTightening(
         ramadan,
         ramadan.copyWith(seasonalObservance: false, version: 2),
@@ -211,10 +214,25 @@ void main() {
       );
     });
 
-    test('changing emergency contacts', () {
+    test('changing emergency contacts is allowed (safety)', () {
+      final DisciplineContract candidate = signed.copyWith(
+        emergencyContacts: const <String>['+8801999999999'],
+        version: 2,
+      );
+      expect(validateTightening(signed, candidate).isAllowed, isTrue);
+    });
+
+    test('duplicate or invalid emergency contacts rejected', () {
       expectRejected(
         buildContract(
-          emergencyContacts: const <String>['+8801999999999'],
+          emergencyContacts: const <String>['+8801999999999', '+8801999999999'],
+          version: 2,
+        ),
+        RatchetViolationCode.emergencyContactsChanged,
+      );
+      expectRejected(
+        buildContract(
+          emergencyContacts: const <String>['not-a-number'],
           version: 2,
         ),
         RatchetViolationCode.emergencyContactsChanged,
@@ -317,8 +335,10 @@ void main() {
         ),
         isTrue,
       );
-      final DisciplineContract on =
-          buildContract(blockShortVideo: true, version: 2);
+      final DisciplineContract on = buildContract(
+        blockShortVideo: true,
+        version: 2,
+      );
       final RatchetResult result = validateTightening(
         on,
         on.copyWith(blockShortVideo: false, version: 3),

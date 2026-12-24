@@ -37,6 +37,9 @@ import 'permission_setup.dart';
 typedef SignCallback = Future<String?> Function(DisciplineContract contract);
 
 /// Social / short-form preset packages offered in Step 2. Defined once.
+/// Messenger is deliberately absent: it is communication, has no
+/// Reels, and is never auto-suggested (Nur). It can still be added
+/// by hand from the app picker.
 const Map<String, String> socialPresetApps = <String, String>{
   'Facebook': 'com.facebook.katana',
   'Instagram': 'com.instagram.android',
@@ -45,7 +48,6 @@ const Map<String, String> socialPresetApps = <String, String>{
   'X (Twitter)': 'com.twitter.android',
   'Snapchat': 'com.snapchat.android',
   'Reddit': 'com.reddit.frontpage',
-  'Messenger': 'com.facebook.orca',
   'Telegram': 'org.telegram.messenger',
   'Pinterest': 'com.pinterest',
   'Facebook Lite': 'com.facebook.lite',
@@ -406,7 +408,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         final Set<String> installed = <String>{
           for (final InstalledApp app in apps) app.packageName,
         };
-        _presetApps.addAll(socialPresetApps.values.where(installed.contains));
+        _presetApps
+          ..removeWhere((String pkg) => !installed.contains(pkg))
+          ..addAll(socialPresetApps.values.where(installed.contains));
       }
     });
   }
@@ -2219,9 +2223,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         .entries
         .where(
           (MapEntry<String, String> preset) =>
-              !_installedAppsReady ||
-              _installedPackages.contains(preset.value) ||
-              _presetApps.contains(preset.value),
+              !_installedAppsReady || _installedPackages.contains(preset.value),
         )
         .toList();
     return <Widget>[
@@ -2307,9 +2309,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         icon: CustomIconName.lock,
         offIcon: CustomIconName.lockOpen,
         subtitle:
-            'You can enter Facebook to reach Messenger, but Reels, '
-            'YouTube feed scrolling, '
-            'Shorts and feed scrolling are blocked. '
+            'You can enter Facebook to reach Messenger and X to '
+            'watch long video, but Reels, Shorts and feed '
+            'scrolling are blocked. For YouTube lessons there is '
+            'Study mode on Today: watching allowed, Shorts and '
+            'scrolling still blocked. '
             'You can turn this on later. Once on, it never turns off.',
         value: _blockShortVideo,
         onChanged: (bool value) {
@@ -2882,7 +2886,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       _agreementRow(
         CustomIconName.lock,
         'Locked for 90 days',
-        'Faith, goal, times and contacts cannot change.',
+        'Faith, goal and times cannot change. Emergency '
+            'contacts can be updated any time: safety first.',
       ),
       _agreementRow(
         CustomIconName.tightenUp,

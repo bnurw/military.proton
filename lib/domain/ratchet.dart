@@ -40,7 +40,8 @@ enum RatchetViolationCode {
   /// Deep-work blocks were moved, resized, added, or removed.
   deepWorkBlocksChanged,
 
-  /// Emergency-contact whitelist was altered.
+  /// Emergency contacts invalid (over 2, duplicate, or bad number).
+  /// Changing the numbers themselves is allowed: safety, not lock.
   emergencyContactsChanged,
 
   /// User whitelist apps changed after signing (locked at signing).
@@ -137,8 +138,10 @@ class RatchetResult {
 /// Rules enforced (all violations are collected, not just the first):
 ///
 /// * Identity is immutable: id, faith mode, goal, start date, timezone,
-///   timezone offset, location, anchor offsets, deep-work blocks, and
-///   emergency contacts must be identical.
+///   timezone offset, location, anchor offsets, and deep-work blocks
+///   must be identical. Emergency contacts are the safety exception
+///   (owner decision): numbers may change after signing, still max 2,
+///   two different people, valid phone numbers.
 /// * Blocked apps: candidate set must be a superset of the signed set.
 /// * Gaming limits (daily and weekly): candidate must be less than or
 ///   equal to signed; the gaming-app set may only grow; short-video
@@ -218,13 +221,26 @@ RatchetResult validateTightening(
       'Deep-work blocks cannot be moved, resized, added, or removed.',
     );
   }
-  if (!_stringListEquals(
-    candidate.emergencyContacts,
-    signed.emergencyContacts,
-  )) {
+  // Safety exception (owner decision): emergency contact numbers
+  // may change after signing. Still max 2 (constructor), two
+  // different people, and each a valid phone number.
+  final List<String> contactDigits = candidate.emergencyContacts
+      .map((String c) => c.replaceAll(RegExp(r'[^0-9]'), ''))
+      .toList();
+  final bool contactsValid =
+      candidate.emergencyContacts.length <= 2 &&
+      contactDigits.toSet().length == contactDigits.length &&
+      candidate.emergencyContacts.every(
+        (String c) =>
+            RegExp(r'^\+?[0-9][0-9 \-]{5,18}$').hasMatch(c.trim()) &&
+            c.replaceAll(RegExp(r'[^0-9]'), '').length >= 7 &&
+            c.replaceAll(RegExp(r'[^0-9]'), '').length <= 15,
+      );
+  if (!contactsValid) {
     reject(
       RatchetViolationCode.emergencyContactsChanged,
-      'Emergency contacts are locked after signing.',
+      'Emergency contacts: max 2, two different people, '
+      'valid phone numbers.',
     );
   }
 
@@ -370,18 +386,6 @@ bool _intMapEquals(Map<String, int> a, Map<String, int> b) {
 }
 
 bool _deepWorkEquals(List<DeepWorkBlock> a, List<DeepWorkBlock> b) {
-  if (a.length != b.length) {
-    return false;
-  }
-  for (int i = 0; i < a.length; i++) {
-    if (a[i] != b[i]) {
-      return false;
-    }
-  }
-  return true;
-}
-
-bool _stringListEquals(List<String> a, List<String> b) {
   if (a.length != b.length) {
     return false;
   }
