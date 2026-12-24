@@ -43,8 +43,8 @@ class PureLogicTest {
             "YouTube Shorts",
             ShortVideoRegistry.match(
                 "com.google.android.youtube",
-                "com.google.android.apps.youtube.app.watchwhile.WatchWhileActivity",
-                "Shorts",
+                "com.google.android.apps.youtube.app.shorts.ShortsActivity",
+                null,
             ),
         )
         assertNull(
@@ -64,6 +64,36 @@ class PureLogicTest {
             ShortVideoRegistry.match("com.zhiliaoapp.musically", "MainActivity", null),
         )
         assertNull(ShortVideoRegistry.match("com.example.other", "Reels", "Reels"))
+        // YouTube description-only "Shorts" is the tab/shelf label:
+        // no shield (false-positive fix).
+        assertNull(
+            ShortVideoRegistry.match(
+                "com.google.android.youtube",
+                "com.google.android.apps.youtube.app.WatchWhileActivity",
+                "Shorts",
+            ),
+        )
+        // Lite variants are covered like the full apps.
+        assertEquals(
+            "Facebook Reels",
+            ShortVideoRegistry.match("com.facebook.lite", "ReelsActivity", null),
+        )
+        assertEquals(
+            "Instagram Reels",
+            ShortVideoRegistry.match("com.instagram.lite", "ClipsViewer", null),
+        )
+        assertEquals(
+            "TikTok",
+            ShortVideoRegistry.match("com.zhiliaoapp.musically.go", "MainActivity", null),
+        )
+        // Browser: strong hints only, bare words do not match.
+        assertEquals(
+            "Short video in browser",
+            ShortVideoRegistry.match("com.android.chrome", "WebView", "youtube.com/shorts"),
+        )
+        assertNull(
+            ShortVideoRegistry.match("com.android.chrome", "WebView", "Shorts"),
+        )
     }
 
     @Test

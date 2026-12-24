@@ -103,11 +103,52 @@ data class ShortVideoSurface(
 )
 
 object ShortVideoRegistry {
+    // Browser packages: only strong multi-word / URL description hints
+    // below, never a bare "Shorts"/"Reels" word, to limit false
+    // positives from page titles. Limit: browsers expose only the
+    // window class + content description to us (never page text/URL
+    // reliably), so a Shorts/Reels page whose description carries no
+    // such hint will be missed; blocking the browser app itself, or a
+    // locked/custom window (which shields browsers too), is the only
+    // complete cover.
+    private val browserPackages: List<String> = listOf(
+        "com.android.chrome",
+        "com.chrome.beta",
+        "com.brave.browser",
+        "org.mozilla.firefox",
+        "com.sec.android.app.sbrowser", // Samsung Internet
+        "com.opera.browser",
+        "com.opera.mini.native",
+        "com.microsoft.emmx", // Edge
+    )
+    private val browserDescriptionHints: List<String> = listOf(
+        "youtube.com/shorts",
+        "youtube shorts",
+        "#shorts",
+        "facebook.com/reel",
+        "facebook reels",
+        "instagram.com/reels",
+        "instagram reels",
+        "tiktok.com",
+        "tiktok - make your day",
+    )
+
     val surfaces: List<ShortVideoSurface> = listOf(
         ShortVideoSurface(
             "com.google.android.youtube", "YouTube Shorts",
-            listOf("Shorts", "ReelWatch", "reel"),
-            listOf("Shorts"),
+            // Class-name only: a bare "Shorts" content description is
+            // also the bottom-tab / home-shelf label, so description-
+            // only matching shielded YouTube home (false positive).
+            // Tradeoff: a Shorts player whose class name carries no
+            // Shorts/ReelWatch hint is now missed.
+            listOf("Shorts", "ReelWatch"),
+            emptyList(),
+        ),
+        ShortVideoSurface(
+            // YouTube Go.
+            "com.google.android.apps.youtube.mango", "YouTube Shorts",
+            listOf("Shorts", "ReelWatch"),
+            emptyList(),
         ),
         ShortVideoSurface(
             "com.instagram.android", "Instagram Reels",
@@ -115,7 +156,17 @@ object ShortVideoRegistry {
             listOf("Reels"),
         ),
         ShortVideoSurface(
+            "com.instagram.lite", "Instagram Reels",
+            listOf("Reels", "Clips"),
+            listOf("Reels"),
+        ),
+        ShortVideoSurface(
             "com.facebook.katana", "Facebook Reels",
+            listOf("Reels", "VideoHome"),
+            listOf("Reels"),
+        ),
+        ShortVideoSurface(
+            "com.facebook.lite", "Facebook Reels",
             listOf("Reels", "VideoHome"),
             listOf("Reels"),
         ),
@@ -130,19 +181,36 @@ object ShortVideoRegistry {
             listOf(""),
         ),
         ShortVideoSurface(
+            // TikTok Lite.
+            "com.zhiliaoapp.musically.go", "TikTok",
+            listOf(""),
+            listOf(""),
+        ),
+        ShortVideoSurface(
             "com.snapchat.android", "Snapchat Spotlight",
             listOf("Spotlight"),
             listOf("Spotlight"),
         ),
-    )
+    ) + browserPackages.map { pkg ->
+        ShortVideoSurface(
+            pkg, "Short video in browser",
+            emptyList(),
+            browserDescriptionHints,
+        )
+    }
 
     /**
      * Returns the matched surface label, or null. Empty hint lists in the
-     * registry mean "every surface of this package".
+     * registry mean "every surface of this package" only when BOTH lists
+     * are the single empty-string marker (whole-app surfaces); a truly
+     * empty list means that signal never matches (browser class names,
+     * YouTube descriptions).
      */
     fun match(packageName: String, className: String?, contentDescription: String?): String? {
         val surface = surfaces.firstOrNull { it.packageName == packageName } ?: return null
-        if (surface.classNameHints.all { it.isEmpty() }) return surface.label
+        if (surface.classNameHints.all { it.isEmpty() } &&
+            surface.descriptionHints.all { it.isEmpty() }
+        ) return surface.label
         val cls = className.orEmpty()
         val desc = contentDescription.orEmpty()
         val classHit = surface.classNameHints.any { it.isNotEmpty() && cls.contains(it, true) }

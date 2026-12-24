@@ -48,6 +48,10 @@ const Map<String, String> socialPresetApps = <String, String>{
   'Messenger': 'com.facebook.orca',
   'Telegram': 'org.telegram.messenger',
   'Pinterest': 'com.pinterest',
+  'Facebook Lite': 'com.facebook.lite',
+  'Instagram Lite': 'com.instagram.lite',
+  'TikTok Lite': 'com.zhiliaoapp.musically.go',
+  'YouTube Go': 'com.google.android.apps.youtube.mango',
 };
 
 /// The onboarding + signing flow.

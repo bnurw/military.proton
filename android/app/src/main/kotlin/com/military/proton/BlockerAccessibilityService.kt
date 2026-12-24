@@ -2,6 +2,8 @@ package com.military.proton
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 
 /**
@@ -29,18 +31,73 @@ class BlockerAccessibilityService : AccessibilityService() {
 
     private var lastShieldAtMs: Long = 0L
     private var lastShieldKey: String = ""
-    // OS-16: gaming caps are usage-stats queries — compute at most
-    // once per event and reuse for 30 s across events.
+    // OS-16: gaming caps are usage-stats queries — reuse for 10 s
+    // across events (was 30 s; shorter = less cap overshoot).
     private var cachedCaps: CapState? = null
     private var cachedCapsAtMs: Long = 0L
     private var cachedCapsPkg: String = ""
     private var lastHeartbeatAtMs: Long = 0L
     private var lastShadeCloseAtMs: Long = 0L
 
+    // In-session gaming cap (Nur): cap checks used to run only on
+    // accessibility events, so a game already in the foreground could
+    // run past its cap until the next window event. While a gaming
+    // package is foreground, re-check every 15 s with a fresh
+    // (uncached) usage query and shield the moment the cap is hit.
+    private val capHandler = Handler(Looper.getMainLooper())
+    private var foregroundPkg: String = ""
+    private var capCheckScheduled: Boolean = false
+    private val capCheckRunnable = Runnable {
+        capCheckScheduled = false
+        checkGamingCapInSession()
+    }
+
+    private fun scheduleCapCheck() {
+        if (capCheckScheduled) return
+        capCheckScheduled = true
+        capHandler.postDelayed(capCheckRunnable, 15_000L)
+    }
+
+    private fun stopCapCheck() {
+        capCheckScheduled = false
+        capHandler.removeCallbacks(capCheckRunnable)
+    }
+
+    private fun checkGamingCapInSession() {
+        val pkg = foregroundPkg
+        if (pkg.isBlank() || pkg == packageName) return
+        val policy = PolicyStore.load(this) ?: return
+        if (!policy.signed || policy.isExpired(this)) return
+        if (pkg !in policy.gamingPackages) return
+        if (Whitelist.isWhitelisted(this, policy, pkg)) return
+        // Fresh query, bypassing the event cache.
+        val caps = UsageStatsHelper.gamingCaps(this, policy)
+        cachedCaps = caps
+        cachedCapsAtMs = System.currentTimeMillis()
+        cachedCapsPkg = pkg
+        if (!caps.exceeded) {
+            scheduleCapCheck()
+            return
+        }
+        val reason = if (!UsageStatsHelper.hasUsageAccess(this)) {
+            "Usage access is off, so gaming stays locked. " +
+                "Re-enable usage access in Military Proton setup."
+        } else if (caps.weeklyExceeded && !caps.dailyExceeded) {
+            "Weekly gaming limit (${policy.gamingWeeklyLimitMinutes} min) " +
+                "is used up. Gaming unlocks next week."
+        } else {
+            "Today's gaming limit (${policy.gamingDailyLimitMinutes} min) " +
+                "is used up. Gaming unlocks tomorrow."
+        }
+        lastShieldKey = "$pkg|$reason"
+        lastShieldAtMs = System.currentTimeMillis()
+        ShieldLauncher.launch(this, pkg, reason)
+    }
+
     private fun gamingCaps(policy: Policy, pkg: String): CapState {
         val now = System.currentTimeMillis()
         val hit = cachedCaps
-        if (hit != null && pkg == cachedCapsPkg && now - cachedCapsAtMs < 30_000L) {
+        if (hit != null && pkg == cachedCapsPkg && now - cachedCapsAtMs < 10_000L) {
             return hit
         }
         val caps = UsageStatsHelper.gamingCaps(this, policy)
@@ -80,6 +137,12 @@ class BlockerAccessibilityService : AccessibilityService() {
 
         val policy = PolicyStore.load(this) ?: return
         if (!policy.signed || policy.isExpired(this)) return
+        foregroundPkg = pkg
+        if (pkg in policy.gamingPackages) {
+            scheduleCapCheck()
+        } else {
+            stopCapCheck()
+        }
         // Custom lock (Nur): NOTHING except the emergency path.
         // Call bypass closed: leaving the dialer/call UI for any
         // other app re-shields immediately (no debounce below).
@@ -149,7 +212,13 @@ class BlockerAccessibilityService : AccessibilityService() {
         RearmWorker.schedule(this)
     }
 
+    override fun onDestroy() {
+        stopCapCheck()
+        super.onDestroy()
+    }
+
     override fun onUnbind(intent: Intent?): Boolean {
+        stopCapCheck()
         TamperQueue.record(
             this, TamperKind.PERMISSION_REVOKED, "accessibility service unbound",
         )
