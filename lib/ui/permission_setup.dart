@@ -255,15 +255,19 @@ class _PermissionSetupState extends State<PermissionSetup>
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: AppColors.surfaceRaised,
-              borderRadius: BorderRadius.circular(AppRadii.md),
-              border: Border.all(color: AppColors.border),
+          Tooltip(
+            message: step.label,
+            triggerMode: TooltipTriggerMode.longPress,
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: AppColors.surfaceRaised,
+                borderRadius: BorderRadius.circular(AppRadii.md),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Center(child: CustomIcon(step.icon, size: 22)),
             ),
-            child: Center(child: CustomIcon(step.icon, size: 22)),
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(

@@ -79,16 +79,24 @@ class SectionHeader extends StatelessWidget {
             ),
           if (icon != null) ...<Widget>[
             if (number != null) const SizedBox(width: AppSpacing.sm),
-            Container(
-              width: 40,
-              height: 40,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: AppColors.surfaceRaised,
-                borderRadius: BorderRadius.circular(AppRadii.md),
-                border: Border.all(color: AppColors.border),
+            Tooltip(
+              message: text,
+              triggerMode: TooltipTriggerMode.longPress,
+              child: Container(
+                width: 40,
+                height: 40,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceRaised,
+                  borderRadius: BorderRadius.circular(AppRadii.md),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: CustomIcon(
+                  icon!,
+                  size: 22,
+                  color: AppColors.textPrimary,
+                ),
               ),
-              child: CustomIcon(icon!, size: 22, color: AppColors.textPrimary),
             ),
           ],
           const SizedBox(width: AppSpacing.md),
