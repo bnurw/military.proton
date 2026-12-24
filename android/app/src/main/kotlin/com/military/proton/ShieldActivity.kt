@@ -29,7 +29,6 @@ import android.widget.TextView
  */
 class ShieldActivity : Activity() {
 
-    private var pinAttempted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -155,26 +154,59 @@ class ShieldActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        try {
-            // Pin once: lock-task blocks Home/recents AND the
-            // notification shade while pinned. Without device-owner
-            // provisioning Android shows the pinning prompt; if the
-            // user declines, shade/home stay OS-escapable (honest
-            // limit) and accessibility re-shields blocked apps.
-            val am = getSystemService(Context.ACTIVITY_SERVICE)
-                as ActivityManager
-            val km = getSystemService(Context.KEYGUARD_SERVICE)
-                as KeyguardManager
-            if (!pinAttempted && !km.isKeyguardLocked &&
-                am.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_NONE
-            ) {
-                pinAttempted = true
+        maybePinOnce()
+    }
+
+    /**
+     * Screen pinning, stable (Nur): keep the blue OK/Cancel page —
+     * it makes the lock stronger — but show it ONCE per lock
+     * session, never on every resume, and never again after the
+     * user cancels it in that session. The attempt is delayed so
+     * the emergency buttons are already visible first, and it only
+     * fires while the keyguard is unlocked.
+     */
+    private fun maybePinOnce() {
+        val policy = PolicyStore.load(this) ?: return
+        val sessionKey = pinSessionKey(policy)
+        if (sessionKey == lastPinAttemptKey) return
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            if (sessionKey == lastPinAttemptKey) return@postDelayed
+            try {
+                val km = getSystemService(Context.KEYGUARD_SERVICE)
+                    as KeyguardManager
+                if (km.isKeyguardLocked) return@postDelayed
+                val am = getSystemService(Context.ACTIVITY_SERVICE)
+                    as ActivityManager
+                if (am.lockTaskModeState !=
+                    ActivityManager.LOCK_TASK_MODE_NONE
+                ) {
+                    lastPinAttemptKey = sessionKey
+                    return@postDelayed
+                }
+                // Mark BEFORE starting: accept or cancel, this
+                // session never prompts again.
+                lastPinAttemptKey = sessionKey
                 startLockTask()
+            } catch (_: Exception) {
+                // Pinning refused: shield still stands via
+                // accessibility re-shield.
             }
-        } catch (_: Exception) {
-            // Not provisioned for lock task: shield remains a plain
-            // full-screen activity (documented platform limit).
+        }, 800L)
+    }
+
+    /** One key per lock episode; a new episode may prompt once. */
+    private fun pinSessionKey(policy: Policy): String {
+        if (policy.customLockActive(this)) {
+            return "custom:${policy.customLockEndEpochMs}"
         }
+        val window = policy.activeLockedWindow(this)
+        if (window != null) {
+            return "locked:${policy.contractDay}:" +
+                "${window.startMinute}-${window.endMinute}"
+        }
+        val pkg = intent.getStringExtra(EXTRA_BLOCKED_PACKAGE).orEmpty()
+        return "blocked:${policy.contractDay}:$pkg"
     }
 
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean) {
@@ -238,6 +270,9 @@ class ShieldActivity : Activity() {
     }
 
     companion object {
+        /** Session that already saw the pin prompt (accept/cancel). */
+        private var lastPinAttemptKey: String? = null
+
         const val EXTRA_BLOCKED_PACKAGE = "blocked_package"
         const val EXTRA_REASON = "reason"
     }

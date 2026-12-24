@@ -214,7 +214,11 @@ class _AboutScreenState extends State<AboutScreen> {
                   'Clearing storage or uninstalling removes the '
                       'contract. There is no copy anywhere else. '
                       'Safe Mode and a second user profile are '
-                      'outside any app\'s control.',
+                      'outside any app\'s control. During a lock, '
+                      'Android asks once to pin the lock screen; '
+                      'accept and Home and the notification shade '
+                      'stay closed. Cancel and any blocked app is '
+                      'still covered again at once.',
                 ),
                 _row(
                   CustomIconName.bell,
