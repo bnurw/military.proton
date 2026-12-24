@@ -21,6 +21,7 @@ import '../domain/contract.dart';
 import '../foundation/constants.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
+import 'login_screen.dart';
 import 'permission_setup.dart';
 
 /// Callback invoked with the built contract when the user signs.

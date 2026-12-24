@@ -20,7 +20,6 @@ import 'package:flutter/material.dart';
 
 import 'data/audit_log.dart';
 import 'data/contract_store.dart';
-import 'data/policy_adapter.dart';
 import 'domain/analytics.dart';
 import 'domain/anchors.dart';
 import 'domain/auth_session.dart';
@@ -905,7 +904,6 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
             : null,
         timeTrusted: _authoritativeTime.isTrusted,
         today: _contractLocalNow,
-        serverVerified: false,
         onOpenLockOverlay: (String label, Duration remaining) {
           Navigator.of(context).push(
             MaterialPageRoute<void>(
@@ -915,8 +913,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
                   platform: _platform,
                   activeLabel: label,
                   remaining: remaining,
-                  serverVerified: false,
-                );
+                          );
               },
             ),
           );
