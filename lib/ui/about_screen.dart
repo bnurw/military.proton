@@ -207,6 +207,15 @@ class _AboutScreenState extends State<AboutScreen> {
                       'device only.',
                 ),
                 _row(
+                  CustomIconName.key,
+                  'Emergency keys',
+                  'You have 3 keys for the 90 days. One key opens '
+                      'only the lock you are in, for up to 30 '
+                      'minutes. The next lock is normal. Using a '
+                      'key needs a strict double confirm, so an '
+                      'accidental tap can never spend one.',
+                ),
+                _row(
                   CustomIconName.phone,
                   'Emergency always open',
                   'Calls, dialer, alarms, bank codes and your two '

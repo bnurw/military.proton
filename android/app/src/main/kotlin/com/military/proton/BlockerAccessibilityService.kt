@@ -23,6 +23,8 @@ import android.view.accessibility.AccessibilityEvent
  *     exact label — passive tab visibility never shields).
  *  8. Study mode: YouTube watch allowed for one session; Shorts
  *     and feed scrolling still shield; locked/custom override.
+ *  9. Emergency key unlock: one spent key opens this lock
+ *     session only (max 30 min); next lock normal.
  *
  * Settings is NOT whitelisted: during locked windows it is shielded
  * like every other app, so permissions cannot be revoked mid-lock
@@ -77,6 +79,7 @@ class BlockerAccessibilityService : AccessibilityService() {
         if (pkg.isBlank() || pkg == packageName) return
         val policy = PolicyStore.load(this) ?: return
         if (!policy.signed || policy.isExpired(this)) return
+        if (policy.keyUnlockActive(this)) return
         if (pkg !in policy.gamingPackages) return
         if (Whitelist.isWhitelisted(this, policy, pkg)) return
         // Fresh query, bypassing the event cache.
@@ -140,6 +143,7 @@ class BlockerAccessibilityService : AccessibilityService() {
             if (km?.isKeyguardLocked == true) return
             val shadePolicy = PolicyStore.load(this)
             if (shadePolicy != null && shadePolicy.signed &&
+                !shadePolicy.keyUnlockActive(this) &&
                 (shadePolicy.activeLockedWindow(this) != null ||
                     shadePolicy.customLockActive(this))
             ) {
@@ -154,6 +158,13 @@ class BlockerAccessibilityService : AccessibilityService() {
 
         val policy = PolicyStore.load(this) ?: return
         if (!policy.signed || policy.isExpired(this)) return
+        // Emergency key unlock (Nur): this lock session only.
+        // Everything opens until the unlock ends; the next lock
+        // is normal. Emergency path was always free.
+        if (policy.keyUnlockActive(this)) {
+            stopCapCheck()
+            return
+        }
         foregroundPkg = pkg
         if (pkg in policy.gamingPackages) {
             scheduleCapCheck()

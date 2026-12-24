@@ -154,6 +154,11 @@ struct MilitaryProtonPolicy: Decodable {
     var blockShortVideo: Bool = false
     var lockedWindows: [LockedWindow] = []
     var emergencyContacts: [EmergencyContact] = []
+    /// Emergency keys (Nur): 3 for the 90 days, no refill.
+    /// keysUsed only ever increases (ratchet below).
+    var keysUsed: Int = 0
+    var keyUseEpochsMs: [Double] = []
+    var keyUnlockUntilEpochMs: Double = 0
     var serverTimeAnchor: ServerTimeAnchor?
     /// True only for the native synthetic fail-closed placeholder
     /// (P0-4). Never decoded from projection JSON.
@@ -167,6 +172,7 @@ struct MilitaryProtonPolicy: Decodable {
         case notificationBlockWindows, gamingDailyLimitMinutes
         case gamingWeeklyLimitMinutes, blockShortVideo, lockedWindows
         case emergencyContacts, serverTimeAnchor
+        case keysUsed, keyUseEpochsMs, keyUnlockUntilEpochMs
     }
 
     init() {}
@@ -208,6 +214,19 @@ struct MilitaryProtonPolicy: Decodable {
                                   forKey: .emergencyContacts) ?? []
         serverTimeAnchor =
             try c.decodeIfPresent(ServerTimeAnchor.self, forKey: .serverTimeAnchor)
+        keysUsed = try c.decodeIfPresent(Int.self, forKey: .keysUsed) ?? 0
+        keyUseEpochsMs =
+            try c.decodeIfPresent([Double].self, forKey: .keyUseEpochsMs) ?? []
+        keyUnlockUntilEpochMs =
+            try c.decodeIfPresent(Double.self,
+                                  forKey: .keyUnlockUntilEpochMs) ?? 0
+    }
+
+    /// Key unlock live now (this lock session only). Unknown
+    /// time grants nothing.
+    var keyUnlockActive: Bool {
+        guard signed, let now = effectiveNowMs else { return false }
+        return keyUnlockUntilEpochMs > now
     }
 
     // MARK: - Authoritative time (OS-01)
@@ -528,6 +547,34 @@ struct MilitaryProtonPolicy: Decodable {
         if startForEnd > 0,
            new.contractEndEpochMs > startForEnd + 91 * 86_400_000 {
             violations.append("contract end beyond start plus 90 days")
+        }
+        // Emergency keys (Nur): only ever increases, by at most
+        // one, never past 3 for the 90 days; audit epochs only
+        // grow; a live unlock only with a newly spent key, max
+        // 30 minutes past the candidate anchor time.
+        if new.keysUsed < old.keysUsed {
+            violations.append("emergency keys refilled")
+        }
+        if new.keysUsed > old.keysUsed + 1 {
+            violations.append("emergency keys spent more than one at a time")
+        }
+        if new.keysUsed > 3 {
+            violations.append("emergency keys beyond contract bound")
+        }
+        if new.keyUseEpochsMs.count != new.keysUsed
+            || !Set(new.keyUseEpochsMs).isSuperset(of: Set(old.keyUseEpochsMs)) {
+            violations.append("emergency key audit trail shrank")
+        }
+        let anchorNow = new.serverTimeAnchor?.isValid == true
+            ? (new.serverTimeAnchor?.serverEpochMs ?? 0) : 0
+        if anchorNow > 0,
+           new.keyUnlockUntilEpochMs > anchorNow + 30 * 60_000 {
+            violations.append("key unlock longer than 30 minutes")
+        }
+        if new.keyUnlockUntilEpochMs > old.keyUnlockUntilEpochMs,
+           new.keysUsed == old.keysUsed,
+           anchorNow > 0, new.keyUnlockUntilEpochMs > anchorNow {
+            violations.append("key unlock extended without spending a key")
         }
         if new.strictness < old.strictness {
             violations.append("strictness lowered")

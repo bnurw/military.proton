@@ -2917,6 +2917,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             'anywhere else.',
       ),
       _agreementRow(
+        CustomIconName.key,
+        '3 emergency keys',
+        'One key opens only the lock you are in, up to '
+            '30 minutes. Strict double confirm. No refill.',
+      ),
+      _agreementRow(
         CustomIconName.phone,
         'Emergency always open',
         'Calls, dialer, alarms, bank codes and your contacts '
@@ -2930,7 +2936,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         'By signing, you agree: rules can only be tightened, '
         'never weakened or time-shifted for 90 days. There is no '
         'pause, skip, freeze or streak reset. Blocked apps, '
-        'windows and limits can only become stricter. Emergency '
+        'windows and limits can only become stricter. You have '
+        '3 emergency keys for the 90 days; one key opens only '
+        'the current lock, up to 30 minutes, with a strict '
+        'double confirm. Emergency '
         'calls, alarms, bank codes and your contacts always work. '
         'Everything stays offline on this phone; clearing storage '
         'or uninstalling removes the contract.',

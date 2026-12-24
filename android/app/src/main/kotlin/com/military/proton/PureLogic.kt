@@ -787,6 +787,37 @@ fun policyWeakeningViolations(old: Policy, new: Policy): List<String> {
     ) {
         violations += "study mode session longer than 90 minutes"
     }
+    // Emergency keys (Nur): keysUsed only ever increases, by at
+    // most one per save, never past 3 for the 90 days; the audit
+    // epochs only grow; a live unlock may only appear
+    // or extend together with a newly spent key and never runs
+    // more than 30 minutes past the candidate anchor time.
+    if (new.keysUsed < old.keysUsed) {
+        violations += "emergency keys refilled"
+    }
+    if (new.keysUsed > old.keysUsed + 1) {
+        violations += "emergency keys spent more than one at a time"
+    }
+    if (new.keysUsed > EmergencyKeys.MAX_TOTAL) {
+        violations += "emergency keys beyond contract bound"
+    }
+    if (new.keyUseEpochsMs.size != new.keysUsed ||
+        !new.keyUseEpochsMs.containsAll(old.keyUseEpochsMs)
+    ) {
+        violations += "emergency key audit trail shrank"
+    }
+    if (anchorNow > 0 &&
+        new.keyUnlockUntilEpochMs >
+        anchorNow + EmergencyKeys.UNLOCK_MINUTES * 60_000L
+    ) {
+        violations += "key unlock longer than 30 minutes"
+    }
+    if (new.keyUnlockUntilEpochMs > old.keyUnlockUntilEpochMs &&
+        new.keysUsed == old.keysUsed &&
+        anchorNow > 0 && new.keyUnlockUntilEpochMs > anchorNow
+    ) {
+        violations += "key unlock extended without spending a key"
+    }
     if (new.strictness < old.strictness) {
         violations += "strictness lowered"
     }

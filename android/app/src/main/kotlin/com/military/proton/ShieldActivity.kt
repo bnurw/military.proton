@@ -12,7 +12,10 @@ import android.app.KeyguardManager
 import android.os.Build
 import android.view.WindowManager
 import android.view.Gravity
+import android.text.InputType
+import android.view.MotionEvent
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -28,6 +31,10 @@ import android.widget.TextView
  * blocked app visible beside/over the shield.
  */
 class ShieldActivity : Activity() {
+
+    /** True once the key confirm flow starts: the pin prompt must
+     *  not interrupt a deliberate double confirm. */
+    private var keyFlowStarted: Boolean = false
 
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -144,12 +151,216 @@ class ShieldActivity : Activity() {
             textSize = 16f
             setOnClickListener { openDialer(null) }
         })
+        // Emergency key (Nur): 3 keys for the 90 days.
+        // Emergency calls above are always free, never a key.
+        if (policy != null && policy.signed && !policy.synthetic) {
+            val left = EmergencyKeys.mergedState(this, policy).keysLeft
+            root.addView(
+                text(
+                    if (left > 0) {
+                        "You have $left " +
+                            if (left == 1) "key left." else "keys left."
+                    } else {
+                        "No keys left."
+                    },
+                    15f, "#5C5C58",
+                )
+            )
+            if (left > 0) {
+                root.addView(Button(this).apply {
+                    text = "Use a key ($left left)"
+                    textSize = 16f
+                    setOnClickListener { showKeyConfirmType() }
+                })
+            }
+        }
         root.addView(Button(this).apply {
             text = "Return"
             textSize = 16f
             setOnClickListener { goHome() }
         })
         setContentView(root)
+    }
+
+    private fun keyRoot(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        setBackgroundColor(Color.WHITE)
+        setPadding(64, 64, 64, 64)
+    }
+
+    private fun keyText(
+        value: String,
+        size: Float,
+        bold: Boolean = false,
+    ): TextView = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(Color.BLACK)
+        gravity = Gravity.CENTER
+        if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { bottomMargin = 24 }
+    }
+
+    /** Confirm 1 of 2: type KEY. An accidental tap gets nowhere. */
+    private fun showKeyConfirmType() {
+        keyFlowStarted = true
+        val policy = PolicyStore.load(this) ?: return
+        val left = EmergencyKeys.mergedState(this, policy).keysLeft
+        val root = keyRoot()
+        root.addView(keyText("Use one key?", 26f, bold = true))
+        root.addView(
+            keyText(
+                "This unlocks only this lock, for up to " +
+                    "${EmergencyKeys.UNLOCK_MINUTES} minutes. " +
+                    "The next lock is normal. Emergency calls " +
+                    "never need a key.",
+                16f,
+            )
+        )
+        root.addView(
+            keyText(
+                "After this, ${left - 1} " +
+                    (if (left - 1 == 1) "key" else "keys") +
+                    " left for the 90 days.",
+                16f,
+            )
+        )
+        val input = EditText(this).apply {
+            hint = "Type KEY"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = 24 }
+        }
+        root.addView(input)
+        val error = keyText("", 15f)
+        root.addView(error)
+        root.addView(Button(this).apply {
+            text = "Continue"
+            textSize = 16f
+            setOnClickListener {
+                if (input.text.toString().trim().uppercase() == "KEY") {
+                    showKeyConfirmHold()
+                } else {
+                    error.text = "Type KEY exactly to continue."
+                }
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "Keep the lock"
+            textSize = 16f
+            setOnClickListener { recreate() }
+        })
+        setContentView(root)
+    }
+
+    /** Confirm 2 of 2: press and hold 3 seconds. Releasing
+     *  early cancels; nothing is spent until the hold completes. */
+    private fun showKeyConfirmHold() {
+        val root = keyRoot()
+        root.addView(keyText("Are you sure?", 26f, bold = true))
+        root.addView(
+            keyText(
+                "Press and hold the button for 3 seconds to " +
+                    "spend one key. Let go to cancel.",
+                16f,
+            )
+        )
+        val hold = Button(this).apply {
+            text = "Press and hold to use one key"
+            textSize = 16f
+        }
+        val handler = Handler(Looper.getMainLooper())
+        var holdStartMs = 0L
+        val tick = object : Runnable {
+            override fun run() {
+                val held = System.currentTimeMillis() - holdStartMs
+                if (held >= 3_000L) {
+                    spendKey()
+                    return
+                }
+                hold.text = "Keep holding... ${3 - held / 1000}"
+                handler.postDelayed(this, 200L)
+            }
+        }
+        hold.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    holdStartMs = System.currentTimeMillis()
+                    handler.post(tick)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(tick)
+                    hold.text = "Press and hold to use one key"
+                    true
+                }
+                else -> false
+            }
+        }
+        root.addView(hold)
+        root.addView(Button(this).apply {
+            text = "Keep the lock"
+            textSize = 16f
+            setOnClickListener { recreate() }
+        })
+        setContentView(root)
+    }
+
+    /** Spend the key natively, then leave the shield. Refusal
+     *  (no key left / untrusted time) keeps the lock. */
+    private fun spendKey() {
+        val policy = PolicyStore.load(this)
+        val state = if (policy == null) null else EmergencyKeys.consume(
+            this, policy, currentLockEndEpochMs(policy),
+        )
+        if (state == null) {
+            val root = keyRoot()
+            root.addView(keyText("No key was used", 24f, bold = true))
+            root.addView(
+                keyText(
+                    "No keys left, or time could not " +
+                        "be trusted. The lock stays. Emergency " +
+                        "calls are still free.",
+                    16f,
+                )
+            )
+            root.addView(Button(this).apply {
+                text = "Back to lock screen"
+                textSize = 16f
+                setOnClickListener { recreate() }
+            })
+            setContentView(root)
+            return
+        }
+        try {
+            stopLockTask()
+        } catch (_: Exception) {
+            // Was not in lock task.
+        }
+        finish()
+    }
+
+    /** When the current lock would end anyway (0 = unknown:
+     *  blocked app / gaming cap, so the 30-minute cap applies). */
+    private fun currentLockEndEpochMs(policy: Policy): Long {
+        if (policy.customLockActive(this)) {
+            return policy.customLockEndEpochMs
+        }
+        val window = policy.activeLockedWindow(this) ?: return 0L
+        val nowMs = policy.effectiveNowMs(this) ?: return 0L
+        var end = dayStartEpochMs(policy.timezoneId, nowMs) +
+            window.endMinute * 60_000L
+        if (end <= nowMs) end += 86_400_000L
+        return end
     }
 
     override fun onResume() {
@@ -166,6 +377,7 @@ class ShieldActivity : Activity() {
      * fires while the keyguard is unlocked.
      */
     private fun maybePinOnce() {
+        if (keyFlowStarted) return
         val policy = PolicyStore.load(this) ?: return
         val sessionKey = pinSessionKey(policy)
         if (sessionKey == lastPinAttemptKey) return

@@ -3,7 +3,9 @@
 ///
 /// The native shield (Android slice) is the enforcement surface over
 /// other apps; this screen is the same information inside the app.
-/// Nothing here can dismiss, pause, or shorten a lock.
+/// Nothing here can dismiss, pause, or shorten a lock — except one
+/// emergency key (3 for the 90 days, strict double confirm), which
+/// unlocks only this lock session. Emergency calls are always free.
 library;
 
 import 'dart:async';
@@ -16,6 +18,7 @@ import '../foundation/constants.dart';
 import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
+import 'emergency_key_page.dart';
 
 /// Calm dark lock information screen.
 class LockOverlayScreen extends StatefulWidget {
@@ -26,6 +29,8 @@ class LockOverlayScreen extends StatefulWidget {
     required this.activeLabel,
     required this.remaining,
     required this.serverVerified,
+    this.keysLeft = 0,
+    this.onUseKey,
     super.key,
   });
 
@@ -44,6 +49,13 @@ class LockOverlayScreen extends StatefulWidget {
   /// Whether [remaining] derives from verified (optional) time.
   final bool serverVerified;
 
+  /// Emergency keys left for the 90 days (Nur).
+  final int keysLeft;
+
+  /// Spends one key for this lock session; true when spent.
+  /// Null hides the key action.
+  final Future<bool> Function(Duration remaining)? onUseKey;
+
   @override
   State<LockOverlayScreen> createState() => _LockOverlayScreenState();
 }
@@ -51,6 +63,7 @@ class LockOverlayScreen extends StatefulWidget {
 class _LockOverlayScreenState extends State<LockOverlayScreen> {
   late Duration _remaining;
   Timer? _timer;
+  bool _keySpent = false;
 
   @override
   void initState() {
@@ -83,7 +96,7 @@ class _LockOverlayScreenState extends State<LockOverlayScreen> {
     // Home/recents are OS-level; native shield re-covers blocked
     // apps when Accessibility is on. Emergency call always works.
     return PopScope(
-      canPop: _remaining <= Duration.zero,
+      canPop: _keySpent || _remaining <= Duration.zero,
       child: Scaffold(
         backgroundColor: AppColors.background,
         body: SafeArea(
@@ -139,8 +152,20 @@ class _LockOverlayScreenState extends State<LockOverlayScreen> {
                           const SizedBox(height: AppSpacing.lg),
                           const Text(
                             'This lock ends when the window ends. It cannot '
-                            'be dismissed, paused, or shortened.',
+                            'be dismissed, paused, or shortened. One '
+                            'emergency key can open this lock only.',
                             style: AppType.bodySecondary,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          Text(
+                            widget.keysLeft > 0
+                                ? 'You have ${widget.keysLeft} '
+                                      '${widget.keysLeft == 1 ? 'key' : 'keys'} '
+                                      'left.'
+                                : 'No keys left.',
+                            style: AppType.body.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                           const Spacer(),
                           const SizedBox(height: AppSpacing.xl),
@@ -168,6 +193,30 @@ class _LockOverlayScreenState extends State<LockOverlayScreen> {
                                 widget.platform.openDialer();
                               },
                             ),
+                          if (widget.onUseKey != null &&
+                              widget.keysLeft > 0) ...<Widget>[
+                            const SizedBox(height: AppSpacing.md),
+                            SecondaryButton(
+                              label: 'Use a key (${widget.keysLeft} left)',
+                              onPressed: () async {
+                                final bool? spent = await Navigator.of(context)
+                                    .push<bool>(
+                                      MaterialPageRoute<bool>(
+                                        builder: (BuildContext context) =>
+                                            EmergencyKeyPage(
+                                              keysLeft: widget.keysLeft,
+                                              onUseKey: () =>
+                                                  widget.onUseKey!(_remaining),
+                                            ),
+                                      ),
+                                    );
+                                if (spent == true && context.mounted) {
+                                  setState(() => _keySpent = true);
+                                  Navigator.of(context).pop();
+                                }
+                              },
+                            ),
+                          ],
                           const SizedBox(height: AppSpacing.md),
                           const Text(whitelistSummary, style: AppType.caption),
                         ],

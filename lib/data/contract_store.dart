@@ -31,6 +31,7 @@ import 'package:flutter/services.dart';
 import '../domain/analytics.dart';
 import '../domain/auth_session.dart';
 import '../domain/contract.dart';
+import '../domain/emergency_keys.dart';
 import '../domain/hmac_sha256.dart';
 import '../domain/ratchet.dart';
 import '../domain/streak.dart';
@@ -72,6 +73,48 @@ int customLockEndEpochMsCache = 0;
 /// Unlike custom lock this is a permission: it may end early.
 int studyModeEndEpochMsCache = 0;
 
+/// Shared emergency-key state, loaded from the native encrypted
+/// blob and carried in every projection. Native is authoritative
+/// (the shield spends keys with no Flutter engine), so this cache
+/// is refreshed from native before every save/sync — a stale Dart
+/// count can never refill a spent key (native ratchet rejects a
+/// lower keysUsed outright).
+EmergencyKeyState? emergencyKeyStateCache;
+
+/// Merges a native key state into the cache: same contract only,
+/// keysUsed never moves backwards, unlock end never moves earlier
+/// while live. Returns the merged state.
+EmergencyKeyState mergeEmergencyKeyState(
+  EmergencyKeyState incoming,
+  String contractId,
+) {
+  final EmergencyKeyState? current = emergencyKeyStateCache;
+  if (current == null || current.contractId != contractId) {
+    emergencyKeyStateCache = incoming.contractId == contractId
+        ? incoming
+        : EmergencyKeyState.empty(contractId);
+    return emergencyKeyStateCache!;
+  }
+  if (incoming.contractId != contractId) {
+    return current;
+  }
+  final Set<int> epochs = <int>{
+    ...current.useEpochsMs,
+    ...incoming.useEpochsMs,
+  };
+  final List<int> merged = epochs.toList()..sort();
+  final int unlock =
+      incoming.keyUnlockUntilEpochMs > current.keyUnlockUntilEpochMs
+      ? incoming.keyUnlockUntilEpochMs
+      : current.keyUnlockUntilEpochMs;
+  emergencyKeyStateCache = EmergencyKeyState(
+    contractId: contractId,
+    useEpochsMs: merged,
+    keyUnlockUntilEpochMs: unlock,
+  );
+  return emergencyKeyStateCache!;
+}
+
 class ContractStore {
   /// Creates a store, optionally with an injected [channel] for tests.
   ContractStore({MethodChannel? channel})
@@ -87,6 +130,9 @@ class ContractStore {
     DisciplineContract contract, {
     Map<String, Object?>? serverTimeAnchor,
   }) async {
+    await loadEmergencyKeys(contract.id);
+    final EmergencyKeyState keys =
+        emergencyKeyStateCache ?? EmergencyKeyState.empty(contract.id);
     await _invoke<void>(PolicyMethod.savePolicy, <String, Object?>{
       'json': jsonEncode(contract.toJson()),
       'signed': true,
@@ -97,9 +143,61 @@ class ContractStore {
           serverTimeAnchor: serverTimeAnchor,
           customLockEndEpochMs: customLockEndEpochMsCache,
           studyModeEndEpochMs: studyModeEndEpochMsCache,
+          keysUsed: keys.keysUsed,
+          keyUseEpochsMs: keys.useEpochsMs,
+          keyUnlockUntilEpochMs: keys.keyUnlockUntilEpochMs,
         ),
       ),
     });
+  }
+
+  /// Loads the native emergency-key state for [contractId] into
+  /// the shared cache. A state for another contract reads as a
+  /// fresh set of keys for this one.
+  Future<EmergencyKeyState> loadEmergencyKeys(String contractId) async {
+    try {
+      final String? stored = await _invoke<String>(
+        PolicyMethod.loadEmergencyKeys,
+      );
+      final EmergencyKeyState? parsed = EmergencyKeyState.tryParse(stored);
+      if (parsed != null) {
+        return mergeEmergencyKeyState(parsed, contractId);
+      }
+    } on ContractStoreException {
+      // Cache/memory fallback stands.
+    }
+    final EmergencyKeyState? current = emergencyKeyStateCache;
+    if (current == null || current.contractId != contractId) {
+      emergencyKeyStateCache = EmergencyKeyState.empty(contractId);
+    }
+    return emergencyKeyStateCache!;
+  }
+
+  /// Spends one emergency key through the native layer (the one
+  /// consumption path, shared with the shield). [lockEndEpochMs]
+  /// is when the current lock would end anyway (0 = unknown);
+  /// the unlock is capped at 30 minutes and never past it.
+  /// Returns the new state, or null when no key is left. Callers must run the strict double confirm first.
+  Future<EmergencyKeyState?> useEmergencyKey(
+    String contractId, {
+    int lockEndEpochMs = 0,
+  }) async {
+    try {
+      final String? stored = await _invoke<String>(
+        PolicyMethod.useEmergencyKey,
+        <String, Object?>{
+          'contractId': contractId,
+          'lockEndEpochMs': lockEndEpochMs,
+        },
+      );
+      final EmergencyKeyState? parsed = EmergencyKeyState.tryParse(stored);
+      if (parsed == null) {
+        return null;
+      }
+      return mergeEmergencyKeyState(parsed, contractId);
+    } on ContractStoreException {
+      return null;
+    }
   }
 
   /// Loads the persisted custom-lock end into the shared cache.
@@ -1001,6 +1099,24 @@ class BlockerPlatform {
     DisciplineContract contract, {
     Map<String, Object?>? serverTimeAnchor,
   }) async {
+    // Refresh key state from native first: the shield may have
+    // spent a key since the last sync, and a stale lower count
+    // would be rejected by the native ratchet (or worse, refill).
+    try {
+      final String? stored = await _invoke<String>(
+        PolicyMethod.loadEmergencyKeys,
+      );
+      final EmergencyKeyState? parsed = EmergencyKeyState.tryParse(stored);
+      if (parsed != null) {
+        mergeEmergencyKeyState(parsed, contract.id);
+      }
+    } on ContractStoreException {
+      // Cache stands; native ratchet still guards the count.
+    }
+    final EmergencyKeyState keys =
+        emergencyKeyStateCache?.contractId == contract.id
+        ? emergencyKeyStateCache!
+        : EmergencyKeyState.empty(contract.id);
     await _invoke<void>(PolicyMethod.syncPolicy, <String, Object?>{
       'json': jsonEncode(
         nativePolicyProjection(
@@ -1009,6 +1125,9 @@ class BlockerPlatform {
           serverTimeAnchor: serverTimeAnchor,
           customLockEndEpochMs: customLockEndEpochMsCache,
           studyModeEndEpochMs: studyModeEndEpochMsCache,
+          keysUsed: keys.keysUsed,
+          keyUseEpochsMs: keys.useEpochsMs,
+          keyUnlockUntilEpochMs: keys.keyUnlockUntilEpochMs,
         ),
       ),
     });

@@ -60,6 +60,10 @@ final class MilitaryProtonBridge {
                  "loadSyncQueue", "loadDeviceId", "loadUsageHistory",
                  "loadCustomLock", "loadStudyMode":
                 result(self.keychainLoad(call.method))
+            case "loadEmergencyKeys":
+                result(self.loadEmergencyKeys())
+            case "useEmergencyKey":
+                result(self.useEmergencyKey(call.arguments))
             case "getMonotonicMillis":
                 // OS-01: Dart pairs this with verified server time.
                 result(Int64(MilitaryProtonPolicy.monotonicMs()))
@@ -516,6 +520,80 @@ final class MilitaryProtonBridge {
         return events
     }
 
+    // Emergency keys (Nur): 3 for the 90 days, no refill. State
+    // in Keychain; consumption here mirrors Android
+    // EmergencyKeys.consume. Honest iOS limit: ManagedSettings
+    // shields lift on the next policy sync / schedule change,
+    // not instantly like Android.
+    private func loadEmergencyKeys() -> String? {
+        if let stored = keychainLoad("loadEmergencyKeys") {
+            return stored
+        }
+        guard let policy = MilitaryProtonPolicy.load() else { return nil }
+        let record: [String: Any] = [
+            "contractId": policy.contractId,
+            "keysUsed": policy.keysUsed,
+            "useEpochsMs": policy.keyUseEpochsMs,
+            "keyUnlockUntilEpochMs": policy.keyUnlockUntilEpochMs,
+        ]
+        guard let data = try? JSONSerialization.data(
+            withJSONObject: record) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private func useEmergencyKey(_ arguments: Any?) -> String? {
+        let args = arguments as? [String: Any]
+        let contractId = args?["contractId"] as? String ?? ""
+        let lockEnd = (args?["lockEndEpochMs"] as? NSNumber)?
+            .doubleValue ?? 0
+        guard let policy = MilitaryProtonPolicy.load(),
+              policy.signed, !policy.synthetic,
+              policy.contractId == contractId,
+              let now = policy.effectiveNowMs,
+              !(policy.contractEndEpochMs > 0
+                && now >= policy.contractEndEpochMs)
+        else { return nil }
+        var epochs = policy.keyUseEpochsMs
+        var unlock = policy.keyUnlockUntilEpochMs
+        if let stored = keychainLoad("loadEmergencyKeys"),
+           let data = stored.data(using: .utf8),
+           let object = try? JSONSerialization.jsonObject(with: data)
+               as? [String: Any],
+           (object["contractId"] as? String) == contractId {
+            let storedEpochs = (object["useEpochsMs"] as? [NSNumber])?
+                .map { $0.doubleValue } ?? []
+            epochs = Array(Set(epochs + storedEpochs)).sorted()
+            unlock = max(unlock,
+                         (object["keyUnlockUntilEpochMs"] as? NSNumber)?
+                             .doubleValue ?? 0)
+        }
+        guard epochs.count < 3 else { return nil }
+        epochs.append(now)
+        let cap = now + 30 * 60_000
+        unlock = (lockEnd > now && lockEnd < cap) ? lockEnd : cap
+        let record: [String: Any] = [
+            "contractId": contractId,
+            "keysUsed": epochs.count,
+            "useEpochsMs": epochs,
+            "keyUnlockUntilEpochMs": unlock,
+        ]
+        guard let data = try? JSONSerialization.data(
+            withJSONObject: record),
+              let json = String(data: data, encoding: .utf8)
+        else { return nil }
+        keychainDelete("useEmergencyKey")
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.military.proton",
+            kSecAttrAccount as String: "emergency_keys",
+            kSecValueData as String: Data(json.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        ]
+        guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+        else { return nil }
+        return json
+    }
+
     private func keychainSave(_ method: String, _ arguments: Any?,
                               _ result: @escaping FlutterResult) {
         let args = arguments as? [String: Any]
@@ -560,6 +638,7 @@ final class MilitaryProtonBridge {
         case "saveUsageHistory", "loadUsageHistory": return "usage_history"
         case "saveCustomLock", "loadCustomLock": return "custom_lock"
         case "saveStudyMode", "loadStudyMode": return "study_mode"
+        case "loadEmergencyKeys", "useEmergencyKey": return "emergency_keys"
         default: return "day_records"
         }
     }

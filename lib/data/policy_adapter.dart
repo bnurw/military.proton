@@ -401,6 +401,9 @@ Map<String, Object?> nativePolicyProjection(
   Map<String, Object?>? serverTimeAnchor,
   int customLockEndEpochMs = 0,
   int studyModeEndEpochMs = 0,
+  int keysUsed = 0,
+  List<int> keyUseEpochsMs = const <int>[],
+  int keyUnlockUntilEpochMs = 0,
 }) {
   final DateTime utc = (nowUtc ?? DateTime.now().toUtc()).toUtc();
   final DateTime contractLocal = utc.add(
@@ -479,6 +482,13 @@ Map<String, Object?> nativePolicyProjection(
     // Native still shields Shorts and feed scrolling, and locked /
     // custom-lock windows override it. 0 = no session.
     'studyModeEndEpochMs': studyModeEndEpochMs,
+    // Emergency keys (Nur): 3 for the whole 90 days, no refill.
+    // keysUsed only ever increases (native ratchet);
+    // keyUseEpochsMs is the audit trail; keyUnlockUntilEpochMs
+    // is the live key unlock, capped at 30 minutes natively.
+    'keysUsed': keysUsed,
+    'keyUseEpochsMs': keyUseEpochsMs,
+    'keyUnlockUntilEpochMs': keyUnlockUntilEpochMs,
   };
 }
 

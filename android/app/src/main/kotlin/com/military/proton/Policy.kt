@@ -63,6 +63,15 @@ data class Policy(
     /** Study mode end (epoch ms), 0 = none. A permission, not a
      *  lock: may end early; native caps sessions at 90 minutes. */
     val studyModeEndEpochMs: Long = 0L,
+    /** Emergency keys spent in this contract (Nur). Only ever
+     *  increases; 3 for the whole 90 days, no refill. */
+    val keysUsed: Int = 0,
+    /** Epoch of every key spent (audit trail).
+     *  Size must equal [keysUsed]. */
+    val keyUseEpochsMs: List<Long> = emptyList(),
+    /** Live key-unlock end (epoch ms), 0 = none. Capped at
+     *  30 minutes by the native ratchet gate. */
+    val keyUnlockUntilEpochMs: Long = 0L,
     /**
      * True only for the native synthetic fail-closed placeholder
      * (P0-4). Never parsed from projection JSON, so a client cannot
@@ -129,7 +138,16 @@ data class Policy(
         return now < studyModeEndEpochMs
     }
 
+    /** Key unlock live now (Nur): this lock session only. The
+     *  encrypted blob is merged in, so a key spent on the shield
+     *  counts before Dart re-syncs. Unknown time grants nothing. */
+    fun keyUnlockActive(context: Context): Boolean =
+        EmergencyKeys.unlockActive(context, this)
+
     fun inNotificationBlockWindow(context: Context): Boolean {
+        // Key unlock: notifications behave normally for the
+        // unlocked session. Emergency path was never blocked.
+        if (keyUnlockActive(context)) return false
         if (customLockActive(context)) return true
         // Study mode: notifications stay silent for the session.
         if (studyModeActive(context)) return true
@@ -163,6 +181,7 @@ data class Policy(
      */
     fun blockingActive(context: Context): Boolean {
         if (!signed || isExpired(context)) return false
+        if (keyUnlockActive(context)) return false
         if (customLockActive(context)) return true
         if (activeLockedWindow(context) != null) return true
         if (blockedPackages.isNotEmpty() && inBlockWindow(context) != null) return true
@@ -238,6 +257,16 @@ data class Policy(
                 emergencyContacts = contacts("emergencyContacts"),
                 customLockEndEpochMs = root.optLong("customLockEndEpochMs", 0L),
                 studyModeEndEpochMs = root.optLong("studyModeEndEpochMs", 0L),
+                keysUsed = root.optInt("keysUsed", 0),
+                keyUseEpochsMs = root.optJSONArray("keyUseEpochsMs")
+                    ?.let { arr ->
+                        (0 until arr.length())
+                            .map { arr.optLong(it, 0L) }
+                            .filter { it > 0L }
+                            .sorted()
+                    } ?: emptyList(),
+                keyUnlockUntilEpochMs =
+                    root.optLong("keyUnlockUntilEpochMs", 0L),
                 serverTimeAnchor = root.optJSONObject("serverTimeAnchor")?.let { a ->
                     ServerTimeAnchor(
                         serverEpochMs = a.optLong("serverEpochMs", 0L),
@@ -790,6 +819,10 @@ object PolicyStore {
 
     fun loadBlob(context: Context, name: String): String? =
         readDecrypted(File(context.filesDir, "$name.json"))
+
+    /** Blob mtime for cache validity checks (hot path). */
+    fun blobLastModified(context: Context, name: String): Long =
+        File(context.filesDir, "$name.json").lastModified()
 
     fun deleteBlob(context: Context, name: String): Boolean {
         val f = File(context.filesDir, "$name.json")

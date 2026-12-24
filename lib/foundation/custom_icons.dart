@@ -98,6 +98,9 @@ enum CustomIconName {
 
   /// Trash (delete a notification from the inbox).
   trash,
+
+  /// Emergency key (one key out of a lock session).
+  key,
 }
 
 /// One custom icon, drawn by hand with paths.
@@ -487,6 +490,11 @@ class _CustomIconPainter extends CustomPainter {
         line(14.5, 4, 14.5, 6.5);
         line(10, 10.5, 10.4, 16.5);
         line(14, 10.5, 13.6, 16.5);
+      case CustomIconName.key:
+        circle(8, 15.5, 4.5);
+        line(11.2, 12.3, 20, 3.5);
+        line(16.5, 7, 19.5, 10);
+        line(13.8, 9.7, 16.3, 12.2);
       case CustomIconName.arrowLeft:
         line(19, 12, 5.5, 12);
         path(

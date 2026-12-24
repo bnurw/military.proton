@@ -50,6 +50,8 @@ class TodayScreen extends StatefulWidget {
     this.onOpenAnalytics,
     this.onOpenLocked,
     this.onOpenBlocker,
+    this.keysLeft,
+    this.keyUnlockUntilEpochMs = 0,
   });
 
   /// The signed contract.
@@ -112,6 +114,12 @@ class TodayScreen extends StatefulWidget {
 
   /// Opens the Blocker tab (permissions, enforcement state).
   final VoidCallback? onOpenBlocker;
+
+  /// Emergency keys left for the 90 days (Nur). Null hides the row.
+  final int? keysLeft;
+
+  /// Live key-unlock end (epoch ms); 0/past = none.
+  final int keyUnlockUntilEpochMs;
 
   @override
   State<TodayScreen> createState() => _TodayScreenState();
@@ -1233,18 +1241,20 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         note: 'Notifications stay silent in your silent windows.',
         onTap: widget.onOpenLocked,
       ),
-      if (widget.onStartCustomLock != null || widget.onStartStudyMode != null)
+      if (widget.onStartCustomLock != null ||
+          widget.onStartStudyMode != null ||
+          widget.keysLeft != null)
         const SectionHeader(
           'Start now',
           icon: CustomIconName.timer,
-          subtitle: 'Start a lock or a study session. Tap a row.',
+          subtitle: 'Start a lock or a study session. Keys open one lock.',
         ),
       if (widget.onStartCustomLock != null) ...<Widget>[
         SettingsRow(
           icon: CustomIconName.lock,
           title: 'Custom lock',
           actionLabel: _customLockRemaining > Duration.zero ? 'View' : 'Start',
-          last: widget.onStartStudyMode == null,
+          last: widget.onStartStudyMode == null && widget.keysLeft == null,
           subtitle: _customLockRemaining > Duration.zero
               ? 'Locked until '
                     '${formatMinute12(customLockEnd.hour * 60 + customLockEnd.minute)}, '
@@ -1259,7 +1269,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           icon: CustomIconName.timer,
           title: 'Study mode',
           actionLabel: _studyRemaining > Duration.zero ? 'Manage' : 'Start',
-          last: true,
+          last: widget.keysLeft == null,
           subtitle: _studyRemaining > Duration.zero
               ? 'YouTube study until '
                     '${formatMinute12(studyEnd.hour * 60 + studyEnd.minute)}, '
@@ -1268,6 +1278,62 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
               : 'Watch YouTube lessons. Shorts and scrolling '
                     'stay blocked.',
           onTap: _openStudyMode,
+        ),
+      ],
+      if (widget.keysLeft != null) ...<Widget>[
+        SettingsRow(
+          icon: CustomIconName.key,
+          title: 'Emergency keys',
+          actionLabel: 'View',
+          last: true,
+          subtitle:
+              widget.keyUnlockUntilEpochMs >
+                  DateTime.now().millisecondsSinceEpoch
+              ? 'Unlocked by one key until '
+                    '${formatMinute12(DateTime.fromMillisecondsSinceEpoch(widget.keyUnlockUntilEpochMs).hour * 60 + DateTime.fromMillisecondsSinceEpoch(widget.keyUnlockUntilEpochMs).minute)}. '
+                    'You have ${widget.keysLeft} '
+                    '${widget.keysLeft == 1 ? 'key' : 'keys'} left.'
+              : 'You have ${widget.keysLeft} '
+                    '${widget.keysLeft == 1 ? 'key' : 'keys'} left '
+                    'for the 90 days.',
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (BuildContext context) => DetailPage(
+                  icon: CustomIconName.key,
+                  title: 'Emergency keys',
+                  subtitle:
+                      'You have ${widget.keysLeft} '
+                      '${widget.keysLeft == 1 ? 'key' : 'keys'} left.',
+                  children: const <Widget>[
+                    RuleRow(
+                      label: 'What one key does',
+                      value: 'Opens one lock, up to 30 minutes',
+                      note:
+                          'Only the lock you are in. It never '
+                          'runs past that lock\'s end, and the '
+                          'next lock is normal.',
+                    ),
+                    RuleRow(
+                      label: 'How to use a key',
+                      value: 'On the lock screen',
+                      note:
+                          'Tap Use a key, type KEY, then press '
+                          'and hold. An accidental tap can never '
+                          'spend a key.',
+                    ),
+                    RuleRow(
+                      label: 'Emergency calls',
+                      value: 'Always free',
+                      note:
+                          'Emergency calls and contacts never '
+                          'need a key.',
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
       ],
     ];

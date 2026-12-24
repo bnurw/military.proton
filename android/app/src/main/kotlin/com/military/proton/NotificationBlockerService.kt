@@ -25,6 +25,9 @@ class NotificationBlockerService : NotificationListenerService() {
         if (pkg.isBlank() || pkg == packageName) return
         val policy = PolicyStore.load(this) ?: return
         if (!policy.signed || policy.isExpired(this)) return
+        // Emergency key unlock (Nur): notifications behave
+        // normally for the unlocked session; nothing is stored.
+        if (policy.keyUnlockActive(this)) return
         // OS-12 decision in PureLogic: call/alarm category honoured
         // only from whitelisted/system packages (spoof guard); ongoing
         // notifications from blocked/gaming packages suppressed inside

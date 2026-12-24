@@ -233,6 +233,9 @@ class PureLogicTest {
         contacts: List<EmergencyContact> = listOf(
             EmergencyContact("Maa", "+8801000000000", "com.whatsapp"),
         ),
+        keysUsed: Int = 0,
+        keyUseEpochsMs: List<Long> = emptyList(),
+        keyUnlockUntilEpochMs: Long = 0L,
     ): Policy = Policy(
         signed = true,
         contractId = "contract-1",
@@ -253,7 +256,86 @@ class PureLogicTest {
         blockShortVideo = shortVideo,
         emergencyContacts = contacts,
         serverTimeAnchor = anchor,
+        keysUsed = keysUsed,
+        keyUseEpochsMs = keyUseEpochsMs,
+        keyUnlockUntilEpochMs = keyUnlockUntilEpochMs,
     )
+
+    @Test
+    fun emergencyKeysRatchetThreeForNinetyDays() {
+        val anchorNow = 1_798_000_000_000L
+        // Spending one key with a 30-minute unlock: accepted.
+        val one = signedPolicy(
+            keysUsed = 1,
+            keyUseEpochsMs = listOf(anchorNow),
+            keyUnlockUntilEpochMs = anchorNow + 30 * 60_000L,
+        )
+        assertTrue(
+            policyWeakeningViolations(signedPolicy(), one).isEmpty(),
+        )
+        // Refill (keysUsed backwards): rejected.
+        assertTrue(
+            policyWeakeningViolations(one, signedPolicy()).isNotEmpty(),
+        )
+        // Two at once / past 3 total: rejected.
+        assertTrue(
+            policyWeakeningViolations(
+                signedPolicy(),
+                signedPolicy(
+                    keysUsed = 2,
+                    keyUseEpochsMs = listOf(anchorNow, anchorNow + 1),
+                ),
+            ).isNotEmpty(),
+        )
+        assertTrue(
+            policyWeakeningViolations(
+                signedPolicy(
+                    keysUsed = 3,
+                    keyUseEpochsMs = listOf(1L, 2L, 3L),
+                ),
+                signedPolicy(
+                    keysUsed = 4,
+                    keyUseEpochsMs = listOf(1L, 2L, 3L, anchorNow),
+                ),
+            ).isNotEmpty(),
+        )
+        // Unlock longer than 30 minutes: rejected.
+        assertTrue(
+            policyWeakeningViolations(
+                signedPolicy(),
+                signedPolicy(
+                    keysUsed = 1,
+                    keyUseEpochsMs = listOf(anchorNow),
+                    keyUnlockUntilEpochMs = anchorNow + 31 * 60_000L,
+                ),
+            ).isNotEmpty(),
+        )
+        // Unlock extended without spending a key: rejected.
+        assertTrue(
+            policyWeakeningViolations(
+                one,
+                one.copy(
+                    keyUnlockUntilEpochMs = anchorNow + 30 * 60_000L + 1,
+                ),
+            ).isNotEmpty(),
+        )
+        // Audit trail shrank: rejected.
+        assertTrue(
+            policyWeakeningViolations(
+                one,
+                signedPolicy(keysUsed = 1, keyUseEpochsMs = listOf(999L)),
+            ).isNotEmpty(),
+        )
+        // Unlock cap helper: min(lock end, now + 30 min).
+        assertEquals(
+            anchorNow + 10 * 60_000L,
+            EmergencyKeys.unlockUntil(anchorNow, anchorNow + 10 * 60_000L),
+        )
+        assertEquals(
+            anchorNow + 30 * 60_000L,
+            EmergencyKeys.unlockUntil(anchorNow, 0L),
+        )
+    }
 
     @Test
     fun os01ClockJumpIgnoredAndRebootFailsClosed() {

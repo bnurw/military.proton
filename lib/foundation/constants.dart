@@ -162,6 +162,19 @@ abstract final class PolicyMethod {
   /// Load Study mode end epoch ms, or null.
   static const String loadStudyMode = 'loadStudyMode';
 
+  /// Load emergency-key state JSON (encrypted native blob):
+  /// `{contractId, keysUsed, useEpochsMs, keyUnlockUntilEpochMs}`.
+  /// Native is authoritative: the shield can spend a key with no
+  /// Flutter engine running, so Dart refreshes before every sync.
+  static const String loadEmergencyKeys = 'loadEmergencyKeys';
+
+  /// Spend one emergency key natively. Args
+  /// `{contractId: String, lockEndEpochMs: int}` (0 = no known lock
+  /// end). Returns the new state JSON, or null when no key is
+  /// left / time is untrusted. The double confirm happens in
+  /// the UI before this is ever called.
+  static const String useEmergencyKey = 'useEmergencyKey';
+
   /// Persist the device fingerprint id (BE-03 counterpart).
   static const String saveDeviceId = 'saveDeviceId';
 

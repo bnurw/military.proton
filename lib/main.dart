@@ -27,6 +27,7 @@ import 'domain/auth_session.dart';
 import 'domain/completion.dart';
 import 'domain/contract.dart';
 import 'domain/deep_work.dart';
+import 'domain/emergency_keys.dart';
 import 'domain/ratchet.dart';
 import 'domain/streak.dart';
 import 'domain/time_guard.dart';
@@ -111,6 +112,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
   bool _loading = true;
   int _customLockEndEpochMs = 0;
   int _studyModeEndEpochMs = 0;
+  EmergencyKeyState? _emergencyKeys;
   bool _onboardingFinished = true;
   int _tab = 0;
   List<DayRecord> _records = <DayRecord>[];
@@ -144,6 +146,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _onResume() async {
+    await _refreshEmergencyKeys();
     await _ensureSession();
     await _syncTamperEvents();
     await _checkPermissions();
@@ -158,6 +161,69 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         await _backend.flushSyncQueue();
       }
     }
+  }
+
+  /// Refreshes emergency-key state from native (the shield may
+  /// have spent a key while the app was away) and audits any
+  /// newly spent key. Keys left is shown on Today/lock screens.
+  Future<void> _refreshEmergencyKeys() async {
+    final DisciplineContract? contract = _contract;
+    if (contract == null) {
+      return;
+    }
+    final int before = _emergencyKeys?.keysUsed ?? 0;
+    final EmergencyKeyState state = await _store.loadEmergencyKeys(contract.id);
+    if (state.keysUsed > before) {
+      auditLog.record(
+        AuditCategory.contract,
+        'emergency_key_used',
+        detail: 'keys_left=${state.keysLeft}',
+      );
+    }
+    if (mounted) {
+      setState(() => _emergencyKeys = state);
+    } else {
+      _emergencyKeys = state;
+    }
+  }
+
+  /// Spends one emergency key for the current lock session
+  /// (strict double confirm already done in the UI). Native is
+  /// the one consumption path, shared with the shield.
+  Future<bool> _useEmergencyKey(Duration lockRemaining) async {
+    final DisciplineContract? contract = _contract;
+    if (contract == null) {
+      return false;
+    }
+    final int lockEnd = lockRemaining > Duration.zero
+        ? DateTime.now().millisecondsSinceEpoch + lockRemaining.inMilliseconds
+        : 0;
+    final EmergencyKeyState? state = await _store.useEmergencyKey(
+      contract.id,
+      lockEndEpochMs: lockEnd,
+    );
+    if (state == null) {
+      return false;
+    }
+    auditLog.record(
+      AuditCategory.contract,
+      'emergency_key_used',
+      detail: 'keys_left=${state.keysLeft}',
+    );
+    if (mounted) {
+      setState(() => _emergencyKeys = state);
+    } else {
+      _emergencyKeys = state;
+    }
+    try {
+      await _platform.syncPolicy(
+        contract,
+        serverTimeAnchor: _authoritativeTime.serverTimeAnchor,
+      );
+    } on ContractStoreException {
+      // Blob already carries the unlock; next sync carries it too.
+    }
+    return true;
   }
 
   /// Ids that must be completed for [date] to count as done:
@@ -275,6 +341,9 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     _records = await _store.loadDayRecords();
     _customLockEndEpochMs = await _store.loadCustomLockEnd();
     _studyModeEndEpochMs = await _store.loadStudyModeEnd();
+    if (contract != null) {
+      _emergencyKeys = await _store.loadEmergencyKeys(contract.id);
+    }
     await _backend.loadPersistedQueue();
     _backend.deviceId = await _store.deviceId();
     final ({bool signedPolicyPresent, bool restoreRequired}) policyState =
@@ -754,6 +823,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     } on ContractStoreException catch (error) {
       return error.message;
     }
+    _emergencyKeys = await _store.loadEmergencyKeys(contract.id);
     auditLog.record(AuditCategory.contract, 'contract_signed_locally');
     setState(() {
       _contract = contract;
@@ -982,6 +1052,8 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         today: _contractLocalNow,
         customLockEndEpochMs: _customLockEndEpochMs,
         studyModeEndEpochMs: _studyModeEndEpochMs,
+        keysLeft: _emergencyKeys?.keysLeft ?? emergencyKeysTotal,
+        keyUnlockUntilEpochMs: _emergencyKeys?.keyUnlockUntilEpochMs ?? 0,
         platform: _platform,
         onOpenAnalytics: () => setState(() => _tab = 1),
         onOpenLocked: () => setState(() => _tab = 2),
@@ -1044,6 +1116,8 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
                   activeLabel: label,
                   remaining: remaining,
                   serverVerified: _authoritativeTime.hasAttestation,
+                  keysLeft: _emergencyKeys?.keysLeft ?? emergencyKeysTotal,
+                  onUseKey: _useEmergencyKey,
                 );
               },
             ),

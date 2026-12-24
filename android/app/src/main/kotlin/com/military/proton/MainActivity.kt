@@ -276,6 +276,33 @@ class MainActivity : FlutterActivity() {
                             call.argument<String>("json").orEmpty()))
                     "loadStudyMode" -> result.success(
                         PolicyStore.loadBlob(this, "study_mode"))
+                    "loadEmergencyKeys" -> {
+                        val policy = PolicyStore.load(this)
+                        result.success(
+                            if (policy == null) null
+                            else EmergencyKeys.mergedState(this, policy)
+                                .toJson()
+                        )
+                    }
+                    "useEmergencyKey" -> {
+                        val policy = PolicyStore.load(this)
+                        val contractId =
+                            call.argument<String>("contractId").orEmpty()
+                        val lockEnd = (call.argument<Number>(
+                            "lockEndEpochMs",
+                        )?.toLong()) ?: 0L
+                        result.success(
+                            if (policy == null ||
+                                policy.contractId != contractId
+                            ) {
+                                null
+                            } else {
+                                EmergencyKeys.consume(
+                                    this, policy, lockEnd,
+                                )?.toJson()
+                            }
+                        )
+                    }
                     "saveDeviceId" -> result.success(
                         PolicyStore.saveBlob(this, "device_id",
                             call.argument<String>("json").orEmpty()))
