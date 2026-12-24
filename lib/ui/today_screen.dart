@@ -35,6 +35,8 @@ class TodayScreen extends StatefulWidget {
     this.serverVerified = false,
     this.timeTrusted = false,
     this.onOpenLockOverlay,
+    this.customLockEndEpochMs = 0,
+    this.onStartCustomLock,
   });
 
   /// The signed contract.
@@ -65,6 +67,13 @@ class TodayScreen extends StatefulWidget {
 
   /// Opens the lock overlay info screen. Null hides the action.
   final void Function(String label, Duration remaining)? onOpenLockOverlay;
+
+  /// Custom-lock end (epoch ms); 0/past = no custom lock.
+  final int customLockEndEpochMs;
+
+  /// Starts a custom lock for the given minutes, returns its end
+  /// epoch ms. Tighten-only: cannot cancel or shorten.
+  final Future<int> Function(int minutes)? onStartCustomLock;
 
   @override
   State<TodayScreen> createState() => _TodayScreenState();
@@ -110,6 +119,31 @@ class _TodayScreenState extends State<TodayScreen> {
     return Duration(seconds: targetSeconds - nowSeconds);
   }
 
+  Duration get _customLockRemaining {
+    final int ms =
+        widget.customLockEndEpochMs - DateTime.now().millisecondsSinceEpoch;
+    return ms <= 0 ? Duration.zero : Duration(milliseconds: ms);
+  }
+
+  Future<void> _openCustomLock() async {
+    if (_customLockRemaining > Duration.zero) {
+      widget.onOpenLockOverlay?.call('Custom lock', _customLockRemaining);
+      return;
+    }
+    final int? minutes = await Navigator.of(context).push<int>(
+      MaterialPageRoute<int>(
+        builder: (BuildContext context) => const _CustomLockPage(),
+      ),
+    );
+    if (minutes == null || !mounted) return;
+    final int end = await widget.onStartCustomLock!(minutes);
+    if (!mounted) return;
+    final Duration remaining = Duration(
+      milliseconds: end - DateTime.now().millisecondsSinceEpoch,
+    );
+    widget.onOpenLockOverlay?.call('Custom lock', remaining);
+  }
+
   @override
   Widget build(BuildContext context) {
     final DisciplineContract contract = widget.contract;
@@ -151,7 +185,7 @@ class _TodayScreenState extends State<TodayScreen> {
     final bool lockedNow = activeDeepWork != null || morningLock;
     final String lockLabel =
         activeDeepWork?.label ??
-        (morningLock ? requiredAnchors.first.name : '');
+        (morningLock ? '${_dayPartLabel(morningStart)} lock' : '');
     final Duration lockRemaining = activeDeepWork != null
         ? _untilMinute(activeDeepWork.endMinute)
         : _untilMinute(morningEnd);
@@ -214,6 +248,17 @@ class _TodayScreenState extends State<TodayScreen> {
             ),
           ],
           const _Hairline(),
+        ],
+        if (widget.onStartCustomLock != null) ...<Widget>[
+          SettingsRow(
+            icon: CustomIconName.lock,
+            title: 'Custom lock',
+            subtitle: _customLockRemaining > Duration.zero
+                ? 'Locked · ${_customLockRemaining.inMinutes + 1} min left · '
+                      'emergency calls only'
+                : 'Lock everything except emergency calls',
+            onTap: _openCustomLock,
+          ),
         ],
         const SectionHeader('Contract'),
         Row(
@@ -505,4 +550,98 @@ String _dayPartLabel(int minuteOfDay) {
   if (hour >= 12 && hour < 17) return 'Afternoon';
   if (hour >= 17 && hour < 21) return 'Evening';
   return 'Night';
+}
+
+/// Custom lock duration picker (Nur): choose how long everything
+/// except emergency calls/contacts stays locked. Confirming is
+/// final — no cancel, no shorten (tighten-only).
+class _CustomLockPage extends StatefulWidget {
+  const _CustomLockPage();
+
+  @override
+  State<_CustomLockPage> createState() => _CustomLockPageState();
+}
+
+class _CustomLockPageState extends State<_CustomLockPage> {
+  int _minutes = 30;
+  final TextEditingController _custom = TextEditingController();
+
+  @override
+  void dispose() {
+    _custom.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirm() async {
+    final int? custom = int.tryParse(_custom.text.trim());
+    final int minutes = custom != null && custom > 0 ? custom : _minutes;
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('Start custom lock?'),
+        content: Text(
+          'For ${formatDurationMinutes(minutes)} nothing opens except '
+          'emergency calls and your emergency contacts. '
+          'Notifications stay silent. This cannot be cancelled '
+          'or shortened.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Not yet'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Lock now'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      Navigator.of(context).pop(minutes);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DetailPage(
+      icon: CustomIconName.lock,
+      title: 'Custom lock',
+      subtitle: 'Everything locked. Emergency calls only.',
+      children: <Widget>[
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: <Widget>[
+            for (final int m in <int>[15, 30, 60, 120])
+              ChoiceChip(
+                label: Text(formatDurationMinutes(m)),
+                selected: _minutes == m && _custom.text.trim().isEmpty,
+                showCheckmark: false,
+                onSelected: (_) => setState(() {
+                  _minutes = m;
+                  _custom.clear();
+                }),
+              ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        AppTextField(
+          controller: _custom,
+          label: 'Custom minutes',
+          hint: '45',
+          keyboardType: TextInputType.number,
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        const Text(
+          'Once started it cannot be cancelled or shortened. '
+          'Going into a call does not unlock other apps.',
+          style: AppType.bodySecondary,
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        PrimaryButton(label: 'Start custom lock', onPressed: _confirm),
+      ],
+    );
+  }
 }

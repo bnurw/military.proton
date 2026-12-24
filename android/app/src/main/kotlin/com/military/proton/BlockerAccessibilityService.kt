@@ -66,7 +66,8 @@ class BlockerAccessibilityService : AccessibilityService() {
         if (pkg == "com.android.systemui") {
             val shadePolicy = PolicyStore.load(this)
             if (shadePolicy != null && shadePolicy.signed &&
-                shadePolicy.activeLockedWindow(this) != null
+                (shadePolicy.activeLockedWindow(this) != null ||
+                    shadePolicy.customLockActive(this))
             ) {
                 val nowMs = System.currentTimeMillis()
                 if (nowMs - lastShadeCloseAtMs > 800L) {
@@ -79,10 +80,21 @@ class BlockerAccessibilityService : AccessibilityService() {
 
         val policy = PolicyStore.load(this) ?: return
         if (!policy.signed || policy.isExpired(this)) return
-        if (Whitelist.isWhitelisted(this, policy, pkg)) return
+        // Custom lock (Nur): NOTHING except the emergency path.
+        // Call bypass closed: leaving the dialer/call UI for any
+        // other app re-shields immediately (no debounce below).
+        val customLock = policy.customLockActive(this)
+        if (customLock) {
+            if (Whitelist.isCustomLockWhitelisted(this, pkg)) return
+        } else if (Whitelist.isWhitelisted(this, policy, pkg)) {
+            return
+        }
 
         val locked = policy.activeLockedWindow(this)
         val reason: String = when {
+            customLock ->
+                "Custom lock is active. Only emergency calls are " +
+                    "available until it ends."
             locked != null ->
                 "${locked.label.ifBlank { "Locked window" }} is active. " +
                     "Only emergency and whitelisted apps are available."
@@ -115,7 +127,9 @@ class BlockerAccessibilityService : AccessibilityService() {
 
         val now = System.currentTimeMillis()
         val key = "$pkg|$reason"
-        if (key == lastShieldKey && now - lastShieldAtMs < 1_500L) return
+        // No debounce during custom lock: call -> other app must
+        // re-cover at once.
+        if (!customLock && key == lastShieldKey && now - lastShieldAtMs < 1_500L) return
         lastShieldKey = key
         lastShieldAtMs = now
         // Heartbeat file write throttled (OS-16): at most every 5 min.

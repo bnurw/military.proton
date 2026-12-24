@@ -58,6 +58,8 @@ data class Policy(
     val blockShortVideo: Boolean,
     val emergencyContacts: List<EmergencyContact>,
     val serverTimeAnchor: ServerTimeAnchor? = null,
+    /** Custom lock end (epoch ms), 0 = none. Tighten-only. */
+    val customLockEndEpochMs: Long = 0L,
     /**
      * True only for the native synthetic fail-closed placeholder
      * (P0-4). Never parsed from projection JSON, so a client cannot
@@ -101,7 +103,22 @@ data class Policy(
         return blockWindows.firstOrNull { it.contains(minute) }
     }
 
+    /** Custom lock active now: everything except emergency
+     *  calls/contacts shielded, notifications silent (Nur). */
+    fun customLockActive(context: Context): Boolean {
+        if (!signed || customLockEndEpochMs <= 0L) return false
+        if (timeFailClosed(context)) return true
+        val now = effectiveNowMs(context) ?: return true
+        return now < customLockEndEpochMs
+    }
+
+    fun customLockRemainingMs(context: Context): Long {
+        val now = effectiveNowMs(context) ?: return 0L
+        return (customLockEndEpochMs - now).coerceAtLeast(0L)
+    }
+
     fun inNotificationBlockWindow(context: Context): Boolean {
+        if (customLockActive(context)) return true
         if (timeFailClosed(context)) return true
         val minute = nowMinute(context) ?: return false
         return notificationBlockWindows.any { it.contains(minute) }
@@ -132,6 +149,7 @@ data class Policy(
      */
     fun blockingActive(context: Context): Boolean {
         if (!signed || isExpired(context)) return false
+        if (customLockActive(context)) return true
         if (activeLockedWindow(context) != null) return true
         if (blockedPackages.isNotEmpty() && inBlockWindow(context) != null) return true
         if (inNotificationBlockWindow(context)) return true
@@ -204,6 +222,7 @@ data class Policy(
                     root.optInt("gamingWeeklyLimitMinutes", daily * 7),
                 blockShortVideo = root.optBoolean("blockShortVideo", false),
                 emergencyContacts = contacts("emergencyContacts"),
+                customLockEndEpochMs = root.optLong("customLockEndEpochMs", 0L),
                 serverTimeAnchor = root.optJSONObject("serverTimeAnchor")?.let { a ->
                     ServerTimeAnchor(
                         serverEpochMs = a.optLong("serverEpochMs", 0L),
@@ -815,6 +834,17 @@ object Whitelist {
         // they are the resolved default (above) — blanket-whitelisting
         // every messaging app would open a chat bypass.
         return false
+    }
+
+    /** Custom-lock whitelist: emergency path ONLY — dialer, default
+     *  SMS (OTP), OEM safety (call/alarm UI). User whitelist apps and
+     *  emergency-contact apps do NOT open during a custom lock. */
+    fun isCustomLockWhitelisted(context: Context, pkg: String): Boolean {
+        if (pkg == context.packageName) return true
+        if (pkg == "com.android.systemui") return true
+        if (OemSafetyPackages.isSafetyPackage(pkg)) return true
+        refreshResolves(context)
+        return pkg == cachedSms || pkg == cachedDialer
     }
 
     /** System packages whose call/alarm category is trusted (OS-12). */

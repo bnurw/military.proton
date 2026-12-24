@@ -242,6 +242,11 @@ class MainActivity : FlutterActivity() {
                             call.argument<String>("json").orEmpty()))
                     "loadUsageHistory" -> result.success(
                         PolicyStore.loadBlob(this, "usage_history"))
+                    "saveCustomLock" -> result.success(
+                        PolicyStore.saveBlob(this, "custom_lock",
+                            call.argument<String>("json").orEmpty()))
+                    "loadCustomLock" -> result.success(
+                        PolicyStore.loadBlob(this, "custom_lock"))
                     "saveDeviceId" -> result.success(
                         PolicyStore.saveBlob(this, "device_id",
                             call.argument<String>("json").orEmpty()))

@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -57,8 +59,40 @@ class ShieldActivity : Activity() {
                 30f, "#111111", bold = true,
             )
         )
-        val anchor = policy?.anchorName.orEmpty()
-        if (anchor.isNotBlank()) root.addView(text("Next anchor: $anchor", 16f, "#5C5C58"))
+        // Period label, never a prayer/anchor name (Nur).
+        val customLock = policy?.customLockActive(this) == true
+        root.addView(
+            text(
+                if (customLock) "Custom lock"
+                else "${dayPartLabel(policy)} lock",
+                16f, "#5C5C58",
+            )
+        )
+        if (customLock && policy != null) {
+            val countdown = text("", 34f, "#111111", bold = true)
+            root.addView(countdown)
+            val handler = Handler(Looper.getMainLooper())
+            val tick = object : Runnable {
+                override fun run() {
+                    val remaining = policy.customLockRemainingMs(
+                        this@ShieldActivity,
+                    )
+                    if (remaining <= 0L) {
+                        countdown.text = "Lock ended"
+                        return
+                    }
+                    val totalSeconds = remaining / 1000
+                    countdown.text = String.format(
+                        "%02d:%02d:%02d",
+                        totalSeconds / 3600,
+                        (totalSeconds % 3600) / 60,
+                        totalSeconds % 60,
+                    )
+                    handler.postDelayed(this, 1000L)
+                }
+            }
+            handler.post(tick)
+        }
         root.addView(
             text(
                 when {
@@ -74,23 +108,18 @@ class ShieldActivity : Activity() {
             textSize = 16f
             setOnClickListener { goHome() }
         })
-        // Emergency shortcut: dialer is always whitelisted.
+        // Emergency contacts first, then dialer (always whitelisted).
+        policy?.emergencyContacts?.forEach { contact ->
+            root.addView(Button(this).apply {
+                text = "Emergency call: ${contact.phone}"
+                textSize = 16f
+                setOnClickListener { openDialer(contact.phone) }
+            })
+        }
         root.addView(Button(this).apply {
             text = "Emergency call"
             textSize = 16f
-            setOnClickListener {
-                try {
-                    stopLockTask()
-                } catch (_: Exception) {
-                    // Was not in lock task.
-                }
-                startActivity(
-                    Intent(Intent.ACTION_DIAL).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                    }
-                )
-                finish()
-            }
+            setOnClickListener { openDialer(null) }
         })
         setContentView(root)
     }
@@ -129,6 +158,34 @@ class ShieldActivity : Activity() {
     override fun onBackPressed() {
         // Back must not reveal the blocked app underneath.
         goHome()
+    }
+
+    private fun openDialer(phone: String?) {
+        try {
+            stopLockTask()
+        } catch (_: Exception) {
+            // Was not in lock task.
+        }
+        startActivity(
+            Intent(
+                Intent.ACTION_DIAL,
+                phone?.let { android.net.Uri.parse("tel:$it") },
+            ).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+        )
+        finish()
+    }
+
+    private fun dayPartLabel(policy: Policy?): String {
+        val nowMs = policy?.effectiveNowMs(this)
+            ?: System.currentTimeMillis()
+        val calendar = contractCalendar(policy?.timezoneId ?: "", nowMs)
+        val hour = calendar.get(java.util.Calendar.HOUR_OF_DAY)
+        return when (hour) {
+            in 5..11 -> "Morning"
+            in 12..16 -> "Afternoon"
+            in 17..20 -> "Evening"
+            else -> "Night"
+        }
     }
 
     private fun goHome() {

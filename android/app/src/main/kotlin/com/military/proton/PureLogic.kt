@@ -559,6 +559,16 @@ fun policyWeakeningViolations(old: Policy, new: Policy): List<String> {
     ) {
         violations += "contract end beyond start plus 90 days"
     }
+    // Custom lock tighten-only: while the old lock is still running
+    // (judged on the candidate anchor time), its end may only move
+    // later — never shorten or cancel.
+    val anchorNow = new.serverTimeAnchor
+        ?.takeIf { it.isValid }?.serverEpochMs ?: 0L
+    if (old.customLockEndEpochMs > anchorNow &&
+        new.customLockEndEpochMs < old.customLockEndEpochMs
+    ) {
+        violations += "custom lock shortened or cancelled"
+    }
     if (new.strictness < old.strictness) {
         violations += "strictness lowered"
     }

@@ -35,11 +35,18 @@ class NotificationBlockerService : NotificationListenerService() {
             pkg = pkg,
             category = sbn.notification?.category,
             isOngoing = sbn.isOngoing,
-            isWhitelisted = Whitelist.isWhitelisted(this, policy, pkg),
+            // Custom lock: only emergency-path packages keep
+            // notifications (call/alarm/OTP); user whitelist silent.
+            isWhitelisted = if (policy.customLockActive(this)) {
+                Whitelist.isCustomLockWhitelisted(this, pkg)
+            } else {
+                Whitelist.isWhitelisted(this, policy, pkg)
+            },
             isSystemPackage = Whitelist.isTrustedCategoryPackage(this, pkg),
             isBlockedOrGaming = pkg in policy.blockedPackages ||
                 pkg in policy.gamingPackages,
-            suppressAllWindow = policy.activeLockedWindow(this) != null,
+            suppressAllWindow = policy.activeLockedWindow(this) != null ||
+                policy.customLockActive(this),
             notificationWindow = policy.inNotificationBlockWindow(this),
         )
         if (!suppress) return

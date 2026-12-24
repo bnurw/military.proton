@@ -108,6 +108,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
 
   DisciplineContract? _contract;
   bool _loading = true;
+  int _customLockEndEpochMs = 0;
   bool _onboardingFinished = true;
   int _tab = 0;
   List<DayRecord> _records = <DayRecord>[];
@@ -249,6 +250,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
       contract = null;
     }
     _records = await _store.loadDayRecords();
+    _customLockEndEpochMs = await _store.loadCustomLockEnd();
     await _backend.loadPersistedQueue();
     _backend.deviceId = await _store.deviceId();
     final ({bool signedPolicyPresent, bool restoreRequired}) policyState =
@@ -916,6 +918,23 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         timeTrusted: _authoritativeTime.isTrusted,
         serverVerified: _authoritativeTime.hasAttestation,
         today: _contractLocalNow,
+        customLockEndEpochMs: _customLockEndEpochMs,
+        onStartCustomLock: (int minutes) async {
+          final int end = await _store.startCustomLock(minutes);
+          if (mounted) {
+            setState(() => _customLockEndEpochMs = end);
+          }
+          try {
+            await _platform.syncPolicy(
+              contract,
+              serverTimeAnchor: _authoritativeTime.serverTimeAnchor,
+            );
+          } on ContractStoreException {
+            // Shield still engages on next sync; overlay holds in-app.
+          }
+          auditLog.record(AuditCategory.contract, 'custom_lock_started');
+          return end;
+        },
         onOpenLockOverlay: (String label, Duration remaining) {
           Navigator.of(context).push(
             MaterialPageRoute<void>(

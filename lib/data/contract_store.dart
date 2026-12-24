@@ -62,6 +62,11 @@ class ContractStoreException implements Exception {
 /// overwrite a signed contract with a weaker one: [savePolicy] is only
 /// called by the app after ratchet validation, and [clearDraftOnly]
 /// refuses (natively) to touch a signed policy.
+/// Shared custom-lock end (epoch ms), loaded once at startup and
+/// kept in every policy projection so a re-sync never drops an
+/// active custom lock. Tighten-only: only ever moves later.
+int customLockEndEpochMsCache = 0;
+
 class ContractStore {
   /// Creates a store, optionally with an injected [channel] for tests.
   ContractStore({MethodChannel? channel})
@@ -85,9 +90,42 @@ class ContractStore {
           contract,
           signed: true,
           serverTimeAnchor: serverTimeAnchor,
+          customLockEndEpochMs: customLockEndEpochMsCache,
         ),
       ),
     });
+  }
+
+  /// Loads the persisted custom-lock end into the shared cache.
+  Future<int> loadCustomLockEnd() async {
+    try {
+      final String? stored = await _invoke<String>(PolicyMethod.loadCustomLock);
+      final int end = int.tryParse(stored ?? '') ?? 0;
+      if (end > customLockEndEpochMsCache) {
+        customLockEndEpochMsCache = end;
+      }
+    } on ContractStoreException {
+      // Cache/memory fallback stands.
+    }
+    return customLockEndEpochMsCache;
+  }
+
+  /// Starts (or extends) a custom lock. Tighten-only: the end only
+  /// ever moves later; there is no cancel or shorten path.
+  Future<int> startCustomLock(int durationMinutes) async {
+    final int end =
+        DateTime.now().millisecondsSinceEpoch + durationMinutes * 60000;
+    if (end > customLockEndEpochMsCache) {
+      customLockEndEpochMsCache = end;
+      try {
+        await _invoke<void>(PolicyMethod.saveCustomLock, <String, Object?>{
+          'json': '$end',
+        });
+      } on ContractStoreException {
+        // Native policy projection below still carries the end.
+      }
+    }
+    return customLockEndEpochMsCache;
   }
 
   /// Persists an unsigned onboarding [draft] so setup survives process
@@ -742,6 +780,7 @@ class BlockerPlatform {
           contract,
           signed: true,
           serverTimeAnchor: serverTimeAnchor,
+          customLockEndEpochMs: customLockEndEpochMsCache,
         ),
       ),
     });

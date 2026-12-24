@@ -124,6 +124,13 @@ abstract final class PolicyMethod {
   /// Load daily usage-history JSON, or null.
   static const String loadUsageHistory = 'loadUsageHistory';
 
+  /// Persist custom-lock end epoch ms (encrypted native blob).
+  /// Tighten-only: a later end replaces an earlier one, never reverse.
+  static const String saveCustomLock = 'saveCustomLock';
+
+  /// Load custom-lock end epoch ms, or null.
+  static const String loadCustomLock = 'loadCustomLock';
+
   /// Persist the device fingerprint id (BE-03 counterpart).
   static const String saveDeviceId = 'saveDeviceId';
 

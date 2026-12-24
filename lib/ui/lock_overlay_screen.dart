@@ -34,7 +34,7 @@ class LockOverlayScreen extends StatefulWidget {
   /// Native bridge (dialer shortcut).
   final BlockerPlatform platform;
 
-  /// Active anchor / deep-work label, e.g. `Fajr` or `Deep work`.
+  /// Active lock label, e.g. `Morning lock`, `Deep work`, `Custom lock`.
   final String activeLabel;
 
   /// Remaining locked time at build; ticks down locally each second.
