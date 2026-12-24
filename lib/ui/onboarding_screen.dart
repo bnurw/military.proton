@@ -1344,17 +1344,32 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   setState(() => _notificationWindows[i] = window);
                 },
               ),
-              TextButton(
+              TextButton.icon(
                 onPressed: () {
                   setState(() => _notificationWindows.removeAt(i));
                 },
-                child: const Text('Remove window (before signing only)'),
+                icon: const Icon(Icons.delete_outline, size: 18),
+                label: const Text('Remove'),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.danger,
+                ),
               ),
             ],
             const SizedBox(height: AppSpacing.md),
             SecondaryButton(
               label: 'Add notification window',
               onPressed: () {
+                final bool duplicate = _notificationWindows.any(
+                  (BlockWindow w) =>
+                      w.startMinute == 13 * 60 && w.endMinute == 15 * 60,
+                );
+                if (duplicate) {
+                  _showError(
+                    'This window is already added. Change its time '
+                    'first, then add another.',
+                  );
+                  return;
+                }
                 setState(() {
                   _notificationWindows.add(
                     BlockWindow(
