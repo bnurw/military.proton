@@ -222,9 +222,7 @@ class _TodayScreenState extends State<TodayScreen> {
                   child: const SizedBox(
                     width: 44,
                     height: 44,
-                    child: Center(
-                      child: CustomIcon(CustomIconName.info, size: 22),
-                    ),
+                    child: Center(child: CustomIcon(CustomIconName.info)),
                   ),
                 ),
               ),
@@ -255,7 +253,7 @@ class _TodayScreenState extends State<TodayScreen> {
           const SizedBox(height: AppSpacing.lg),
           Row(
             children: <Widget>[
-              const CustomIcon(CustomIconName.lock, size: 22),
+              const CustomIcon(CustomIconName.lock),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
@@ -434,48 +432,32 @@ class _TodayScreenState extends State<TodayScreen> {
 /// Slim flat warning: red lock symbol + short text + hairline.
 /// No red card wall (Nur).
 class _WarningRow extends StatelessWidget {
-  const _WarningRow({required this.text, this.onTap});
+  const _WarningRow({required this.text});
 
   final String text;
-  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-        decoration: const BoxDecoration(
-          border: Border(
-            bottom: BorderSide(color: AppColors.border, width: 0.7),
+    return Container(
+      constraints: const BoxConstraints(minHeight: 48),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.border, width: 0.7)),
+      ),
+      child: Row(
+        children: <Widget>[
+          const CustomIcon(CustomIconName.lock, color: AppColors.danger),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              text,
+              style: AppType.bodySecondary.copyWith(
+                color: AppColors.danger,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
-        ),
-        child: Row(
-          children: <Widget>[
-            const CustomIcon(
-              CustomIconName.lock,
-              size: 22,
-              color: AppColors.danger,
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Text(
-                text,
-                style: AppType.bodySecondary.copyWith(
-                  color: AppColors.danger,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            if (onTap != null)
-              const CustomIcon(
-                CustomIconName.chevronRight,
-                size: 20,
-                color: AppColors.textMuted,
-              ),
-          ],
-        ),
+        ],
       ),
     );
   }

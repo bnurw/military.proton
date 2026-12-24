@@ -82,8 +82,8 @@ class _ContractScreenState extends State<ContractScreen> {
       last = segments[segments.length - 2];
     }
     final String spaced = last
-        .replaceAll(RegExp(r'[_-]+'), ' ')
-        .replaceAllMapped(RegExp(r'(?<=[a-z0-9])(?=[A-Z])'), (Match _) => ' ')
+        .replaceAll(RegExp('[_-]+'), ' ')
+        .replaceAllMapped(RegExp('(?<=[a-z0-9])(?=[A-Z])'), (Match _) => ' ')
         .trim();
     if (spaced.isEmpty) return 'Unknown app';
     return spaced

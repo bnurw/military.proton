@@ -1507,11 +1507,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         faithMode: _faithMode,
         goal: 'Preview',
         startDate: DateTime.utc(now.year, now.month, now.day),
-        blockedApps: const <String>[],
+        blockedApps: const <String>{},
         gamingLimitMinutes: 0,
-        gamingApps: const <String>[],
-        whitelistApps: const <String>[],
-        gamingWeeklyLimitMinutes: 0,
+        gamingApps: const <String>{},
+        whitelistApps: const <String>{},
         blockShortVideo: false,
         notificationBlockWindows: const <BlockWindow>[],
         deepWorkBlocks: <DeepWorkBlock>[
@@ -1936,7 +1935,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                       child: Center(
                                         child: CustomIcon(
                                           CustomIconName.arrowLeft,
-                                          size: 22,
                                         ),
                                       ),
                                     ),
@@ -2346,7 +2344,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   List<Widget> _notificationSection() {
     return <Widget>[
-      const Text(
+      Text(
         'In these times notifications stay silent. Emergency, '
         'alarm and bank codes always come through. After signing '
         'you can only make silent time longer. '
@@ -2388,7 +2386,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   child: Material(
                     color: AppColors.danger,
                     shape: const CircleBorder(),
-                    elevation: 0,
                     child: InkWell(
                       customBorder: const CircleBorder(),
                       onTap: () {
@@ -2424,7 +2421,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 );
                 return;
               }
-              const BlockWindow candidate = BlockWindow(
+              final BlockWindow candidate = BlockWindow(
                 startMinute: 13 * 60,
                 endMinute: 15 * 60,
                 label: 'Focus',
@@ -2548,7 +2545,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ),
       const SizedBox(height: AppSpacing.lg),
       FixedSelectGrid(
-        columns: 2,
         labels: <String>[
           for (int level = 1; level <= 5; level++)
             '$level, ${strictnessLabel(level)}',

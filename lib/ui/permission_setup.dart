@@ -229,25 +229,6 @@ class _PermissionSetupState extends State<PermissionSetup>
     }
   }
 
-  Future<void> _request(_PermissionStep step) async {
-    setState(() {
-      _busy = true;
-      _checking.add(step.label);
-    });
-    try {
-      await step.request(widget.platform);
-    } on ContractStoreException catch (error) {
-      if (mounted) {
-        showAppMessage(context, error.message);
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _busy = false);
-      }
-    }
-    await _refresh();
-  }
-
   Future<void> _presentPicker(String purpose) async {
     setState(() => _busy = true);
     try {
@@ -623,7 +604,7 @@ class _PermissionDetailPageState extends State<_PermissionDetailPage>
                         width: 44,
                         height: 44,
                         child: Center(
-                          child: CustomIcon(CustomIconName.arrowLeft, size: 22),
+                          child: CustomIcon(CustomIconName.arrowLeft),
                         ),
                       ),
                     ),

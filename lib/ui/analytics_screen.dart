@@ -104,7 +104,7 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
     // System usage log (last 50 days) wins over stored snapshots;
     // snapshot recording stays as fallback (iOS / no log).
     final List<UsageHistoryDay> systemDays = await widget.platform
-        .getUsageHistoryDays(days: 50);
+        .getUsageHistoryDays();
     final List<UsageHistoryDay> history = systemDays.isNotEmpty
         ? await widget.store.mergeSystemUsageHistory(systemDays)
         : entries.isEmpty
@@ -142,8 +142,8 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
       last = segments[segments.length - 2];
     }
     final String spaced = last
-        .replaceAll(RegExp(r'[_-]+'), ' ')
-        .replaceAllMapped(RegExp(r'(?<=[a-z0-9])(?=[A-Z])'), (Match _) => ' ')
+        .replaceAll(RegExp('[_-]+'), ' ')
+        .replaceAllMapped(RegExp('(?<=[a-z0-9])(?=[A-Z])'), (Match _) => ' ')
         .trim();
     if (spaced.isEmpty) return 'Unknown app';
     return spaced
@@ -863,9 +863,7 @@ class _AppUsagePageState extends State<_AppUsagePage> {
                   child: const SizedBox(
                     width: 44,
                     height: 44,
-                    child: Center(
-                      child: CustomIcon(CustomIconName.arrowLeft, size: 22),
-                    ),
+                    child: Center(child: CustomIcon(CustomIconName.arrowLeft)),
                   ),
                 ),
               ),

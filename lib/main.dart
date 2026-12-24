@@ -1010,7 +1010,6 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
                       children: <Widget>[
                         const CustomIcon(
                           CustomIconName.lock,
-                          size: 22,
                           color: AppColors.danger,
                         ),
                         const SizedBox(width: AppSpacing.sm),

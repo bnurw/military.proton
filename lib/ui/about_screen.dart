@@ -269,10 +269,7 @@ class _AboutScreenState extends State<AboutScreen> {
                               width: 44,
                               height: 44,
                               child: Center(
-                                child: CustomIcon(
-                                  CustomIconName.arrowLeft,
-                                  size: 22,
-                                ),
+                                child: CustomIcon(CustomIconName.arrowLeft),
                               ),
                             ),
                           ),
