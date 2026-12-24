@@ -683,6 +683,24 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       widget.studyModeEndEpochMs,
     );
 
+    // Next scheduled lock start (required-anchor windows and
+    // deep-work blocks), for the forecast at the top of Today.
+    final List<int> lockStarts = <int>[
+      for (final Anchor anchor in schedule.anchors)
+        if (anchor.isRequired) anchor.absoluteStartMinute,
+      for (final PlacedDeepWork block in placed) block.absoluteStartMinute,
+    ]..sort();
+    int? nextLockStart;
+    for (final int lockStart in lockStarts) {
+      if (lockStart > nowMinute) {
+        nextLockStart = lockStart;
+        break;
+      }
+    }
+    nextLockStart ??= lockStarts.isEmpty
+        ? null
+        : lockStarts.first + minutesPerDay;
+
     // The dashboard does not arrive already complete (Nur): rows
     // rise in ledger order, numerals count up, rules fill — one
     // disciplined pass under a second, no bounce, no confetti.
@@ -731,35 +749,6 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           ),
         ],
       ),
-      const SizedBox(height: AppSpacing.sm),
-      const Text(
-        'Your goal',
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: AppColors.textSecondary,
-        ),
-      ),
-      const SizedBox(height: 2),
-      Text(
-        contract.goal,
-        style: AppType.body.copyWith(fontWeight: FontWeight.w600),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
-      const SizedBox(height: 2),
-      Text(
-        'Faith mode: ${contract.faithMode.label}. '
-        'Strictness: ${contract.strictness}. '
-        'Time: ${widget.serverVerified ? 'verified' : 'this phone'}.',
-        style: AppType.caption.copyWith(
-          fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-        ),
-      ),
-      if (widget.timeWarning != null) ...<Widget>[
-        const SizedBox(height: AppSpacing.md),
-        _WarningRow(text: widget.timeWarning!),
-      ],
       if (lockedNow) ...<Widget>[
         const SectionHeader(
           'Locked now',
@@ -790,56 +779,65 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           ),
         ],
       ],
-      if (widget.onStartCustomLock != null || widget.onStartStudyMode != null)
-        const SectionHeader(
-          'Start now',
-          icon: CustomIconName.timer,
-          subtitle: 'Start a lock or a study session. Tap a row.',
+      if (!lockedNow) ...<Widget>[
+        SectionHeader(
+          lockState.locked ? 'Locked now' : 'Next lock',
+          icon: lockState.locked
+              ? CustomIconName.lock
+              : CustomIconName.lockOpen,
+          subtitle: lockState.locked
+              ? 'Blocked apps cannot open until this lock ends.'
+              : 'Your next lock is coming. Plan around it.',
         ),
-      if (widget.onStartCustomLock != null) ...<Widget>[
-        SettingsRow(
-          icon: CustomIconName.lock,
-          title: 'Custom lock',
-          actionLabel: _customLockRemaining > Duration.zero ? 'View' : 'Start',
-          last: widget.onStartStudyMode == null,
-          subtitle: _customLockRemaining > Duration.zero
-              ? 'Locked until '
-                    '${formatMinute12(customLockEnd.hour * 60 + customLockEnd.minute)}, '
-                    '${_customLockRemaining.inMinutes + 1} min left. '
-                    'Emergency calls only.'
-              : 'Lock everything except emergency calls',
-          onTap: _openCustomLock,
+        Text(
+          lockState.subtitle,
+          style: AppType.body.copyWith(fontWeight: FontWeight.w600),
         ),
+        if (!lockState.locked && nextLockStart != null) ...<Widget>[
+          const SizedBox(height: AppSpacing.sm),
+          CountdownText(
+            remaining: _untilMinute(nextLockStart % minutesPerDay),
+            label: 'Time until the next lock',
+          ),
+        ],
+        if (_customLockRemaining > Duration.zero) ...<Widget>[
+          const SizedBox(height: AppSpacing.sm),
+          CountdownText(
+            remaining: _customLockRemaining,
+            label: 'Time left in this lock',
+          ),
+        ],
       ],
-      if (widget.onStartStudyMode != null) ...<Widget>[
-        SettingsRow(
-          icon: CustomIconName.timer,
-          title: 'Study mode',
-          actionLabel: _studyRemaining > Duration.zero ? 'Manage' : 'Start',
-          last: true,
-          subtitle: _studyRemaining > Duration.zero
-              ? 'YouTube study until '
-                    '${formatMinute12(studyEnd.hour * 60 + studyEnd.minute)}, '
-                    '${_studyRemaining.inMinutes + 1} min left. '
-                    'Shorts and feed scrolling stay blocked.'
-              : 'Watch YouTube lessons. Shorts and scrolling '
-                    'stay blocked.',
-          onTap: _openStudyMode,
+      if (next != null) ...<Widget>[
+        const SectionHeader(
+          'Next anchor',
+          icon: CustomIconName.clock,
+          subtitle: 'Your next fixed time. It does not move.',
+        ),
+        RuleRow(
+          label: 'Anchor',
+          value: next.name,
+          note: 'Mark it done in the checklist below when its time comes.',
+        ),
+        RuleRow(
+          label: 'Time',
+          value: nextAnchorTomorrow
+              ? '${next.timeLabel} tomorrow'
+              : next.timeLabel,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        CountdownText(
+          remaining: _untilMinute(next.minuteOfDay),
+          label:
+              'Time until ${next.name}'
+              '${nextAnchorTomorrow ? ' tomorrow' : ''}',
         ),
       ],
       const SectionHeader(
-        'Right now',
-        icon: CustomIconName.clock,
+        'Notifications',
+        icon: CustomIconName.bellOff,
         subtitle:
-            'Live state on this phone. Tap a row to open the tab '
-            'that owns it.',
-      ),
-      _LiveRow(
-        icon: lockState.locked ? CustomIconName.lock : CustomIconName.lockOpen,
-        title: 'Lock state',
-        subtitle: lockState.subtitle,
-        onTap: widget.onOpenLocked,
-        destination: 'Locked',
+            'When the phone stays silent. Emergency always comes through.',
       ),
       _LiveRow(
         icon: silentUntil != null || contract.allDayNotificationBlock
@@ -854,59 +852,105 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         onTap: widget.onOpenLocked,
         destination: 'Locked',
       ),
-      _LiveRow(
-        icon: CustomIconName.bell,
-        title: 'Notification inbox',
-        subtitle:
-            'Notifications kept silent wait here. Check them in '
-            'free time, star the ones to keep.',
-        destination: 'Open',
-        onTap: widget.platform == null
-            ? null
-            : () {
-                Navigator.of(context).push<void>(
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        NotificationInboxScreen(platform: widget.platform!),
-                  ),
-                );
-              },
-      ),
-      _LiveRow(
+      const SectionHeader(
+        'Non-negotiables today',
         icon: CustomIconName.shieldCheck,
-        title: 'Permissions',
-        subtitle: permissions.subtitle,
-        danger: permissions.danger,
-        onTap: widget.onOpenBlocker,
-        destination: 'Blocker',
+        subtitle:
+            'Tap the black Done button when you finish an item. '
+            'Done cannot be undone.',
       ),
-      if (gaming.usedToday == null)
-        _LiveRow(
-          icon: CustomIconName.gamepad,
-          title: 'Gaming today',
-          subtitle: gaming.subtitle,
-          danger: gaming.danger,
-          onTap: gaming.onTap,
-          destination: gaming.destination,
-          last: true,
-        )
+      if (checklistIds.isEmpty)
+        const Text('Nothing scheduled today.', style: AppType.bodySecondary)
       else
         _CountUpFraction(
-          builder: (double t) => _LiveRow(
-            icon: CustomIconName.gamepad,
-            title: 'Gaming today',
-            subtitle: _gamingSubtitle(
-              contract,
-              usedToday: (gaming.usedToday! * t).round(),
-              usedWeek: (gaming.usedWeek! * t).round(),
-              capReached: gaming.capReached,
-            ),
-            danger: gaming.danger,
-            onTap: gaming.onTap,
-            destination: gaming.destination,
-            last: true,
-          ),
+          builder: (double t) {
+            final int doneShown = (checklistDone * t).round();
+            final int requiredDone = requiredIds.length - requiredLeft;
+            final int leftShown =
+                requiredLeft + requiredDone - (requiredDone * t).round();
+            return Text(
+              '$doneShown of ${checklistIds.length} done today. '
+              '${leftShown == 0 ? 'All required items done.' : '$leftShown required still to do.'}',
+              style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+            );
+          },
         ),
+      if (checklistIds.isNotEmpty) ...<Widget>[
+        const SizedBox(height: AppSpacing.sm),
+        _AnimatedRule(fraction: checklistDone / checklistIds.length),
+        const SizedBox(height: AppSpacing.sm),
+      ],
+      for (final Anchor anchor in schedule.anchors)
+        _ChecklistRow(
+          timeLabel: anchor.timeLabel,
+          label: anchor.name,
+          note: anchor.note,
+          completed: widget.completedAnchorIds.contains(anchor.id),
+          gate: anchorCompletionGate(
+            anchorMinute: anchor.minuteOfDay,
+            nowMinute: nowMinute,
+            timeTrusted: widget.timeTrusted,
+          ),
+          onComplete: () => widget.onCompleteAnchor(anchor.id),
+        ),
+      for (final PlacedDeepWork block in placed)
+        _ChecklistRow(
+          timeLabel: formatMinute12(block.startMinute),
+          label: block.label,
+          note:
+              'Deep work, ${formatDurationMinutes(block.durationMinutes)}, '
+              'anchored, cannot move',
+          completed: widget.completedAnchorIds.contains(
+            'deep_work:${block.label}',
+          ),
+          gate: deepWorkCompletionGate(
+            startMinute: block.startMinute,
+            endMinute: block.endMinute,
+            nowMinute: nowMinute,
+            timeTrusted: widget.timeTrusted,
+          ),
+          onComplete: () {
+            widget.onCompleteAnchor('deep_work:${block.label}');
+          },
+        ),
+      if (schedule.flags.isNotEmpty) ...<Widget>[
+        const SizedBox(height: AppSpacing.md),
+        Text(
+          schedule.flags
+              .map((String flag) => flag.replaceAll('_', ' '))
+              .join(', '),
+          style: AppType.caption,
+        ),
+      ],
+      const SizedBox(height: AppSpacing.sm),
+      const Text(
+        'Your goal',
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: AppColors.textSecondary,
+        ),
+      ),
+      const SizedBox(height: 2),
+      Text(
+        contract.goal,
+        style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      const SizedBox(height: 2),
+      Text(
+        'Faith mode: ${contract.faithMode.label}. '
+        'Strictness: ${contract.strictness}. '
+        'Time: ${widget.serverVerified ? 'verified' : 'this phone'}.',
+        style: AppType.caption.copyWith(
+          fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+        ),
+      ),
+      if (widget.timeWarning != null) ...<Widget>[
+        const SizedBox(height: AppSpacing.md),
+        _WarningRow(text: widget.timeWarning!),
+      ],
       const SectionHeader(
         'Your 90 days',
         icon: CustomIconName.flag,
@@ -1057,31 +1101,6 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           label: 'Time left, until ${formatMinute12(activeDeepWork.endMinute)}',
         ),
       ],
-      if (next != null) ...<Widget>[
-        const SectionHeader(
-          'Next anchor',
-          icon: CustomIconName.clock,
-          subtitle: 'Your next fixed time. It does not move.',
-        ),
-        RuleRow(
-          label: 'Anchor',
-          value: next.name,
-          note: 'Mark it done in the checklist below when its time comes.',
-        ),
-        RuleRow(
-          label: 'Time',
-          value: nextAnchorTomorrow
-              ? '${next.timeLabel} tomorrow'
-              : next.timeLabel,
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        CountdownText(
-          remaining: _untilMinute(next.minuteOfDay),
-          label:
-              'Time until ${next.name}'
-              '${nextAnchorTomorrow ? ' tomorrow' : ''}',
-        ),
-      ],
       if (activeDeepWork == null) ...<Widget>[
         const SectionHeader(
           'Deep work',
@@ -1111,75 +1130,65 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         ),
       ],
       const SectionHeader(
-        'Non-negotiables today',
-        icon: CustomIconName.shieldCheck,
+        'Right now',
+        icon: CustomIconName.clock,
         subtitle:
-            'Tap the black Done button when you finish an item. '
-            'Done cannot be undone.',
+            'Live state on this phone. Tap a row to open the tab '
+            'that owns it.',
       ),
-      if (checklistIds.isEmpty)
-        const Text('Nothing scheduled today.', style: AppType.bodySecondary)
+      _LiveRow(
+        icon: CustomIconName.bell,
+        title: 'Notification inbox',
+        subtitle:
+            'Notifications kept silent wait here. Check them in '
+            'free time, star the ones to keep.',
+        destination: 'Open',
+        onTap: widget.platform == null
+            ? null
+            : () {
+                Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        NotificationInboxScreen(platform: widget.platform!),
+                  ),
+                );
+              },
+      ),
+      _LiveRow(
+        icon: CustomIconName.shieldCheck,
+        title: 'Permissions',
+        subtitle: permissions.subtitle,
+        danger: permissions.danger,
+        onTap: widget.onOpenBlocker,
+        destination: 'Blocker',
+      ),
+      if (gaming.usedToday == null)
+        _LiveRow(
+          icon: CustomIconName.gamepad,
+          title: 'Gaming today',
+          subtitle: gaming.subtitle,
+          danger: gaming.danger,
+          onTap: gaming.onTap,
+          destination: gaming.destination,
+          last: true,
+        )
       else
         _CountUpFraction(
-          builder: (double t) {
-            final int doneShown = (checklistDone * t).round();
-            final int requiredDone = requiredIds.length - requiredLeft;
-            final int leftShown =
-                requiredLeft + requiredDone - (requiredDone * t).round();
-            return Text(
-              '$doneShown of ${checklistIds.length} done today. '
-              '${leftShown == 0 ? 'All required items done.' : '$leftShown required still to do.'}',
-              style: AppType.body.copyWith(fontWeight: FontWeight.w600),
-            );
-          },
-        ),
-      if (checklistIds.isNotEmpty) ...<Widget>[
-        const SizedBox(height: AppSpacing.sm),
-        _AnimatedRule(fraction: checklistDone / checklistIds.length),
-        const SizedBox(height: AppSpacing.sm),
-      ],
-      for (final Anchor anchor in schedule.anchors)
-        _ChecklistRow(
-          timeLabel: anchor.timeLabel,
-          label: anchor.name,
-          note: anchor.note,
-          completed: widget.completedAnchorIds.contains(anchor.id),
-          gate: anchorCompletionGate(
-            anchorMinute: anchor.minuteOfDay,
-            nowMinute: nowMinute,
-            timeTrusted: widget.timeTrusted,
+          builder: (double t) => _LiveRow(
+            icon: CustomIconName.gamepad,
+            title: 'Gaming today',
+            subtitle: _gamingSubtitle(
+              contract,
+              usedToday: (gaming.usedToday! * t).round(),
+              usedWeek: (gaming.usedWeek! * t).round(),
+              capReached: gaming.capReached,
+            ),
+            danger: gaming.danger,
+            onTap: gaming.onTap,
+            destination: gaming.destination,
+            last: true,
           ),
-          onComplete: () => widget.onCompleteAnchor(anchor.id),
         ),
-      for (final PlacedDeepWork block in placed)
-        _ChecklistRow(
-          timeLabel: formatMinute12(block.startMinute),
-          label: block.label,
-          note:
-              'Deep work, ${formatDurationMinutes(block.durationMinutes)}, '
-              'anchored, cannot move',
-          completed: widget.completedAnchorIds.contains(
-            'deep_work:${block.label}',
-          ),
-          gate: deepWorkCompletionGate(
-            startMinute: block.startMinute,
-            endMinute: block.endMinute,
-            nowMinute: nowMinute,
-            timeTrusted: widget.timeTrusted,
-          ),
-          onComplete: () {
-            widget.onCompleteAnchor('deep_work:${block.label}');
-          },
-        ),
-      if (schedule.flags.isNotEmpty) ...<Widget>[
-        const SizedBox(height: AppSpacing.md),
-        Text(
-          schedule.flags
-              .map((String flag) => flag.replaceAll('_', ' '))
-              .join(', '),
-          style: AppType.caption,
-        ),
-      ],
       const SectionHeader(
         'Restrictions in force',
         icon: CustomIconName.lock,
@@ -1224,6 +1233,43 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         note: 'Notifications stay silent in your silent windows.',
         onTap: widget.onOpenLocked,
       ),
+      if (widget.onStartCustomLock != null || widget.onStartStudyMode != null)
+        const SectionHeader(
+          'Start now',
+          icon: CustomIconName.timer,
+          subtitle: 'Start a lock or a study session. Tap a row.',
+        ),
+      if (widget.onStartCustomLock != null) ...<Widget>[
+        SettingsRow(
+          icon: CustomIconName.lock,
+          title: 'Custom lock',
+          actionLabel: _customLockRemaining > Duration.zero ? 'View' : 'Start',
+          last: widget.onStartStudyMode == null,
+          subtitle: _customLockRemaining > Duration.zero
+              ? 'Locked until '
+                    '${formatMinute12(customLockEnd.hour * 60 + customLockEnd.minute)}, '
+                    '${_customLockRemaining.inMinutes + 1} min left. '
+                    'Emergency calls only.'
+              : 'Lock everything except emergency calls',
+          onTap: _openCustomLock,
+        ),
+      ],
+      if (widget.onStartStudyMode != null) ...<Widget>[
+        SettingsRow(
+          icon: CustomIconName.timer,
+          title: 'Study mode',
+          actionLabel: _studyRemaining > Duration.zero ? 'Manage' : 'Start',
+          last: true,
+          subtitle: _studyRemaining > Duration.zero
+              ? 'YouTube study until '
+                    '${formatMinute12(studyEnd.hour * 60 + studyEnd.minute)}, '
+                    '${_studyRemaining.inMinutes + 1} min left. '
+                    'Shorts and feed scrolling stay blocked.'
+              : 'Watch YouTube lessons. Shorts and scrolling '
+                    'stay blocked.',
+          onTap: _openStudyMode,
+        ),
+      ],
     ];
     return ListView(
       // Same 24px ledger margin as onboarding and detail pages.
