@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.47.7'
+
+jobs:
+  analyze-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter ${{ env.FLUTTER_VERSION }}
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+
+      # The GitHub snapshot push is text-only, so the binary
+      # gradle-wrapper.jar is NOT in the repo. Fetch the official
+      # Gradle 8.14.3 wrapper (matching gradle-wrapper.properties)
+      # when it is missing; a locally committed jar is used as-is.
+      - name: Bootstrap Gradle wrapper (if jar missing)
+        run: |
+          if [ ! -f android/gradle/wrapper/gradle-wrapper.jar ]; then
+            echo "gradle-wrapper.jar missing; downloading official Gradle v8.14.3 wrapper"
+            curl -fsSL -o android/gradle/wrapper/gradle-wrapper.jar \
+              https://raw.githubusercontent.com/gradle/gradle/v8.14.3/gradle/wrapper/gradle-wrapper.jar
+          fi
+          if [ ! -f android/gradlew ]; then
+            curl -fsSL -o android/gradlew \
+              https://raw.githubusercontent.com/gradle/gradle/v8.14.3/gradlew
+          fi
+          chmod +x android/gradlew
+          ls -la android/gradle/wrapper/
+
+      - run: flutter config --jdk-dir="$JAVA_HOME"
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test

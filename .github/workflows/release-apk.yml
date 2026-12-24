@@ -1,0 +1,137 @@
+name: Release APK
+
+# Owner requirement: a release APK built and published from GitHub,
+# the same way Imishong Tunes releases are produced — but ONLY when the
+# owner says so. This workflow therefore triggers ONLY on manual
+# workflow_dispatch or a version tag, NEVER on an ordinary push to main.
+# (CI analyze/test on push lives in ci.yml and builds no APK.)
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: '3.47.7'
+
+jobs:
+  release-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter ${{ env.FLUTTER_VERSION }}
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+
+      # The GitHub snapshot push is text-only, so the binary
+      # gradle-wrapper.jar is NOT in the repo. Fetch the official
+      # Gradle 8.14.3 wrapper (matching gradle-wrapper.properties)
+      # when it is missing; a locally committed jar is used as-is.
+      - name: Bootstrap Gradle wrapper (if jar missing)
+        run: |
+          if [ ! -f android/gradle/wrapper/gradle-wrapper.jar ]; then
+            echo "gradle-wrapper.jar missing; downloading official Gradle v8.14.3 wrapper"
+            curl -fsSL -o android/gradle/wrapper/gradle-wrapper.jar \
+              https://raw.githubusercontent.com/gradle/gradle/v8.14.3/gradle/wrapper/gradle-wrapper.jar
+          fi
+          if [ ! -f android/gradlew ]; then
+            curl -fsSL -o android/gradlew \
+              https://raw.githubusercontent.com/gradle/gradle/v8.14.3/gradlew
+          fi
+          chmod +x android/gradlew
+          ls -la android/gradle/wrapper/
+
+      - run: flutter config --jdk-dir="$JAVA_HOME"
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+      - name: Extract version from pubspec.yaml
+        id: version
+        run: |
+          VERSION=$(awk '/^version:/ { split($2, parts, "+"); print parts[1]; exit }' pubspec.yaml)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Version: $VERSION (run $GITHUB_RUN_NUMBER)"
+
+      # Optional release signing. Same secret names as Imishong Tunes:
+      # KEY_STORE (base64 .jks), KEY_PASSWORD, STORE_PASSWORD, KEY_ALIAS.
+      # If KEY_STORE is absent the build falls back to debug signing
+      # (installable, but not Play-Store eligible) and the release notes say so.
+      - name: Configure release signing (if secrets present)
+        id: signing
+        env:
+          KEY_STORE: ${{ secrets.KEY_STORE }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -z "$KEY_STORE" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "No KEY_STORE secret: building with fallback (debug) signing."
+            exit 0
+          fi
+          echo "$KEY_STORE" | tr -d '[:space:]' | base64 -d > android/release.jks
+          cat > android/key.properties <<EOF
+          storeFile=release.jks
+          storePassword=$STORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build release APKs (split per ABI)
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          flutter build apk --release --split-per-abi \
+            --build-number "$GITHUB_RUN_NUMBER" \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+
+      - name: Rename + verify APKs
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          BUILD_TOOLS=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)
+          mkdir -p dist
+          for ABI in armeabi-v7a arm64-v8a x86_64; do
+            SRC="build/app/outputs/flutter-apk/app-$ABI-release.apk"
+            if [ -f "$SRC" ]; then
+              DEST="dist/military_proton_android_v${VERSION}+${GITHUB_RUN_NUMBER}_${ABI}.apk"
+              cp "$SRC" "$DEST"
+              "$BUILD_TOOLS/apksigner" verify "$DEST"
+              echo "Verified $DEST"
+            fi
+          done
+          ls -la dist
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: military-proton-apks
+          path: dist/*.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}+{1}', steps.version.outputs.version, github.run_number) }}
+          name: Military Proton v${{ steps.version.outputs.version }}+${{ github.run_number }}
+          files: dist/*.apk
+          body: |
+            Military Proton Android release APKs (split per ABI; arm64-v8a fits most phones).
+
+            Signing: ${{ steps.signing.outputs.signed == 'true' && 'release keystore from repository secrets' || 'FALLBACK debug signing — no KEY_STORE secret configured; installable for testing, not Play-Store eligible' }}.
