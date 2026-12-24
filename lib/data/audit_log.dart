@@ -123,7 +123,7 @@ class AuditLog {
   /// because crash reporting must never crash the app.
   Future<void> reportCrash(Object error, StackTrace stackTrace) async {
     recordCrash(error, stackTrace);
-    final String url = BuildConfig.crashReportUrl;
+    const String url = BuildConfig.crashReportUrl;
     if (url.isEmpty) {
       return;
     }

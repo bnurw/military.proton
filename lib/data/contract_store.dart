@@ -566,7 +566,7 @@ class SupabaseRpcClient {
   bool get hasSession => _accessToken.isNotEmpty;
 
   /// Adopts a session access token (after login / restore).
-  void adoptAccessToken(String token) {
+  set accessToken(String token) {
     _accessToken = token;
   }
 
