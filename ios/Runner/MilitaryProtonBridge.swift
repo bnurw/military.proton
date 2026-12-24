@@ -71,7 +71,8 @@ final class MilitaryProtonBridge {
             case "clearTamperEvents":
                 self.defaults?.removeObject(forKey: "tamper_events")
                 result(nil)
-            case "getLocation", "getUsageBreakdown", "getInstalledApps":
+            case "getLocation", "getUsageBreakdown", "getInstalledApps",
+                 "getUsageHistoryDays":
                 // No iOS equivalent is claimed: usage is Apple-opaque.
                 result(call.method == "getLocation" ? nil : [])
             case "requestExactAlarm":

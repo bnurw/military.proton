@@ -32,7 +32,6 @@ import 'foundation/constants.dart';
 import 'foundation/custom_icons.dart';
 import 'foundation/tokens.dart';
 import 'foundation/widgets.dart';
-import 'ui/analytics_screen.dart';
 import 'ui/blocker_screen.dart';
 import 'ui/contract_screen.dart';
 import 'ui/lock_overlay_screen.dart';
@@ -927,13 +926,9 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         records: _records,
         streak: _streak,
         today: _today,
-      ),
-      AnalyticsScreen(
-        contract: contract,
         platform: _platform,
         scorecard: _scorecard(contract),
         store: _store,
-        today: _today,
       ),
       ContractScreen(
         contract: contract,
@@ -971,7 +966,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
                   0,
                 ),
                 child: InkWell(
-                  onTap: () => setState(() => _tab = 4),
+                  onTap: () => setState(() => _tab = 3),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       vertical: AppSpacing.md,
@@ -1020,11 +1015,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         },
         destinations: const <NavigationDestination>[
           NavigationDestination(icon: Icon(Icons.today), label: 'Today'),
-          NavigationDestination(icon: Icon(Icons.grid_view), label: 'Progress'),
-          NavigationDestination(
-            icon: Icon(Icons.bar_chart),
-            label: 'Analytics',
-          ),
+          NavigationDestination(icon: Icon(Icons.grid_view), label: 'Analytics'),
           NavigationDestination(
             icon: Icon(Icons.lock_outline),
             label: 'Locked',

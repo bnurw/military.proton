@@ -72,6 +72,14 @@ abstract final class PolicyMethod {
   /// `[{packageName, minutesToday, minutesWeek, isGaming}]`.
   static const String getUsageBreakdown = 'getUsageBreakdown';
 
+  /// Per-day per-app foreground minutes from the Android system
+  /// usage log (UsageStats), last N days (arg `{days: int}`):
+  /// `[{date: 'yyyy-mm-dd', minutes: {packageName: minutes}}]`,
+  /// oldest first. Real past record even if the app was never
+  /// opened; Android/OEM retention may be shorter than N days.
+  /// Empty on iOS / without usage access.
+  static const String getUsageHistoryDays = 'getUsageHistoryDays';
+
   /// Native tamper events since last clear:
   /// `[{kind, detectedAtEpochMs, detail}]`.
   static const String getTamperEvents = 'getTamperEvents';

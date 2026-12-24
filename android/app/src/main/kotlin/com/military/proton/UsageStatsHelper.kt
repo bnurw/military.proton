@@ -98,6 +98,46 @@ object UsageStatsHelper {
     }
 
     /**
+     * Per-day per-app foreground minutes for the last [days] days
+     * from the Android system usage log (UsageStats) — real past
+     * record even if this app was never opened those days (Nur).
+     * One calendar day at a time in the contract timezone, same
+     * query as today/week. Days with no log are omitted (Android /
+     * OEM retention is limited, often only days-to-weeks), never
+     * invented. Oldest first: [{date, minutes:{package: minutes}}].
+     * Call off the main thread: [days] usage queries.
+     */
+    fun usageHistoryDays(
+        context: Context, policy: Policy?, days: Int,
+    ): List<Map<String, Any>> {
+        if (!hasUsageAccess(context)) return emptyList()
+        val timezoneId = policy?.timezoneId.orEmpty()
+        val now = policy?.effectiveNowMs(context) ?: System.currentTimeMillis()
+        val todayStart = dayStartEpochMs(timezoneId, now)
+        val out = ArrayList<Map<String, Any>>()
+        for (back in (days - 1) downTo 0) {
+            // Calendar arithmetic via dayStart of a probe instant so
+            // DST days stay calendar days, not fixed 24h blocks.
+            val probe = todayStart - back * 86_400_000L
+            val start = dayStartEpochMs(timezoneId, probe)
+            val end = if (back == 0) now
+                else dayStartEpochMs(timezoneId, probe + 86_400_000L)
+            val minutes = foregroundMinutes(context, start, null, end)
+                .filterValues { it > 0 }
+            if (minutes.isEmpty()) continue
+            val cal = contractCalendar(timezoneId, start)
+            val date = java.lang.String.format(
+                java.util.Locale.US, "%04d-%02d-%02d",
+                cal.get(java.util.Calendar.YEAR),
+                cal.get(java.util.Calendar.MONTH) + 1,
+                cal.get(java.util.Calendar.DAY_OF_MONTH),
+            )
+            out.add(mapOf("date" to date, "minutes" to minutes))
+        }
+        return out
+    }
+
+    /**
      * Per-app breakdown for the analytics screen: every app with
      * foreground time today, gaming flagged by policy list OR Android
      * game category, sorted by today's minutes descending.

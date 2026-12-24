@@ -287,6 +287,28 @@ class ContractStore {
     return merged;
   }
 
+  /// Merges system-log days (Android UsageStats) over stored
+  /// snapshots, persists the result, returns full history.
+  Future<List<UsageHistoryDay>> mergeSystemUsageHistory(
+    List<UsageHistoryDay> systemDays,
+  ) async {
+    final List<UsageHistoryDay> merged = mergeUsageHistoryDays(
+      await loadUsageHistory(),
+      systemDays,
+    );
+    _usageHistoryFallback = merged;
+    try {
+      await _invoke<void>(PolicyMethod.saveUsageHistory, <String, Object?>{
+        'json': jsonEncode(
+          merged.map((UsageHistoryDay day) => day.toJson()).toList(),
+        ),
+      });
+    } on ContractStoreException {
+      // Memory fallback kept above.
+    }
+    return merged;
+  }
+
   /// Returns the persisted device fingerprint, generating and
   /// persisting one on first use (BE-03 counterpart). Stable across
   /// restarts; a reinstall mints a new id, which the backend sees as
@@ -627,6 +649,26 @@ class BlockerPlatform {
       ];
     } on ContractStoreException {
       return const <UsageEntry>[];
+    }
+  }
+
+  /// Per-day per-app minutes for the last [days] days from the
+  /// Android system usage log (UsageStats) — real past record even
+  /// if this app was never opened those days. Empty on iOS, without
+  /// usage access, or when the phone kept no log that far back.
+  Future<List<UsageHistoryDay>> getUsageHistoryDays({int days = 50}) async {
+    try {
+      final List<Object?>? result = await _invoke<List<Object?>>(
+        PolicyMethod.getUsageHistoryDays,
+        <String, Object?>{'days': days},
+      );
+      if (result == null) return const <UsageHistoryDay>[];
+      return <UsageHistoryDay>[
+        for (final Object? raw in result)
+          if (UsageHistoryDay.fromJson(raw) case final UsageHistoryDay day) day,
+      ];
+    } on ContractStoreException {
+      return const <UsageHistoryDay>[];
     }
   }
 

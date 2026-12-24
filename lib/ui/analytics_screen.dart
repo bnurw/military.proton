@@ -1,8 +1,11 @@
-/// Gaming & Screen Analytics: usage graph, per-app usage with real
-/// app names/icons, cap meters, weekly scorecard. Daily usage is
-/// recorded locally (encrypted, max 90 days); the graph shows as
-/// many days as record exists — 1D/7D/30D/50D (Nur). Days before
-/// recording started are honest empty bars, never invented.
+/// Gaming & Screen Analytics section, merged into the Progress
+/// page (Nur: one page, 4 tabs). Usage graph, per-app usage with
+/// real app names/icons, cap meters, weekly scorecard. History
+/// comes from the Android system usage log (UsageStats, last 50
+/// days) merged over locally stored snapshots (encrypted, max 90
+/// days) — real past record even if the app was never opened.
+/// Graph ranges 1D/7D/30D/50D; days with no record are honest
+/// empty bars, never invented.
 library;
 
 import 'dart:convert';
@@ -19,9 +22,9 @@ import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 
 /// Gaming caps, usage breakdown, and weekly scorecard.
-class AnalyticsScreen extends StatefulWidget {
+class AnalyticsSection extends StatefulWidget {
   /// Creates the analytics screen.
-  const AnalyticsScreen({
+  const AnalyticsSection({
     required this.contract,
     required this.platform,
     required this.scorecard,
@@ -46,10 +49,10 @@ class AnalyticsScreen extends StatefulWidget {
   final DateTime today;
 
   @override
-  State<AnalyticsScreen> createState() => _AnalyticsScreenState();
+  State<AnalyticsSection> createState() => _AnalyticsSectionState();
 }
 
-class _AnalyticsScreenState extends State<AnalyticsScreen> {
+class _AnalyticsSectionState extends State<AnalyticsSection> {
   List<UsageEntry>? _entries;
   List<UsageHistoryDay> _history = const <UsageHistoryDay>[];
   int _rangeDays = 1;
@@ -65,8 +68,13 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Future<void> _load() async {
     final List<UsageEntry> entries = await widget.platform.getUsageBreakdown();
     final List<InstalledApp> apps = await widget.platform.getInstalledApps();
-    // Record today's snapshot (overwrites today, keeps 90 days).
-    final List<UsageHistoryDay> history = entries.isEmpty
+    // System usage log (last 50 days) wins over stored snapshots;
+    // snapshot recording stays as fallback (iOS / no log).
+    final List<UsageHistoryDay> systemDays = await widget.platform
+        .getUsageHistoryDays(days: 50);
+    final List<UsageHistoryDay> history = systemDays.isNotEmpty
+        ? await widget.store.mergeSystemUsageHistory(systemDays)
+        : entries.isEmpty
         ? await widget.store.loadUsageHistory()
         : await widget.store.recordUsageSnapshot(entries, widget.today);
     if (!mounted) return;
@@ -148,10 +156,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             (UsageEntry a, UsageEntry b) =>
                 b.minutesToday.compareTo(a.minutesToday),
           ));
-    return ListView(
-      padding: const EdgeInsets.all(AppSpacing.lg),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const Text('Gaming & screen', style: AppType.sectionTitle),
+        const SectionHeader('Gaming & screen'),
         const SizedBox(height: AppSpacing.xs),
         const Text(
           'Tap an app to see its graph.',
@@ -191,7 +199,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           else
             _DailyBarChart(
               bars: usageRangeSeries(_history, widget.today, _rangeDays),
-              recordedDays: _history.length,
+              recordedDays: usageRangeSeries(
+                _history,
+                widget.today,
+                _rangeDays,
+              ).where((UsageDayBar b) => b.minutes != null).length,
               rangeDays: _rangeDays,
             ),
           const SectionHeader('Per-app usage'),
@@ -284,7 +296,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             value: widget.scorecard.weakestWindowLabel ?? 'None recorded',
           ),
         ],
-        const SizedBox(height: AppSpacing.huge),
       ],
     );
   }
@@ -420,7 +431,8 @@ class _DailyBarChart extends StatelessWidget {
         if (recordedDays < rangeDays) ...<Widget>[
           const SizedBox(height: AppSpacing.sm),
           const Text(
-            'Recording starts today — graph fills as days pass. '
+            'From the phone usage log. The phone keeps this log '
+            'for a limited time, so older days may be missing. '
             'Grey bars are days with no record.',
             style: AppType.caption,
           ),
@@ -668,7 +680,12 @@ class _AppUsagePageState extends State<_AppUsagePage> {
                   _rangeDays,
                   packageName: entry.packageName,
                 ),
-                recordedDays: widget.history.length,
+                recordedDays: usageRangeSeries(
+                  widget.history,
+                  widget.today,
+                  _rangeDays,
+                  packageName: entry.packageName,
+                ).where((UsageDayBar b) => b.minutes != null).length,
                 rangeDays: _rangeDays,
               ),
           ],

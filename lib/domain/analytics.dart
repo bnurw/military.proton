@@ -186,8 +186,9 @@ WeeklyScorecard deriveWeeklyScorecard({
 }
 
 /// One recorded day of per-app usage minutes (Nur: graph shows as
-/// many days as record exists). Recorded locally each day Analytics
-/// loads usage; never invented for days before recording started.
+/// many days as record exists). Source is the Android system usage
+/// log (UsageStats, last 50 days) merged with locally stored
+/// snapshots; never invented for days with no record.
 class UsageHistoryDay {
   /// Creates a history day. [date] is contract-local `yyyy-mm-dd`.
   const UsageHistoryDay({required this.date, required this.minutesByPackage});
@@ -289,4 +290,25 @@ List<UsageDayBar> usageRangeSeries(
         );
       }(),
   ];
+}
+
+/// Merges [systemDays] (Android UsageStats log) over [stored]
+/// snapshots: the system log wins for any date it covers, stored
+/// days outside its reach are kept. Sorted oldest first, newest
+/// [keepDays] kept.
+List<UsageHistoryDay> mergeUsageHistoryDays(
+  List<UsageHistoryDay> stored,
+  List<UsageHistoryDay> systemDays, {
+  int keepDays = 90,
+}) {
+  final Map<String, UsageHistoryDay> byDate = <String, UsageHistoryDay>{
+    for (final UsageHistoryDay day in stored) day.date: day,
+    for (final UsageHistoryDay day in systemDays) day.date: day,
+  };
+  final List<UsageHistoryDay> merged = byDate.values.toList()
+    ..sort((UsageHistoryDay a, UsageHistoryDay b) => a.date.compareTo(b.date));
+  if (merged.length > keepDays) {
+    return merged.sublist(merged.length - keepDays);
+  }
+  return merged;
 }

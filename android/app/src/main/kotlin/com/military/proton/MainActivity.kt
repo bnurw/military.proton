@@ -187,6 +187,19 @@ class MainActivity : FlutterActivity() {
                         }.start()
                     }
                     "getUsageBreakdown" -> result.success(usageBreakdown())
+                    "getUsageHistoryDays" -> {
+                        // 50 daily UsageStats queries: off main thread.
+                        val days = (call.argument<Int>("days") ?: 50)
+                            .coerceIn(1, 90)
+                        Thread {
+                            val history = UsageStatsHelper.usageHistoryDays(
+                                this, PolicyStore.load(this), days,
+                            )
+                            Handler(Looper.getMainLooper()).post {
+                                result.success(history)
+                            }
+                        }.start()
+                    }
                     "getTamperEvents" -> result.success(
                         TamperQueue.drain(this).map {
                             mapOf(
