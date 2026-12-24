@@ -170,6 +170,7 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "getLocation" -> fetchLocation(result)
+                    "getInstalledApps" -> result.success(installedApps())
                     "getUsageBreakdown" -> result.success(usageBreakdown())
                     "getTamperEvents" -> result.success(
                         TamperQueue.drain(this).map {
@@ -397,6 +398,38 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
             // No network, no backend, timeout — city stays manual.
             null
+        }
+    }
+
+    /**
+     * Launchable apps for the onboarding picker: label + package,
+     * sorted by label, own package excluded, duplicates removed.
+     * Visibility comes from the manifest <queries> MAIN/LAUNCHER
+     * declaration — no QUERY_ALL_PACKAGES, no runtime permission.
+     * Labels only; icons are deliberately not loaded (keeps the
+     * picker light on low-end phones).
+     */
+    private fun installedApps(): List<Map<String, String>> {
+        return try {
+            val intent = Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+            val seen = HashSet<String>()
+            packageManager.queryIntentActivities(intent, 0)
+                .asSequence()
+                .map { it.activityInfo }
+                .filter { it.packageName != packageName }
+                .filter { seen.add(it.packageName) }
+                .map { info ->
+                    mapOf(
+                        "label" to info.loadLabel(packageManager).toString(),
+                        "packageName" to info.packageName,
+                    )
+                }
+                .filter { it.getValue("label").isNotBlank() }
+                .sortedBy { it.getValue("label").lowercase() }
+                .toList()
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 

@@ -528,6 +528,37 @@ class BlockerPlatform {
     }
   }
 
+  /// Launchable installed apps for the onboarding app picker.
+  /// Empty on failure or on platforms without an equivalent (iOS) —
+  /// the UI then keeps preset chips + manual package entry.
+  Future<List<({String label, String packageName})>>
+      getInstalledApps() async {
+    try {
+      final List<Object?>? result =
+          await _invoke<List<Object?>>(PolicyMethod.getInstalledApps);
+      if (result == null) {
+        return const <({String label, String packageName})>[];
+      }
+      final List<({String label, String packageName})> apps =
+          <({String label, String packageName})>[];
+      for (final Object? raw in result) {
+        if (raw is Map<Object?, Object?>) {
+          final Object? label = raw['label'];
+          final Object? packageName = raw['packageName'];
+          if (label is String &&
+              label.isNotEmpty &&
+              packageName is String &&
+              packageName.isNotEmpty) {
+            apps.add((label: label, packageName: packageName));
+          }
+        }
+      }
+      return apps;
+    } on ContractStoreException {
+      return const <({String label, String packageName})>[];
+    }
+  }
+
   /// Per-app foreground usage from the native layer. Empty when usage
   /// access is not granted (the UI shows an honest empty state).
   Future<List<UsageEntry>> getUsageBreakdown() async {

@@ -458,6 +458,271 @@ class ToggleRow extends StatelessWidget {
   }
 }
 
+/// Fixed-position selectable chips in an equal-width grid.
+///
+/// Nur's rule: tapping a chip must never move the other chips. No
+/// checkmark appears, cell width/height never change — selected is
+/// black fill + white text, unselected is white + border. Used for
+/// faith, calculation method, social presets, and strictness.
+class FixedSelectGrid extends StatelessWidget {
+  /// Creates a fixed chip grid.
+  const FixedSelectGrid({
+    required this.labels,
+    required this.selected,
+    required this.onTap,
+    super.key,
+    this.columns = 2,
+  });
+
+  /// Chip labels, in display order.
+  final List<String> labels;
+
+  /// Selected flag per label (same length as [labels]).
+  final List<bool> selected;
+
+  /// Called with the tapped chip index.
+  final ValueChanged<int> onTap;
+
+  /// Equal-width columns.
+  final int columns;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        const double gap = AppSpacing.sm;
+        final double cellWidth =
+            (constraints.maxWidth - gap * (columns - 1)) / columns;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: <Widget>[
+            for (int i = 0; i < labels.length; i++)
+              SizedBox(
+                width: cellWidth,
+                height: 52,
+                child: Semantics(
+                  button: true,
+                  selected: selected[i],
+                  label: labels[i],
+                  child: Material(
+                    color: selected[i]
+                        ? AppColors.accent
+                        : AppColors.surface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius:
+                          BorderRadius.circular(AppRadii.pill),
+                      side: BorderSide(
+                        color: selected[i]
+                            ? AppColors.accent
+                            : AppColors.border,
+                        width: 1.5,
+                      ),
+                    ),
+                    child: InkWell(
+                      borderRadius:
+                          BorderRadius.circular(AppRadii.pill),
+                      onTap: () => onTap(i),
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                          ),
+                          child: Text(
+                            labels[i],
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppType.body.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: selected[i]
+                                  ? AppColors.onAccent
+                                  : AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// One big, obvious "+ Add …" button: full width, tall, black
+/// outline. The main custom-select entry point (app picker).
+class BigAddButton extends StatelessWidget {
+  /// Creates a big add button. Null [onPressed] disables it.
+  const BigAddButton({
+    required this.label,
+    required this.onPressed,
+    super.key,
+  });
+
+  /// Button label, e.g. "+ Add custom app".
+  final String label;
+
+  /// Tap handler, or null when disabled.
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool enabled = onPressed != null;
+    return SizedBox(
+      width: double.infinity,
+      height: 60,
+      child: OutlinedButton.icon(
+        onPressed: onPressed,
+        icon: const Icon(Icons.add, size: 24),
+        label: Text(
+          label,
+          style: AppType.body.copyWith(
+            fontWeight: FontWeight.w700,
+            fontSize: 17,
+            color: enabled ? AppColors.textPrimary : AppColors.textMuted,
+          ),
+        ),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.textPrimary,
+          disabledForegroundColor: AppColors.textMuted,
+          backgroundColor: AppColors.surface,
+          side: BorderSide(
+            color: enabled ? AppColors.accent : AppColors.border,
+            width: 1.5,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.lg),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Premium value slider: clear label + explanation, big value,
+/// black track (theme), and - / + step buttons for exact control.
+/// Used for gaming caps and deep-work duration so it is always
+/// obvious what the bar controls and what the current value is.
+class ValueSliderRow extends StatelessWidget {
+  /// Creates a value slider row.
+  const ValueSliderRow({
+    required this.label,
+    required this.valueText,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.divisions,
+    required this.step,
+    required this.onChanged,
+    super.key,
+    this.subtitle,
+  });
+
+  /// What this slider controls.
+  final String label;
+
+  /// Optional plain-language explanation under the label.
+  final String? subtitle;
+
+  /// Big current value, e.g. "30 min".
+  final String valueText;
+
+  /// Current value.
+  final double value;
+
+  /// Minimum value.
+  final double min;
+
+  /// Maximum value.
+  final double max;
+
+  /// Slider divisions (snap points).
+  final int divisions;
+
+  /// Amount one - / + tap moves the value.
+  final double step;
+
+  /// Change callback with the new value.
+  final ValueChanged<double> onChanged;
+
+  void _move(double delta) {
+    final double next = (value + delta).clamp(min, max).toDouble();
+    if (next != value) {
+      onChanged(next);
+    }
+  }
+
+  Widget _stepButton(IconData icon, double delta, bool enabled) {
+    return IconButton(
+      onPressed: enabled ? () => _move(delta) : null,
+      icon: Icon(icon, size: 20),
+      color: AppColors.textPrimary,
+      disabledColor: AppColors.textMuted,
+      style: IconButton.styleFrom(
+        backgroundColor: AppColors.surface,
+        side: const BorderSide(color: AppColors.border),
+        shape: const CircleBorder(),
+        minimumSize: const Size(40, 40),
+        padding: EdgeInsets.zero,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    label,
+                    style: AppType.body.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (subtitle != null)
+                    Text(subtitle!, style: AppType.caption),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Text(
+              valueText,
+              style: AppType.time.copyWith(fontSize: 22),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Row(
+          children: <Widget>[
+            _stepButton(Icons.remove, -step, value > min),
+            Expanded(
+              child: Slider(
+                value: value.clamp(min, max).toDouble(),
+                min: min,
+                max: max,
+                divisions: divisions,
+                label: valueText,
+                onChanged: onChanged,
+              ),
+            ),
+            _stepButton(Icons.add, step, value < max),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 /// A calm inline error / rejection banner. No animation, no drama.
 class ErrorBanner extends StatelessWidget {
   /// Creates an error banner showing [message].

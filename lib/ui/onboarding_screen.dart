@@ -93,6 +93,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           DateTime.now().timeZoneOffset.inMinutes.toString();
     }
     _restoreDraft();
+    _loadInstalledApps();
   }
 
   /// Draft persistence, read side: an unsigned draft saved at Step 2
@@ -181,6 +182,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   int _gamingWeeklyLimitMinutes = 120;
   bool _blockShortVideo = true;
   final Set<String> _presetApps = <String>{};
+
+  /// Apps picked from the phone list (blocked / gaming), merged into
+  /// [_blockedApps] / [_gamingApps] beside presets + manual text.
+  final Set<String> _customBlockedApps = <String>{};
+  final Set<String> _customGamingApps = <String>{};
+
+  /// Launchable installed apps for the picker + preset filtering.
+  /// Null until loaded; empty means unavailable (iOS / failure), in
+  /// which case preset chips stay visible as the honest fallback.
+  List<({String label, String packageName})>? _installedApps;
+  bool _installedAppsLoading = false;
   final List<BlockWindow> _notificationWindows = <BlockWindow>[
     BlockWindow(startMinute: 22 * 60, endMinute: 6 * 60, label: 'Night'),
   ];
@@ -259,10 +271,259 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Set<String> get _blockedApps {
-    return <String>{..._presetApps, ..._parseApps(_blockedAppsController.text)};
+    return <String>{
+      ..._presetApps,
+      ..._customBlockedApps,
+      ..._parseApps(_blockedAppsController.text),
+    };
   }
 
-  Set<String> get _gamingApps => _parseApps(_gamingAppsController.text);
+  Set<String> get _gamingApps {
+    return <String>{
+      ..._customGamingApps,
+      ..._parseApps(_gamingAppsController.text),
+    };
+  }
+
+  bool get _installedAppsReady =>
+      _installedApps != null && _installedApps!.isNotEmpty;
+
+  Set<String> get _installedPackages => <String>{
+        for (final ({String label, String packageName}) app
+            in _installedApps ??
+                const <({String label, String packageName})>[])
+          app.packageName,
+      };
+
+  /// Display name for a package: preset name, installed label, else
+  /// the package name itself.
+  String _labelForPackage(String packageName) {
+    for (final MapEntry<String, String> preset in socialPresetApps.entries) {
+      if (preset.value == packageName) {
+        return preset.key;
+      }
+    }
+    for (final ({String label, String packageName}) app
+        in _installedApps ?? const <({String label, String packageName})>[]) {
+      if (app.packageName == packageName) {
+        return app.label;
+      }
+    }
+    return packageName;
+  }
+
+  Future<void> _loadInstalledApps() async {
+    setState(() => _installedAppsLoading = true);
+    final List<({String label, String packageName})> apps =
+        await widget.platform.getInstalledApps();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _installedApps = apps;
+      _installedAppsLoading = false;
+    });
+  }
+
+  /// One app picker for both blocked and gaming selection: search,
+  /// checkbox list of installed apps, Done applies. Returns the new
+  /// selection, or null when dismissed without Done.
+  Future<Set<String>?> _pickApps({
+    required String title,
+    required Set<String> initial,
+  }) async {
+    final List<({String label, String packageName})> apps =
+        _installedApps ?? const <({String label, String packageName})>[];
+    final Set<String> selected = <String>{...initial};
+    String query = '';
+    return showModalBottomSheet<Set<String>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadii.xl),
+        ),
+      ),
+      builder: (BuildContext sheetContext) {
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setSheetState) {
+            final String q = query.trim().toLowerCase();
+            final List<({String label, String packageName})> visible =
+                apps
+                    .where(
+                      (({String label, String packageName}) app) =>
+                          q.isEmpty ||
+                          app.label.toLowerCase().contains(q) ||
+                          app.packageName.toLowerCase().contains(q),
+                    )
+                    .toList();
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: AppSpacing.xl,
+                  right: AppSpacing.xl,
+                  top: AppSpacing.xl,
+                  bottom: MediaQuery.of(context).viewInsets.bottom +
+                      AppSpacing.xl,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(title, style: AppType.title),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      '${selected.length} selected. '
+                      'Nothing locks until you sign.',
+                      style: AppType.bodySecondary,
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    TextField(
+                      decoration: const InputDecoration(
+                        hintText: 'Search apps',
+                        prefixIcon: Icon(Icons.search),
+                      ),
+                      onChanged: (String value) {
+                        setSheetState(() => query = value);
+                      },
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    Flexible(
+                      child: visible.isEmpty
+                          ? const Padding(
+                              padding: EdgeInsets.symmetric(
+                                vertical: AppSpacing.xl,
+                              ),
+                              child: Text(
+                                'No app matches your search.',
+                                style: AppType.bodySecondary,
+                              ),
+                            )
+                          : ListView.builder(
+                              shrinkWrap: true,
+                              itemCount: visible.length,
+                              itemBuilder:
+                                  (BuildContext context, int index) {
+                                final ({String label, String packageName})
+                                    app = visible[index];
+                                final bool checked =
+                                    selected.contains(app.packageName);
+                                return CheckboxListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  title: Text(
+                                    app.label,
+                                    style: AppType.body,
+                                  ),
+                                  subtitle: Text(
+                                    app.packageName,
+                                    style: AppType.caption,
+                                  ),
+                                  value: checked,
+                                  onChanged: (bool? value) {
+                                    setSheetState(() {
+                                      if (value ?? false) {
+                                        selected.add(app.packageName);
+                                      } else {
+                                        selected.remove(app.packageName);
+                                      }
+                                    });
+                                  },
+                                );
+                              },
+                            ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    PrimaryButton(
+                      label: 'Done',
+                      onPressed: () =>
+                          Navigator.of(sheetContext).pop(selected),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _chooseBlockedApps() async {
+    final Set<String>? picked = await _pickApps(
+      title: 'Block these apps',
+      initial: _blockedApps,
+    );
+    if (picked == null || !mounted) {
+      return;
+    }
+    setState(() {
+      _presetApps
+        ..clear()
+        ..addAll(picked.where(socialPresetApps.values.contains));
+      final Set<String> manual = _parseApps(_blockedAppsController.text)
+          .where(picked.contains)
+          .toSet();
+      _blockedAppsController.text = manual.join(', ');
+      _customBlockedApps
+        ..clear()
+        ..addAll(
+          picked.where(
+            (String pkg) =>
+                !socialPresetApps.values.contains(pkg) &&
+                !manual.contains(pkg),
+          ),
+        );
+    });
+  }
+
+  Future<void> _chooseGamingApps() async {
+    final Set<String>? picked = await _pickApps(
+      title: 'Gaming apps',
+      initial: _gamingApps,
+    );
+    if (picked == null || !mounted) {
+      return;
+    }
+    setState(() {
+      final Set<String> manual = _parseApps(_gamingAppsController.text)
+          .where(picked.contains)
+          .toSet();
+      _gamingAppsController.text = manual.join(', ');
+      _customGamingApps
+        ..clear()
+        ..addAll(picked.where((String pkg) => !manual.contains(pkg)));
+    });
+  }
+
+  /// Removable chips for picker-chosen apps (removal is allowed
+  /// before signing; after signing the ratchet forbids it).
+  Widget _selectedAppChips(
+    Set<String> packages,
+    void Function(String packageName) onRemove,
+  ) {
+    if (packages.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final List<String> sorted = packages.toList()..sort();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      child: Wrap(
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.sm,
+        children: <Widget>[
+          for (final String pkg in sorted)
+            InputChip(
+              label: Text(_labelForPackage(pkg)),
+              selected: true,
+              onDeleted: () => setState(() => onRemove(pkg)),
+            ),
+        ],
+      ),
+    );
+  }
 
   Set<String> get _whitelistApps =>
       _parseApps(_whitelistAppsController.text);
@@ -610,21 +871,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ),
       const SectionHeader('Faith / spiritual mode'),
       AppCard(
-        child: Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: <Widget>[
-            for (final FaithMode mode in FaithMode.values)
-              ChoiceChip(
-                label: Text(mode.label),
-                selected: _faithMode == mode,
-                onSelected: (bool selected) {
-                  if (selected) {
-                    setState(() => _faithMode = mode);
-                  }
-                },
-              ),
+        child: FixedSelectGrid(
+          labels: <String>[
+            for (final FaithMode mode in FaithMode.values) mode.label,
           ],
+          selected: <bool>[
+            for (final FaithMode mode in FaithMode.values)
+              _faithMode == mode,
+          ],
+          onTap: (int index) {
+            setState(() => _faithMode = FaithMode.values[index]);
+          },
         ),
       ),
       if (_faithMode == FaithMode.islam) ...<Widget>[
@@ -633,22 +890,23 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Wrap(
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.sm,
-                children: <Widget>[
+              FixedSelectGrid(
+                labels: <String>[
                   for (final IslamicCalculationMethod method
                       in IslamicCalculationMethod.values)
-                    ChoiceChip(
-                      label: Text(method.label),
-                      selected: _islamicMethod == method,
-                      onSelected: (bool selected) {
-                        if (selected) {
-                          setState(() => _islamicMethod = method);
-                        }
-                      },
-                    ),
+                    method.label,
                 ],
+                selected: <bool>[
+                  for (final IslamicCalculationMethod method
+                      in IslamicCalculationMethod.values)
+                    _islamicMethod == method,
+                ],
+                onTap: (int index) {
+                  setState(
+                    () => _islamicMethod =
+                        IslamicCalculationMethod.values[index],
+                  );
+                },
               ),
               const SizedBox(height: AppSpacing.sm),
               ToggleRow(
@@ -700,13 +958,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             AppTextField(
               controller: _cityController,
               label: 'Your city',
-              hint: 'Write your city name',
+              hint: 'Dhaka',
               helperText: 'Filled automatically when you detect location.',
             ),
             AppTextField(
               controller: _timezoneController,
               label: 'IANA timezone',
-              hint: 'Write Asia/Dhaka for Bangladesh',
+              hint: 'Asia/Dhaka (Bangladesh)',
               helperText: 'Format: Region/City. Detect fills this for you.',
             ),
             CheckboxListTile(
@@ -729,7 +987,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             AppTextField(
               controller: _offsetController,
               label: 'UTC offset in minutes',
-              hint: 'Write 360 for Bangladesh',
+              hint: '360',
               helperText: 'Prefilled from this phone. 60 minutes = 1 hour.',
               keyboardType: TextInputType.number,
             ),
@@ -740,6 +998,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   child: AppTextField(
                     controller: _latitudeController,
                     label: 'Latitude',
+                    hint: '22.6847',
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                       signed: true,
@@ -751,6 +1010,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   child: AppTextField(
                     controller: _longitudeController,
                     label: 'Longitude',
+                    hint: '90.6524',
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                       signed: true,
@@ -777,103 +1037,197 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   List<Widget> _stepTwo() {
+    // Presets that are not installed stay hidden once the phone's
+    // app list is known; until then (or if listing fails) every
+    // preset shows, so selection is never blocked.
+    final List<MapEntry<String, String>> visiblePresets =
+        socialPresetApps.entries
+            .where(
+              (MapEntry<String, String> preset) =>
+                  !_installedAppsReady ||
+                  _installedPackages.contains(preset.value) ||
+                  _presetApps.contains(preset.value),
+            )
+            .toList();
     return <Widget>[
       const Text('Goal & non-negotiables', style: AppType.title),
+      const SizedBox(height: AppSpacing.sm),
+      const Text(
+        'Choose carefully. After signing, these rules can only become '
+        'stricter for 90 days.',
+        style: AppType.bodySecondary,
+      ),
       const SectionHeader('Your 90-day goal'),
-      AppTextField(
-        controller: _goalController,
-        label: 'Goal',
-        hint: 'Pray on time, study 4 hours daily, no games',
-        maxLines: 2,
+      AppCard(
+        child: AppTextField(
+          controller: _goalController,
+          label: 'Goal',
+          hint: 'Pray on time, study 4 hours daily, no games',
+          maxLines: 2,
+        ),
       ),
       const SectionHeader('Block social / short-form apps'),
-      Wrap(
-        spacing: AppSpacing.sm,
-        runSpacing: AppSpacing.sm,
-        children: <Widget>[
-          for (final MapEntry<String, String> preset
-              in socialPresetApps.entries)
-            FilterChip(
-              label: Text(preset.key),
-              selected: _presetApps.contains(preset.value),
-              onSelected: (bool selected) {
-                setState(() {
-                  if (selected) {
-                    _presetApps.add(preset.value);
-                  } else {
-                    _presetApps.remove(preset.value);
-                  }
-                });
+      AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            if (_installedAppsLoading)
+              const Padding(
+                padding: EdgeInsets.only(bottom: AppSpacing.md),
+                child: Row(
+                  children: <Widget>[
+                    SizedBox(
+                      width: AppSpacing.lg,
+                      height: AppSpacing.lg,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    SizedBox(width: AppSpacing.md),
+                    Text(
+                      'Finding apps on your phone…',
+                      style: AppType.bodySecondary,
+                    ),
+                  ],
+                ),
+              ),
+            if (visiblePresets.isEmpty)
+              const Text(
+                'None of the suggested apps are on this phone. '
+                'Choose your apps below.',
+                style: AppType.bodySecondary,
+              )
+            else
+              FixedSelectGrid(
+                labels: <String>[
+                  for (final MapEntry<String, String> preset
+                      in visiblePresets)
+                    preset.key,
+                ],
+                selected: <bool>[
+                  for (final MapEntry<String, String> preset
+                      in visiblePresets)
+                    _presetApps.contains(preset.value),
+                ],
+                onTap: (int index) {
+                  final String pkg = visiblePresets[index].value;
+                  setState(() {
+                    if (_presetApps.contains(pkg)) {
+                      _presetApps.remove(pkg);
+                    } else {
+                      _presetApps.add(pkg);
+                    }
+                  });
+                },
+              ),
+            const SizedBox(height: AppSpacing.lg),
+            _selectedAppChips(
+              _customBlockedApps,
+              (String pkg) => _customBlockedApps.remove(pkg),
+            ),
+            BigAddButton(
+              label: 'Add custom app',
+              onPressed: _installedAppsReady ? _chooseBlockedApps : null,
+            ),
+            if (!_installedAppsLoading && !_installedAppsReady)
+              const Padding(
+                padding: EdgeInsets.only(top: AppSpacing.sm),
+                child: Text(
+                  'App list is not available here. Use the suggestions '
+                  'above or write package names below.',
+                  style: AppType.caption,
+                ),
+              ),
+            const SizedBox(height: AppSpacing.lg),
+            AppTextField(
+              controller: _blockedAppsController,
+              label: 'More package names, one per line',
+              hint: 'com.facebook.katana',
+              helperText: 'More can be added after signing. None removed.',
+              maxLines: 3,
+            ),
+            ToggleRow(
+              label: 'Block short video (Reels / Shorts)',
+              subtitle: 'Intercepts short-video surfaces inside apps that '
+                  'are not fully blocked. Can switch on later, never off.',
+              value: _blockShortVideo,
+              onChanged: (bool value) {
+                setState(() => _blockShortVideo = value);
               },
             ),
-        ],
-      ),
-      const SizedBox(height: AppSpacing.md),
-      AppTextField(
-        controller: _blockedAppsController,
-        label: 'More package names, one per line',
-        hint: 'com.example.social',
-        helperText: 'More can be added after signing. None removed.',
-        maxLines: 3,
-      ),
-      ToggleRow(
-        label: 'Block short video (Reels / Shorts)',
-        subtitle: 'Intercepts short-video surfaces inside apps that '
-            'are not fully blocked. Can switch on later, never off.',
-        value: _blockShortVideo,
-        onChanged: (bool value) {
-          setState(() => _blockShortVideo = value);
-        },
+          ],
+        ),
       ),
       const SectionHeader('Gaming caps'),
-      AppTextField(
-        controller: _gamingAppsController,
-        label: 'Gaming package names, one per line',
-        hint: 'com.example.game',
-        helperText: 'Caps apply to their combined foreground time.',
-        maxLines: 3,
+      AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            _selectedAppChips(
+              _customGamingApps,
+              (String pkg) => _customGamingApps.remove(pkg),
+            ),
+            BigAddButton(
+              label: 'Add gaming app',
+              onPressed: _installedAppsReady ? _chooseGamingApps : null,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            AppTextField(
+              controller: _gamingAppsController,
+              label: 'Gaming package names, one per line',
+              hint: 'com.dts.freefireth',
+              helperText: 'Caps apply to their combined foreground time.',
+              maxLines: 3,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            ValueSliderRow(
+              label: 'Maximum gaming per day',
+              subtitle: 'All gaming apps together, every day.',
+              valueText: '$_gamingLimitMinutes min',
+              value: _gamingLimitMinutes.toDouble(),
+              min: 0,
+              max: 240,
+              divisions: 48,
+              step: 5,
+              onChanged: (double value) {
+                setState(() => _gamingLimitMinutes = value.round());
+              },
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            ValueSliderRow(
+              label: 'Maximum gaming per week',
+              subtitle: 'All gaming apps together, every week.',
+              valueText: '$_gamingWeeklyLimitMinutes min',
+              value: _gamingWeeklyLimitMinutes.toDouble(),
+              min: 0,
+              max: 1680,
+              divisions: 56,
+              step: 30,
+              onChanged: (double value) {
+                setState(
+                  () => _gamingWeeklyLimitMinutes = value.round(),
+                );
+              },
+            ),
+          ],
+        ),
       ),
       const SectionHeader('Always-allowed apps (signing only)'),
-      AppTextField(
-        controller: _whitelistAppsController,
-        label: 'Whitelist package names, one per line',
-        hint: 'com.example.banking',
-        helperText: 'Chosen only now and locked at signing — '
-            'whitelist can never be widened later.',
-        maxLines: 2,
-      ),
-      RuleRow(
-        label: 'Maximum gaming per day',
-        value: '$_gamingLimitMinutes min',
-      ),
-      Slider(
-        value: _gamingLimitMinutes.toDouble(),
-        max: 240,
-        divisions: 48,
-        label: '$_gamingLimitMinutes min',
-        onChanged: (double value) {
-          setState(() => _gamingLimitMinutes = value.round());
-        },
-      ),
-      RuleRow(
-        label: 'Maximum gaming per week',
-        value: '$_gamingWeeklyLimitMinutes min',
-      ),
-      Slider(
-        value: _gamingWeeklyLimitMinutes.toDouble(),
-        max: 1680,
-        divisions: 56,
-        label: '$_gamingWeeklyLimitMinutes min',
-        onChanged: (double value) {
-          setState(() => _gamingWeeklyLimitMinutes = value.round());
-        },
+      AppCard(
+        child: AppTextField(
+          controller: _whitelistAppsController,
+          label: 'Whitelist package names, one per line',
+          hint: 'com.bKash.customerapp',
+          helperText: 'Chosen only now and locked at signing — '
+              'whitelist can never be widened later.',
+          maxLines: 2,
+        ),
       ),
       const SectionHeader('Notification block windows'),
-      for (int i = 0; i < _notificationWindows.length; i++)
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
+      AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            for (int i = 0; i < _notificationWindows.length; i++) ...<Widget>[
+              if (i > 0) const Divider(),
               WindowPickerRow(
                 window: _notificationWindows[i],
                 onChanged: (BlockWindow window) {
@@ -887,22 +1241,23 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 child: const Text('Remove window (before signing only)'),
               ),
             ],
-          ),
+            const SizedBox(height: AppSpacing.md),
+            SecondaryButton(
+              label: 'Add notification window',
+              onPressed: () {
+                setState(() {
+                  _notificationWindows.add(
+                    BlockWindow(
+                      startMinute: 13 * 60,
+                      endMinute: 15 * 60,
+                      label: 'Focus',
+                    ),
+                  );
+                });
+              },
+            ),
+          ],
         ),
-      const SizedBox(height: AppSpacing.md),
-      SecondaryButton(
-        label: 'Add notification window',
-        onPressed: () {
-          setState(() {
-            _notificationWindows.add(
-              BlockWindow(
-                startMinute: 13 * 60,
-                endMinute: 15 * 60,
-                label: 'Focus',
-              ),
-            );
-          });
-        },
       ),
       const SectionHeader('Deep work blocks'),
       AppCard(
@@ -916,20 +1271,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 setState(() => _deepWorkStartMinute = minute);
               },
             ),
-            RuleRow(
-              label: 'Duration',
-              value: '$_deepWorkDurationMinutes min',
-            ),
-            Slider(
+            const SizedBox(height: AppSpacing.md),
+            ValueSliderRow(
+              label: 'Deep work duration',
+              subtitle: 'How long each deep-work block lasts. '
+                  'Blocked apps stay blocked during it.',
+              valueText: '$_deepWorkDurationMinutes min',
               value: _deepWorkDurationMinutes.toDouble(),
               min: 30,
               max: 480,
               divisions: 30,
-              label: '$_deepWorkDurationMinutes min',
+              step: 15,
               onChanged: (double value) {
                 setState(() => _deepWorkDurationMinutes = value.round());
               },
             ),
+            const SizedBox(height: AppSpacing.md),
             SecondaryButton(
               label: 'Add deep-work block',
               onPressed: () {
@@ -959,33 +1316,42 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
       ),
       const SectionHeader('Strictness'),
-      Wrap(
-        spacing: AppSpacing.sm,
-        children: <Widget>[
-          for (int level = 1; level <= 5; level++)
-            ChoiceChip(
-              label: Text('$level · ${strictnessLabel(level)}'),
-              selected: _strictness == level,
-              onSelected: (bool selected) {
-                if (selected) {
-                  setState(() => _strictness = level);
-                }
-              },
-            ),
-        ],
+      AppCard(
+        child: FixedSelectGrid(
+          columns: 3,
+          labels: <String>[
+            for (int level = 1; level <= 5; level++)
+              '$level · ${strictnessLabel(level)}',
+          ],
+          selected: <bool>[
+            for (int level = 1; level <= 5; level++) _strictness == level,
+          ],
+          onTap: (int index) {
+            setState(() => _strictness = index + 1);
+          },
+        ),
       ),
       const SectionHeader('Emergency contacts (max 2)'),
-      const Text(whitelistSummary, style: AppType.bodySecondary),
-      const SizedBox(height: AppSpacing.md),
-      AppTextField(
-        controller: _contactOneController,
-        label: 'Emergency contact 1 (phone)',
-        keyboardType: TextInputType.phone,
-      ),
-      AppTextField(
-        controller: _contactTwoController,
-        label: 'Emergency contact 2 (phone)',
-        keyboardType: TextInputType.phone,
+      AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(whitelistSummary, style: AppType.bodySecondary),
+            const SizedBox(height: AppSpacing.lg),
+            AppTextField(
+              controller: _contactOneController,
+              label: 'Emergency contact 1 (phone)',
+              hint: '+8801712345678',
+              keyboardType: TextInputType.phone,
+            ),
+            AppTextField(
+              controller: _contactTwoController,
+              label: 'Emergency contact 2 (phone)',
+              hint: '+8801812345678',
+              keyboardType: TextInputType.phone,
+            ),
+          ],
+        ),
       ),
     ];
   }

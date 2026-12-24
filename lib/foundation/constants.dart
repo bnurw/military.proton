@@ -62,6 +62,12 @@ abstract final class PolicyMethod {
   /// or null when unavailable / not permitted.
   static const String getLocation = 'getLocation';
 
+  /// Launchable installed apps for the onboarding picker:
+  /// `[{label, packageName}]`, sorted by label, own package excluded.
+  /// No runtime permission; package visibility comes from the
+  /// manifest <queries> MAIN/LAUNCHER declaration.
+  static const String getInstalledApps = 'getInstalledApps';
+
   /// Per-app foreground usage:
   /// `[{packageName, minutesToday, minutesWeek, isGaming}]`.
   static const String getUsageBreakdown = 'getUsageBreakdown';

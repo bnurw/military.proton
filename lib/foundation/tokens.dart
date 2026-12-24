@@ -243,6 +243,18 @@ ThemeData buildAppTheme() {
       activeTrackColor: AppColors.accent,
       inactiveTrackColor: AppColors.border,
       thumbColor: AppColors.accent,
+      overlayColor: AppColors.surfaceRaised,
+      valueIndicatorColor: AppColors.accent,
+      valueIndicatorTextStyle: TextStyle(
+        color: AppColors.onAccent,
+        fontWeight: FontWeight.w700,
+      ),
+      trackHeight: 6,
+      thumbShape: RoundSliderThumbShape(enabledThumbRadius: 12),
+      overlayShape: RoundSliderOverlayShape(overlayRadius: 22),
+      tickMarkShape: RoundSliderTickMarkShape(tickMarkRadius: 2),
+      activeTickMarkColor: AppColors.onAccent,
+      inactiveTickMarkColor: AppColors.textMuted,
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith<Color>(
