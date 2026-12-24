@@ -93,27 +93,13 @@ jobs:
           EOF
           echo "signed=true" >> "$GITHUB_OUTPUT"
 
-      # UI-01: a release without backend config must fail loudly here,
-      # never ship a silently local-only signing build.
-      - name: Require backend dart-defines
-        env:
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-        run: |
-          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
-            echo "::error::SUPABASE_URL (repo variable) and SUPABASE_ANON_KEY (repo secret) must be set for a release build."
-            exit 1
-          fi
-
+      # Offline-first (owner decision): no backend, account, or
+      # dart-defines required. The APK builds and signs locally;
+      # all data stays encrypted on the phone.
       - name: Build release APKs (split per ABI)
-        env:
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           flutter build apk --release --split-per-abi \
-            --build-number "$GITHUB_RUN_NUMBER" \
-            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
-            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+            --build-number "$GITHUB_RUN_NUMBER"
 
       - name: Rename + verify APKs
         run: |
