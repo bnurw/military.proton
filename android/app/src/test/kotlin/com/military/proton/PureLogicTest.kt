@@ -445,6 +445,15 @@ class PureLogicTest {
                 suppressAllWindow = false, notificationWindow = true,
             ),
         )
+        // Morning silence: any app inside notification window.
+        assertTrue(
+            shouldSuppressNotification(
+                "com.example.news", null, false,
+                isWhitelisted = false, isSystemPackage = false,
+                isBlockedOrGaming = false,
+                suppressAllWindow = false, notificationWindow = true,
+            ),
+        )
         // Ongoing media outside windows survives; whitelist always wins.
         assertFalse(
             shouldSuppressNotification(

@@ -805,7 +805,11 @@ fun shouldSuppressNotification(
     val protectedCategory = category == "call" || category == "alarm"
     if (protectedCategory && (isWhitelisted || isSystemPackage)) return false
     if (suppressAllWindow) return true
-    if (isBlockedOrGaming && notificationWindow) return true
+    // Morning silence (Nur): inside a notification window (default
+    // Night 10 PM - 6 AM) ALL non-whitelisted notifications are
+    // cancelled, not only blocked/gaming - wake up to nothing
+    // waiting. Emergency call/alarm/OTP whitelist still wins above.
+    if (notificationWindow) return true
     // Ongoing from a listed package outside windows: leave it (media
     // controls etc.); inside windows the branches above suppress it.
     return false

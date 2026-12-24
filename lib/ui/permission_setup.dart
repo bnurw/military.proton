@@ -251,6 +251,16 @@ class _PermissionSetupState extends State<PermissionSetup>
   }
 
   Future<void> _skipWithWarning() async {
+    // Essential permissions (Nur): without these the lock cannot
+    // work at all. Name exactly what is missing before any skip.
+    final BlockerStatus? status = _status;
+    final List<String> missingEssential = <String>[
+      if (status == null || !status.accessibilityEnabled)
+        'Accessibility blocker',
+      if (status == null || !status.notificationAccessEnabled)
+        'Notification access',
+      if (status == null || !status.usageAccessEnabled) 'Usage access',
+    ];
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) {
@@ -262,12 +272,19 @@ class _PermissionSetupState extends State<PermissionSetup>
             'Skip permission setup?',
             style: AppType.sectionTitle,
           ),
-          content: const Text(
-            'Your contract is already signed. Skipping does not pause '
-            'or weaken it: blocking starts the moment permissions are '
-            'granted, the 90 days keep running, and missed anchors '
-            'still break the streak. You can finish setup any time '
-            'from the Blocker tab.',
+          content: Text(
+            missingEssential.isEmpty
+                ? 'Your contract is already signed. Skipping does not '
+                      'pause or weaken it: the 90 days keep running, '
+                      'and missed anchors still break the streak. '
+                      'You can finish setup any time from the '
+                      'Blocker tab.'
+                : 'Without ${missingEssential.join(', ')} the lock '
+                      'will NOT work: blocked apps, Reels and '
+                      'notification silence cannot be enforced. '
+                      'Your contract is already signed and the '
+                      '90 days keep running. You can finish setup '
+                      'any time from the Blocker tab.',
             style: AppType.body,
           ),
           actions: <Widget>[

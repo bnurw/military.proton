@@ -184,6 +184,17 @@ class _TodayScreenState extends State<TodayScreen> {
         nowMinute >= morningStart &&
         nowMinute < morningEnd;
     final bool lockedNow = activeDeepWork != null || morningLock;
+    // Morning silence (Nur): notifications suppressed in the
+    // notification window (default Night) and through the morning
+    // lock period until its end.
+    BlockWindow? silentWindow;
+    for (final BlockWindow window in contract.notificationBlockWindows) {
+      if (window.containsMinute(nowMinute)) {
+        silentWindow = window;
+        break;
+      }
+    }
+    final int? silentUntil = morningLock ? morningEnd : silentWindow?.endMinute;
     final String lockLabel =
         activeDeepWork?.label ??
         (morningLock ? '${_dayPartLabel(morningStart)} lock' : '');
@@ -281,6 +292,24 @@ class _TodayScreenState extends State<TodayScreen> {
               },
             ),
           ],
+          const _Hairline(),
+        ],
+        if (silentUntil != null) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: <Widget>[
+              const CustomIcon(CustomIconName.bellOff),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  'Notifications silent until '
+                  '${formatMinute12(silentUntil)}. '
+                  'Emergency calls and alarms still come through.',
+                  style: AppType.bodySecondary,
+                ),
+              ),
+            ],
+          ),
           const _Hairline(),
         ],
         if (widget.onStartCustomLock != null) ...<Widget>[
