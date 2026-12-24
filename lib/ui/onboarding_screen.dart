@@ -11,6 +11,7 @@
 /// the only place rules can be freely edited.
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -192,6 +193,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   bool _signing = false;
   bool _locating = false;
   String? _error;
+  Timer? _errorTimer;
+
+  /// Shows [message] as a floating banner at the TOP of the page,
+  /// animated in, auto-dismissing after a few seconds (Nur: errors
+  /// buried at the bottom are never seen).
+  void _showError(String message) {
+    _errorTimer?.cancel();
+    setState(() => _error = message);
+    _errorTimer = Timer(const Duration(milliseconds: 4500), () {
+      if (mounted) {
+        setState(() => _error = null);
+      }
+    });
+  }
+
+  void _clearError() {
+    _errorTimer?.cancel();
+    _error = null;
+  }
   String? _locationNote;
 
   final TextEditingController _goalController = TextEditingController();
@@ -214,6 +234,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   void dispose() {
+    _errorTimer?.cancel();
     _goalController.dispose();
     _blockedAppsController.dispose();
     _gamingAppsController.dispose();
@@ -413,12 +434,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
     final DisciplineContract? contract = _buildContract(errors);
     if (contract == null || errors.isNotEmpty) {
-      setState(() => _error = errors.join('\n'));
+      _showError(errors.join('\n'));
       return;
     }
     setState(() {
       _signing = true;
-      _error = null;
+      _clearError();
     });
     final String? failure = await widget.onSign(contract);
     if (!mounted) {
@@ -426,12 +447,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
     setState(() {
       _signing = false;
-      _error = failure;
       if (failure == null) {
+        _clearError();
         widget.store?.clearDraftOnly();
         _step = 4;
       }
     });
+    if (failure != null) {
+      _showError(failure);
+    }
   }
 
   void _next() {
@@ -459,11 +483,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       }
     }
     if (errors.isNotEmpty) {
-      setState(() => _error = errors.join('\n'));
+      _showError(errors.join('\n'));
       return;
     }
     setState(() {
-      _error = null;
+      _clearError();
       _step = _step < 3 ? _step + 1 : _step;
     });
   }
@@ -472,7 +496,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text(appName)),
-      body: ListView(
+      body: Stack(
+        children: <Widget>[
+          ListView(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.xl,
           AppSpacing.lg,
@@ -494,10 +520,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           if (_step == 2) ..._stepTwo(),
           if (_step == 3) ..._stepThree(),
           if (_step == 4) ..._stepFour(),
-          if (_error != null) ...<Widget>[
-            const SizedBox(height: AppSpacing.md),
-            ErrorBanner(_error!),
-          ],
           const SizedBox(height: AppSpacing.lg),
           if (_step < 3) ...<Widget>[
             PrimaryButton(label: 'Continue', onPressed: _next),
@@ -510,6 +532,36 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ),
           ],
           const SizedBox(height: AppSpacing.huge),
+          ],
+          ),
+          Positioned(
+            top: AppSpacing.md,
+            left: AppSpacing.lg,
+            right: AppSpacing.lg,
+            child: IgnorePointer(
+              ignoring: _error == null,
+              child: AnimatedSlide(
+                offset: _error == null
+                    ? const Offset(0, -1.5)
+                    : Offset.zero,
+                duration: const Duration(milliseconds: 320),
+                curve: Curves.easeOutCubic,
+                child: AnimatedOpacity(
+                  opacity: _error == null ? 0 : 1,
+                  duration: const Duration(milliseconds: 250),
+                  child: _error == null
+                      ? const SizedBox.shrink()
+                      : GestureDetector(
+                          onTap: () => setState(_clearError),
+                          child: Material(
+                            color: Colors.transparent,
+                            child: ErrorBanner(_error!),
+                          ),
+                        ),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );

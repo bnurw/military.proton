@@ -48,6 +48,8 @@ void main() {
     await tester.tap(find.text('Continue'));
     await tester.pump();
     expect(find.textContaining('real city coordinates'), findsOneWidget);
+    // Top error banner auto-dismisses; let its timer fire.
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('locked settings: no weaken controls, deletion present',
