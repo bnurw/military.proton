@@ -1056,38 +1056,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 value: _hanafiAsr,
                 onChanged: (bool value) => setState(() => _hanafiAsr = value),
               ),
-              ToggleRow(
-                label: _faithMode.seasonalLabel,
-                icon: CustomIconName.calendar,
-                subtitle:
-                    'You can turn this on later. Once on, it never turns off.',
-                value: _seasonalObservance,
-                onChanged: (bool value) {
-                  setState(() => _seasonalObservance = value);
-                },
-              ),
             ],
           ),
         ),
-      ] else ...<Widget>[
-        const SectionHeader(
-          'Seasonal observance',
-          icon: CustomIconName.calendar,
-          subtitle: 'Ramadan, Lent and special days.',
-        ),
-        AppCard(
-          child: ToggleRow(
-            label: _faithMode.seasonalLabel,
-            icon: CustomIconName.calendar,
-            subtitle:
-                'You can turn this on later. Once on, it never turns off.',
-            value: _seasonalObservance,
-            onChanged: (bool value) {
-              setState(() => _seasonalObservance = value);
-            },
-          ),
-        ),
       ],
+      const SectionHeader(
+        'Seasonal observance',
+        icon: CustomIconName.calendar,
+        subtitle: 'Ramadan, Lent, Ekadashi and special days — one switch.',
+      ),
+      AppCard(
+        child: ToggleRow(
+          label: 'Seasonal fasting & special days',
+          subtitle: 'You can turn this on later. Once on, it never turns off.',
+          value: _seasonalObservance,
+          onChanged: (bool value) {
+            setState(() => _seasonalObservance = value);
+          },
+        ),
+      ),
       SectionHeader(
         'Location & timezone (locked)',
         key: _locationKey,

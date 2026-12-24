@@ -55,26 +55,7 @@ class SectionHeader extends StatelessWidget {
       padding: const EdgeInsets.only(top: AppSpacing.xl, bottom: AppSpacing.md),
       child: Row(
         children: <Widget>[
-          if (number != null)
-            Container(
-              width: 32,
-              height: 32,
-              alignment: Alignment.center,
-              decoration: const BoxDecoration(
-                color: AppColors.accent,
-                shape: BoxShape.circle,
-              ),
-              child: Text(
-                '$number',
-                style: const TextStyle(
-                  color: AppColors.onAccent,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
           if (icon != null) ...<Widget>[
-            if (number != null) const SizedBox(width: AppSpacing.sm),
             Tooltip(
               message: text,
               // Plain outline icon, no tile (Imishong Settings style).
