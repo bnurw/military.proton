@@ -1344,14 +1344,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   setState(() => _notificationWindows[i] = window);
                 },
               ),
-              TextButton.icon(
-                onPressed: () {
-                  setState(() => _notificationWindows.removeAt(i));
-                },
-                icon: const Icon(Icons.delete_outline, size: 18),
-                label: const Text('Remove'),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.danger,
+              Align(
+                alignment: Alignment.centerRight,
+                child: InkWell(
+                  onTap: () {
+                    setState(() => _notificationWindows.removeAt(i));
+                  },
+                  customBorder: const CircleBorder(),
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppColors.dangerSurface,
+                      border: Border.all(color: AppColors.danger),
+                    ),
+                    child: const Icon(
+                      Icons.close,
+                      size: 18,
+                      color: AppColors.danger,
+                    ),
+                  ),
                 ),
               ),
             ],
