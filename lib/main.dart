@@ -940,9 +940,11 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
       ),
       BlockerScreen(contract: contract, platform: _platform),
     ];
+    // No app-name bar (Nur): each page shows its own small title
+    // inside the scroll, like his other apps.
     return Scaffold(
-      appBar: AppBar(title: const Text(appName)),
-      body: Column(
+      body: SafeArea(
+        child: Column(
         children: <Widget>[
           if (_sessionError != null)
             Padding(
@@ -972,7 +974,8 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
               ),
             ),
           Expanded(child: screens[_tab]),
-        ],
+          ],
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
