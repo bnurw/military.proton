@@ -1149,30 +1149,67 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         ),
       ),
-      const SectionHeader(
-        'Confirm this is really yours',
-        icon: CustomIconName.shieldCheck,
-        subtitle: 'Your prayer and lock times come from this place.',
-      ),
+      const SizedBox(height: AppSpacing.xl),
       AppCard(
-        child: Material(
-          color: Colors.transparent,
-          child: CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            title: const Text(
-              'Yes, this is my real location and timezone',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-            ),
-            subtitle: const Text(
-              'I checked it. After signing, this place and time '
-              'cannot be changed for 90 days.',
-              style: AppType.bodySecondary,
-            ),
-            value: _timezoneConfirmed,
-            onChanged: (bool? value) {
-              setState(() => _timezoneConfirmed = value ?? false);
-            },
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadii.lg),
+          onTap: () => setState(() => _timezoneConfirmed = !_timezoneConfirmed),
+          child: Row(
+            children: <Widget>[
+              // Shield button: plain grey shield; tap -> blue + tick.
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                width: 52,
+                height: 52,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: _timezoneConfirmed
+                      ? AppColors.acceptedBlue
+                      : AppColors.surfaceRaised,
+                  shape: BoxShape.circle,
+                ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: <Widget>[
+                    CustomIcon(
+                      CustomIconName.shieldPlain,
+                      size: 28,
+                      color: _timezoneConfirmed
+                          ? AppColors.onAccent
+                          : AppColors.textSecondary,
+                    ),
+                    if (_timezoneConfirmed)
+                      const Icon(
+                        Icons.check,
+                        size: 16,
+                        color: AppColors.onAccent,
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    Text(
+                      'Confirm this is really yours',
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    SizedBox(height: 3),
+                    Text(
+                      'Your prayer and lock times come from this place. '
+                      'After signing, it cannot be changed for 90 days.',
+                      style: AppType.bodySecondary,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),

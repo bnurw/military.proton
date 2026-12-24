@@ -25,6 +25,7 @@ enum CustomIconName {
 
   /// Always-allowed apps.
   shieldCheck,
+  shieldPlain,
 
   /// Notification block windows.
   bellOff,
@@ -247,6 +248,8 @@ class _CustomIconPainter extends CustomPainter {
       case CustomIconName.shield:
         path(shieldPath(0));
         path(shieldPath(3.4));
+      case CustomIconName.shieldPlain:
+        path(shieldPath(0));
       case CustomIconName.phone:
         path(
           Path()
