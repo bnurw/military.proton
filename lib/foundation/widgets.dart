@@ -197,6 +197,109 @@ class SettingsRow extends StatelessWidget {
   }
 }
 
+/// One section's own page (page inside page, Nur): back-arrow
+/// circle, symbol + title + grey subtitle header, then the full
+/// details in a flat scrolling list. The list page stays clean;
+/// everything detailed lives inside here.
+class DetailPage extends StatelessWidget {
+  /// Creates a detail page.
+  const DetailPage({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.children,
+    super.key,
+  });
+
+  /// Section symbol, plain outline, no tile.
+  final CustomIconName icon;
+
+  /// Page title.
+  final String title;
+
+  /// One-line plain explanation under the title.
+  final String subtitle;
+
+  /// Full details, flat rows with hairlines.
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: Column(
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.xl,
+                AppSpacing.sm,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Material(
+                    color: AppColors.surface,
+                    shape: const CircleBorder(
+                      side: BorderSide(color: AppColors.border),
+                    ),
+                    child: InkWell(
+                      onTap: () => Navigator.of(context).pop(),
+                      customBorder: const CircleBorder(),
+                      child: const SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: Center(
+                          child: CustomIcon(CustomIconName.arrowLeft, size: 22),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Tooltip(
+                      message: title,
+                      child: CustomIcon(icon, size: 26),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(title, style: AppType.sectionTitle),
+                          const SizedBox(height: 2),
+                          Text(subtitle, style: AppType.sectionSubtitle),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.xl,
+                  AppSpacing.sm,
+                  AppSpacing.xl,
+                  AppSpacing.huge,
+                ),
+                children: children,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// A bordered surface card grouping related rows.
 class AppCard extends StatelessWidget {
   /// Creates a card around [child].

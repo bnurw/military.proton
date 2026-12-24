@@ -1,6 +1,7 @@
-/// Progress page (merged, Nur): 90-day journey + grid, then the
-/// Gaming & screen analytics section on the same page. Bottom menu
-/// is 4 tabs: Today, Progress, Locked, Blocker.
+/// Analytics tab (Nur): clean list, every section its own page
+/// inside (page inside page) — full details inside each page,
+/// nothing mixed on one page. Bottom menu is 4 tabs: Today,
+/// Analytics, Locked, Blocker.
 ///
 /// Completed / Missed / Today / Locked Future, Hard/Medium/Normal
 /// journey, honest streak. No freeze or repair tokens anywhere.
@@ -13,6 +14,7 @@ import '../domain/analytics.dart';
 import '../domain/contract.dart';
 import '../domain/progress.dart';
 import '../domain/streak.dart';
+import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 import 'analytics_screen.dart';
@@ -116,6 +118,36 @@ class ProgressScreen extends StatelessWidget {
     );
   }
 
+  void _open(
+    BuildContext context, {
+    required CustomIconName icon,
+    required String title,
+    required String subtitle,
+    required List<Widget> children,
+  }) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => DetailPage(
+          icon: icon,
+          title: title,
+          subtitle: subtitle,
+          children: children,
+        ),
+      ),
+    );
+  }
+
+  AnalyticsSection _part(AnalyticsPart part) {
+    return AnalyticsSection(
+      contract: contract,
+      platform: platform,
+      scorecard: scorecard,
+      store: store,
+      today: today,
+      part: part,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final List<ProgressCell> cells = buildProgressGrid(
@@ -124,64 +156,151 @@ class ProgressScreen extends StatelessWidget {
       today: today,
     );
     final int? dayNumber = contract.dayNumberOn(today);
+    final int completed = cells
+        .where((ProgressCell c) => c.state == ProgressCellState.completed)
+        .length;
+    final int missed = cells
+        .where((ProgressCell c) => c.state == ProgressCellState.missed)
+        .length;
+    final String dayLine = dayNumber == null
+        ? 'Outside the contract period'
+        : 'Day $dayNumber of $contractLengthDays · '
+              '${streak.currentStreak} day streak';
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       children: <Widget>[
-        const Text('90 days', style: AppType.title),
+        const Text('Analytics', style: AppType.title),
         const SizedBox(height: AppSpacing.sm),
-        Text(
-          dayNumber == null
-              ? 'Outside the contract period.'
-              : 'Day $dayNumber of $contractLengthDays · '
-                    '${streak.currentStreak} day streak · '
-                    'longest ${streak.longestStreak}',
-          style: AppType.bodySecondary,
-        ),
-        if (streak.hasBroken) ...<Widget>[
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            'Streak broken ${streak.brokenStreaks.length} '
-            '${streak.brokenStreaks.length == 1 ? 'time' : 'times'}. '
-            'Permanent record. No freeze, no repair — today still counts.',
-            style: AppType.body.copyWith(color: AppColors.danger),
-          ),
-        ],
-        const SectionHeader('Your journey'),
-        for (final PhaseProgress phase in phaseProgress(cells))
-          _phaseRow(phase),
-        const SectionHeader('Every day'),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 10,
-            mainAxisSpacing: AppSpacing.xs,
-            crossAxisSpacing: AppSpacing.xs,
-          ),
-          itemCount: cells.length,
-          itemBuilder: (BuildContext context, int index) {
-            return ProgressGridCell(cell: cells[index]);
-          },
-        ),
+        Text(dayLine, style: AppType.bodySecondary),
         const SizedBox(height: AppSpacing.md),
-        // Colour legend: small box + small label beside it (Nur).
-        Wrap(
-          spacing: AppSpacing.lg,
-          runSpacing: AppSpacing.sm,
-          children: <Widget>[
-            _legend(AppColors.accent, AppColors.accent, 'Completed'),
-            _legend(AppColors.acceptedBlue, AppColors.acceptedBlue, 'Today'),
-            _legend(AppColors.surface, AppColors.danger, 'Missed'),
-            _legend(AppColors.surfaceRaised, AppColors.border, 'Coming days'),
-          ],
+        SettingsRow(
+          icon: CustomIconName.flag,
+          title: '90-day journey',
+          subtitle: dayNumber == null
+              ? dayLine
+              : '$dayLine · longest ${streak.longestStreak}',
+          onTap: () => _open(
+            context,
+            icon: CustomIconName.flag,
+            title: '90-day journey',
+            subtitle: 'Hard, then Medium, then Normal.',
+            children: <Widget>[
+              if (streak.hasBroken) ...<Widget>[
+                Text(
+                  'Streak broken ${streak.brokenStreaks.length} '
+                  '${streak.brokenStreaks.length == 1 ? 'time' : 'times'}. '
+                  'Permanent record. No freeze, no repair — '
+                  'today still counts.',
+                  style: AppType.body.copyWith(color: AppColors.danger),
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
+              for (final PhaseProgress phase in phaseProgress(cells))
+                _phaseRow(phase),
+            ],
+          ),
         ),
-        const SizedBox(height: AppSpacing.xl),
-        AnalyticsSection(
-          contract: contract,
-          platform: platform,
-          scorecard: scorecard,
-          store: store,
-          today: today,
+        SettingsRow(
+          icon: CustomIconName.calendar,
+          title: 'Every day',
+          subtitle: '$completed completed · $missed missed',
+          onTap: () => _open(
+            context,
+            icon: CustomIconName.calendar,
+            title: 'Every day',
+            subtitle: 'All 90 days, one by one.',
+            children: <Widget>[
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 10,
+                  mainAxisSpacing: AppSpacing.xs,
+                  crossAxisSpacing: AppSpacing.xs,
+                ),
+                itemCount: cells.length,
+                itemBuilder: (BuildContext context, int index) {
+                  return ProgressGridCell(cell: cells[index]);
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
+              // Colour legend: small box + small label beside it (Nur).
+              Wrap(
+                spacing: AppSpacing.lg,
+                runSpacing: AppSpacing.sm,
+                children: <Widget>[
+                  _legend(AppColors.accent, AppColors.accent, 'Completed'),
+                  _legend(
+                    AppColors.acceptedBlue,
+                    AppColors.acceptedBlue,
+                    'Today',
+                  ),
+                  _legend(AppColors.surface, AppColors.danger, 'Missed'),
+                  _legend(
+                    AppColors.surfaceRaised,
+                    AppColors.border,
+                    'Coming days',
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.chart,
+          title: 'Usage graph',
+          subtitle: '1D · 7D · 30D · 50D',
+          onTap: () => _open(
+            context,
+            icon: CustomIconName.chart,
+            title: 'Usage graph',
+            subtitle: 'From the phone usage log.',
+            children: <Widget>[_part(AnalyticsPart.graph)],
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.eye,
+          title: 'Top apps',
+          subtitle: 'Tap an app to see its graph',
+          onTap: () => _open(
+            context,
+            icon: CustomIconName.eye,
+            title: 'Top apps',
+            subtitle: 'Most used first.',
+            children: <Widget>[_part(AnalyticsPart.topApps)],
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.gamepad,
+          title: 'Gaming caps',
+          subtitle:
+              '${formatDurationMinutes(contract.gamingLimitMinutes)}/day · '
+              '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}'
+              '/week',
+          onTap: () => _open(
+            context,
+            icon: CustomIconName.gamepad,
+            title: 'Gaming caps',
+            subtitle: 'At 100% gaming apps lock.',
+            children: <Widget>[_part(AnalyticsPart.gamingCaps)],
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.calculator,
+          title: 'Weekly scorecard',
+          subtitle: scorecard.hasData
+              ? 'Week ${scorecard.weekNumber} · '
+                    '${scorecard.consistencyPct.toStringAsFixed(0)}% '
+                    'consistency'
+              : 'No recorded days this week yet',
+          last: true,
+          onTap: () => _open(
+            context,
+            icon: CustomIconName.calculator,
+            title: 'Weekly scorecard',
+            subtitle: 'From real records only.',
+            children: <Widget>[_part(AnalyticsPart.scorecard)],
+          ),
         ),
         const SizedBox(height: AppSpacing.huge),
       ],

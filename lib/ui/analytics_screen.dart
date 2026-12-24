@@ -1,5 +1,6 @@
-/// Gaming & Screen Analytics section, merged into the Progress
-/// page (Nur: one page, 4 tabs). Usage graph, per-app usage with
+/// Gaming & Screen Analytics parts, each on its own page inside
+/// the Analytics tab (Nur: page inside page, full details inside,
+/// nothing mixed on one page). Usage graph, per-app usage with
 /// real app names/icons, cap meters, weekly scorecard. History
 /// comes from the Android system usage log (UsageStats, last 50
 /// days) merged over locally stored snapshots (encrypted, max 90
@@ -21,17 +22,37 @@ import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 
-/// Gaming caps, usage breakdown, and weekly scorecard.
+/// Which analytics part a page shows. One part per page.
+enum AnalyticsPart {
+  /// Usage graph with 1D/7D/30D/50D range.
+  graph,
+
+  /// Per-app usage rows, real name + icon, tap opens app page.
+  topApps,
+
+  /// Gaming cap meters.
+  gamingCaps,
+
+  /// Weekly scorecard rows.
+  scorecard,
+}
+
+/// One analytics part (graph / top apps / caps / scorecard),
+/// shown alone on its own page inside the Analytics tab.
 class AnalyticsSection extends StatefulWidget {
-  /// Creates the analytics screen.
+  /// Creates one analytics part.
   const AnalyticsSection({
     required this.contract,
     required this.platform,
     required this.scorecard,
     required this.store,
     required this.today,
+    required this.part,
     super.key,
   });
+
+  /// Which part this page shows.
+  final AnalyticsPart part;
 
   /// The signed contract (caps + gaming apps).
   final DisciplineContract contract;
@@ -66,6 +87,7 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
   }
 
   Future<void> _load() async {
+    if (widget.part == AnalyticsPart.scorecard) return;
     final List<UsageEntry> entries = await widget.platform.getUsageBreakdown();
     final List<InstalledApp> apps = await widget.platform.getInstalledApps();
     // System usage log (last 50 days) wins over stored snapshots;
@@ -146,9 +168,160 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
     );
   }
 
+  Widget _loading() {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+      child: Center(child: CircularProgressIndicator(color: AppColors.accent)),
+    );
+  }
+
+  Widget _noData() {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
+      child: Text(
+        'No usage data. Grant usage access from the Blocker tab; '
+        'nothing is estimated or invented here.',
+        style: AppType.bodySecondary,
+      ),
+    );
+  }
+
+  List<Widget> _graphPart(List<UsageEntry> sorted) {
+    return <Widget>[
+      Text(
+        _rangeDays == 1 ? 'Top apps today' : 'Screen time per day',
+        style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      _RangeChips(
+        rangeDays: _rangeDays,
+        onChanged: (int days) => setState(() => _rangeDays = days),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      if (_rangeDays == 1)
+        _UsageBarChart(
+          entries: sorted.take(7).toList(),
+          nameFor: _nameFor,
+          onTap: _openApp,
+        )
+      else
+        _DailyBarChart(
+          bars: usageRangeSeries(_history, widget.today, _rangeDays),
+          recordedDays: usageRangeSeries(
+            _history,
+            widget.today,
+            _rangeDays,
+          ).where((UsageDayBar b) => b.minutes != null).length,
+          rangeDays: _rangeDays,
+        ),
+    ];
+  }
+
+  List<Widget> _topAppsPart(List<UsageEntry> sorted) {
+    return <Widget>[
+      const Text('Tap an app to see its graph.', style: AppType.bodySecondary),
+      const SizedBox(height: AppSpacing.sm),
+      for (final UsageEntry entry in sorted)
+        InkWell(
+          onTap: () => _openApp(entry),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+            decoration: const BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: AppColors.border, width: 0.7),
+              ),
+            ),
+            child: Row(
+              children: <Widget>[
+                _appIcon(entry.packageName, 44),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        _nameFor(entry.packageName),
+                        style: AppType.body.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        '${formatDurationMinutes(entry.minutesToday)} '
+                        'today · '
+                        '${formatDurationMinutes(entry.minutesWeek)} week'
+                        '${entry.isGaming ? ' · gaming' : ''}',
+                        style: AppType.bodySecondary,
+                      ),
+                    ],
+                  ),
+                ),
+                const CustomIcon(
+                  CustomIconName.chevronRight,
+                  size: 20,
+                  color: AppColors.textMuted,
+                ),
+              ],
+            ),
+          ),
+        ),
+    ];
+  }
+
+  List<Widget> _capsPart(List<UsageEntry> entries) {
+    final DisciplineContract contract = widget.contract;
+    return <Widget>[
+      CapMeter(
+        label: 'Gaming today',
+        usedMinutes: gamingMinutesToday(entries),
+        capMinutes: contract.gamingLimitMinutes,
+      ),
+      CapMeter(
+        label: 'Gaming this week',
+        usedMinutes: gamingMinutesWeek(entries),
+        capMinutes: contract.gamingWeeklyLimitMinutes,
+      ),
+      if (contract.gamingApps.isEmpty)
+        const Text(
+          'No gaming apps categorised yet. Add them from Locked '
+          'Settings — the cap then measures their combined time.',
+          style: AppType.caption,
+        ),
+      const Text(
+        'At 100% gaming apps lock for the rest of the day or week.',
+        style: AppType.caption,
+      ),
+    ];
+  }
+
+  List<Widget> _scorecardPart() {
+    if (!widget.scorecard.hasData) {
+      return const <Widget>[
+        Text(
+          'No recorded days this week yet. The scorecard appears '
+          'from real records only.',
+          style: AppType.bodySecondary,
+        ),
+      ];
+    }
+    return <Widget>[
+      RuleRow(label: 'Week', value: '${widget.scorecard.weekNumber}'),
+      RuleRow(
+        label: 'Consistency',
+        value: '${widget.scorecard.consistencyPct.toStringAsFixed(0)}%',
+      ),
+      RuleRow(
+        label: 'Bypass attempts',
+        value: '${widget.scorecard.bypassAttempts}',
+      ),
+      RuleRow(
+        label: 'Weakest window',
+        value: widget.scorecard.weakestWindowLabel ?? 'None recorded',
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
-    final DisciplineContract contract = widget.contract;
     final List<UsageEntry>? entries = _entries;
     final List<UsageEntry> sorted = entries == null
         ? const <UsageEntry>[]
@@ -156,147 +329,26 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
             (UsageEntry a, UsageEntry b) =>
                 b.minutesToday.compareTo(a.minutesToday),
           ));
+    final List<Widget> children = switch (widget.part) {
+      AnalyticsPart.scorecard => _scorecardPart(),
+      AnalyticsPart.graph =>
+        entries == null
+            ? <Widget>[_loading()]
+            : sorted.isEmpty
+            ? <Widget>[_noData()]
+            : _graphPart(sorted),
+      AnalyticsPart.topApps =>
+        entries == null
+            ? <Widget>[_loading()]
+            : sorted.isEmpty
+            ? <Widget>[_noData()]
+            : _topAppsPart(sorted),
+      AnalyticsPart.gamingCaps =>
+        entries == null ? <Widget>[_loading()] : _capsPart(entries),
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        const SectionHeader('Gaming & screen'),
-        const SizedBox(height: AppSpacing.xs),
-        const Text(
-          'Tap an app to see its graph.',
-          style: AppType.bodySecondary,
-        ),
-        if (entries == null)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
-            child: Center(
-              child: CircularProgressIndicator(color: AppColors.accent),
-            ),
-          )
-        else if (sorted.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
-            child: Text(
-              'No usage data. Grant usage access from the Blocker tab; '
-              'nothing is estimated or invented here.',
-              style: AppType.bodySecondary,
-            ),
-          )
-        else ...<Widget>[
-          SectionHeader(
-            _rangeDays == 1 ? 'Top apps today' : 'Screen time per day',
-          ),
-          _RangeChips(
-            rangeDays: _rangeDays,
-            onChanged: (int days) => setState(() => _rangeDays = days),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          if (_rangeDays == 1)
-            _UsageBarChart(
-              entries: sorted.take(7).toList(),
-              nameFor: _nameFor,
-              onTap: _openApp,
-            )
-          else
-            _DailyBarChart(
-              bars: usageRangeSeries(_history, widget.today, _rangeDays),
-              recordedDays: usageRangeSeries(
-                _history,
-                widget.today,
-                _rangeDays,
-              ).where((UsageDayBar b) => b.minutes != null).length,
-              rangeDays: _rangeDays,
-            ),
-          const SectionHeader('Per-app usage'),
-          for (final UsageEntry entry in sorted)
-            InkWell(
-              onTap: () => _openApp(entry),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-                decoration: const BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(color: AppColors.border, width: 0.7),
-                  ),
-                ),
-                child: Row(
-                  children: <Widget>[
-                    _appIcon(entry.packageName, 44),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            _nameFor(entry.packageName),
-                            style: AppType.body.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          Text(
-                            '${formatDurationMinutes(entry.minutesToday)} '
-                            'today · '
-                            '${formatDurationMinutes(entry.minutesWeek)} week'
-                            '${entry.isGaming ? ' · gaming' : ''}',
-                            style: AppType.bodySecondary,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const CustomIcon(
-                      CustomIconName.chevronRight,
-                      size: 20,
-                      color: AppColors.textMuted,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-        const SectionHeader('Gaming caps'),
-        if (entries != null) ...<Widget>[
-          CapMeter(
-            label: 'Gaming today',
-            usedMinutes: gamingMinutesToday(entries),
-            capMinutes: contract.gamingLimitMinutes,
-          ),
-          CapMeter(
-            label: 'Gaming this week',
-            usedMinutes: gamingMinutesWeek(entries),
-            capMinutes: contract.gamingWeeklyLimitMinutes,
-          ),
-          if (contract.gamingApps.isEmpty)
-            const Text(
-              'No gaming apps categorised yet. Add them from Locked '
-              'Settings — the cap then measures their combined time.',
-              style: AppType.caption,
-            ),
-          const Text(
-            'At 100% gaming apps lock for the rest of the day or week.',
-            style: AppType.caption,
-          ),
-        ],
-        const SectionHeader('Weekly scorecard'),
-        if (!widget.scorecard.hasData)
-          const Text(
-            'No recorded days this week yet. The scorecard appears '
-            'from real records only.',
-            style: AppType.bodySecondary,
-          )
-        else ...<Widget>[
-          RuleRow(label: 'Week', value: '${widget.scorecard.weekNumber}'),
-          RuleRow(
-            label: 'Consistency',
-            value: '${widget.scorecard.consistencyPct.toStringAsFixed(0)}%',
-          ),
-          RuleRow(
-            label: 'Bypass attempts',
-            value: '${widget.scorecard.bypassAttempts}',
-          ),
-          RuleRow(
-            label: 'Weakest window',
-            value: widget.scorecard.weakestWindowLabel ?? 'None recorded',
-          ),
-        ],
-      ],
+      children: children,
     );
   }
 }
