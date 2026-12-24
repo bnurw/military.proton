@@ -9,9 +9,14 @@ import org.json.JSONObject
  * lock session, never a general unlock.
  *
  *  - 3 keys for the whole 90-day contract (Nur). No refill.
- *  - One key unlocks only the current lock session, at most
- *    [UNLOCK_MINUTES] minutes and never past that lock's end.
- *    The next lock is normal.
+ *  - One key cancels only the current lock session: it stays
+ *    open until that lock would have ended. No timer. The
+ *    next lock is normal.
+ *  - At most one key per week (Nur): 7 days between uses, so
+ *    all 3 can never be spent in one day or week.
+ *  - Prayer/anchor lock can never be opened with a key (Nur):
+ *    "It's prayer time. You cannot open this lock." Keys work
+ *    only on custom, deep-work and blocked-app locks.
  *  - Emergency calls/contacts are always free, never a key.
  *  - Spending requires the strict double confirm in the UI
  *    (type KEY, then press and hold) — an accidental tap can
@@ -26,7 +31,7 @@ import org.json.JSONObject
  */
 object EmergencyKeys {
     const val MAX_TOTAL: Int = 3
-    const val UNLOCK_MINUTES: Long = 30L
+    const val COOLDOWN_MS: Long = 7L * 86_400_000L
     private const val BLOB: String = "emergency_keys"
 
     data class State(
@@ -36,6 +41,10 @@ object EmergencyKeys {
     ) {
         val keysUsed: Int get() = useEpochsMs.size
         val keysLeft: Int get() = (MAX_TOTAL - keysUsed).coerceAtLeast(0)
+
+        /** When the next key may be spent; 0 = available now. */
+        val nextKeyAvailableEpochMs: Long
+            get() = useEpochsMs.lastOrNull()?.plus(COOLDOWN_MS) ?: 0L
 
         fun toJson(): String {
             val epochs = JSONArray()
@@ -50,14 +59,18 @@ object EmergencyKeys {
     }
 
     /** Unlock end for a key spent at [nowMs] in a lock ending at
-     *  [lockEndEpochMs] (0 = unknown): max 30 min, never past end. */
-    fun unlockUntil(nowMs: Long, lockEndEpochMs: Long): Long {
-        val cap = nowMs + UNLOCK_MINUTES * 60_000L
-        return if (lockEndEpochMs > nowMs && lockEndEpochMs < cap) {
-            lockEndEpochMs
-        } else {
-            cap
-        }
+     *  [lockEndEpochMs]: the whole session is cancelled, so the
+     *  unlock runs until that lock would have ended. Unknown
+     *  session end (0, blocked app / gaming cap) falls back to
+     *  [fallbackEndEpochMs], the end of the contract day. */
+    fun unlockUntil(
+        nowMs: Long,
+        lockEndEpochMs: Long,
+        fallbackEndEpochMs: Long,
+    ): Long = if (lockEndEpochMs > nowMs) {
+        lockEndEpochMs
+    } else {
+        fallbackEndEpochMs
     }
 
     // Blob cache (hot path): the accessibility service checks
@@ -113,7 +126,8 @@ object EmergencyKeys {
      * Spend one key for the current lock session. Returns the new
      * state, or null when refused: unsigned/expired contract, no
      * trustworthy time (fail closed — unknown time never grants
-     * an unlock), or no key left.
+     * an unlock), prayer/anchor lock (never key-openable), the
+     * one-key-per-week cooldown still running, or no key left.
      *
      * [lockEndEpochMs] is when the current lock would end anyway
      * (0 = unknown, e.g. blocked app / gaming cap).
@@ -126,12 +140,26 @@ object EmergencyKeys {
         if (!policy.signed || policy.synthetic) return null
         val now = policy.effectiveNowMs(context) ?: return null
         if (policy.isExpiredAt(now)) return null
+        // Prayer time: no key opens this lock, whoever asks —
+        // shield, overlay, or a forged projection path.
+        if (!emergencyKeyAllowedForWindowKind(
+                policy.activeLockedWindow(context)?.kind,
+            )
+        ) {
+            return null
+        }
         val current = mergedState(context, policy)
         if (current.keysUsed >= MAX_TOTAL) return null
+        // One key per week: 7 days between uses, always.
+        if (current.nextKeyAvailableEpochMs > now) return null
         val next = State(
             contractId = policy.contractId,
             useEpochsMs = current.useEpochsMs + now,
-            keyUnlockUntilEpochMs = unlockUntil(now, lockEndEpochMs),
+            keyUnlockUntilEpochMs = unlockUntil(
+                now,
+                lockEndEpochMs,
+                contractDayEndEpochMs(policy.timezoneId, now),
+            ),
         )
         if (!PolicyStore.saveBlob(context, BLOB, next.toJson())) return null
         cachedState = next

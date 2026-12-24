@@ -153,25 +153,64 @@ class ShieldActivity : Activity() {
         })
         // Emergency key (Nur): 3 keys for the 90 days.
         // Emergency calls above are always free, never a key.
+        // Prayer/anchor lock: no key button at all — the plain
+        // line instead. Native consume refuses it too.
         if (policy != null && policy.signed && !policy.synthetic) {
-            val left = EmergencyKeys.mergedState(this, policy).keysLeft
-            root.addView(
-                text(
-                    if (left > 0) {
-                        "You have $left " +
-                            if (left == 1) "key left." else "keys left."
-                    } else {
-                        "No keys left."
-                    },
-                    15f, "#5C5C58",
-                )
+            val prayerLock = !emergencyKeyAllowedForWindowKind(
+                policy.activeLockedWindow(this)?.kind,
             )
-            if (left > 0) {
-                root.addView(Button(this).apply {
-                    text = "Use a key ($left left)"
-                    textSize = 16f
-                    setOnClickListener { showKeyConfirmType() }
-                })
+            if (prayerLock) {
+                root.addView(
+                    text(
+                        "It's prayer time. " +
+                            "You cannot open this lock.",
+                        17f, "#111111", bold = true,
+                    )
+                )
+            } else {
+                val keyState =
+                    EmergencyKeys.mergedState(this, policy)
+                val left = keyState.keysLeft
+                val nextAvailable =
+                    keyState.nextKeyAvailableEpochMs
+                val nowMs = policy.effectiveNowMs(this) ?: 0L
+                val coolingDown =
+                    left > 0 && nextAvailable > nowMs
+                root.addView(
+                    text(
+                        when {
+                            left <= 0 -> "No keys left."
+                            coolingDown ->
+                                "You have $left " +
+                                    (if (left == 1) {
+                                        "key left. "
+                                    } else {
+                                        "keys left. "
+                                    }) +
+                                    "One key per week. " +
+                                    "Next key available " +
+                                    formatKeyDate(
+                                        policy.timezoneId,
+                                        nextAvailable,
+                                    ) + "."
+                            else ->
+                                "You have $left " +
+                                    if (left == 1) {
+                                        "key left."
+                                    } else {
+                                        "keys left."
+                                    }
+                        },
+                        15f, "#5C5C58",
+                    )
+                )
+                if (left > 0 && !coolingDown) {
+                    root.addView(Button(this).apply {
+                        text = "Use a key ($left left)"
+                        textSize = 16f
+                        setOnClickListener { showKeyConfirmType() }
+                    })
+                }
             }
         }
         root.addView(Button(this).apply {
@@ -180,6 +219,40 @@ class ShieldActivity : Activity() {
             setOnClickListener { goHome() }
         })
         setContentView(root)
+        watchForLockEnd(policy?.customLockActive(this) == true)
+    }
+
+    /** The shield never outlives its lock (Nur audit): every
+     *  2 seconds re-check, and leave by itself when the contract
+     *  expired, a key cancelled this session, or the custom lock
+     *  ended with no locked window behind it. Emergency and
+     *  Return stay available the whole time regardless. */
+    private fun watchForLockEnd(wasCustomLock: Boolean) {
+        val handler = Handler(Looper.getMainLooper())
+        val tick = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed) return
+                val current = PolicyStore.load(this@ShieldActivity)
+                val done = current == null || !current.signed ||
+                    current.isExpired(this@ShieldActivity) ||
+                    current.keyUnlockActive(this@ShieldActivity) ||
+                    (wasCustomLock &&
+                        !current.customLockActive(this@ShieldActivity) &&
+                        current.activeLockedWindow(
+                            this@ShieldActivity,
+                        ) == null)
+                if (done) {
+                    try {
+                        stopLockTask()
+                    } catch (_: Exception) {
+                    }
+                    finish()
+                    return
+                }
+                handler.postDelayed(this, 2_000L)
+            }
+        }
+        handler.postDelayed(tick, 2_000L)
     }
 
     private fun keyRoot(): LinearLayout = LinearLayout(this).apply {
@@ -214,9 +287,9 @@ class ShieldActivity : Activity() {
         root.addView(keyText("Use one key?", 26f, bold = true))
         root.addView(
             keyText(
-                "This unlocks only this lock, for up to " +
-                    "${EmergencyKeys.UNLOCK_MINUTES} minutes. " +
-                    "The next lock is normal. Emergency calls " +
+                "This cancels only this lock. It stays open " +
+                    "until this lock would have ended. The " +
+                    "next lock is normal. Emergency calls " +
                     "never need a key.",
                 16f,
             )
@@ -327,8 +400,9 @@ class ShieldActivity : Activity() {
             root.addView(keyText("No key was used", 24f, bold = true))
             root.addView(
                 keyText(
-                    "No keys left, or time could not " +
-                        "be trusted. The lock stays. Emergency " +
+                    "No keys left, one key per week, it is " +
+                        "prayer time, or time could not be " +
+                        "trusted. The lock stays. Emergency " +
                         "calls are still free.",
                     16f,
                 )
@@ -350,7 +424,9 @@ class ShieldActivity : Activity() {
     }
 
     /** When the current lock would end anyway (0 = unknown:
-     *  blocked app / gaming cap, so the 30-minute cap applies). */
+     *  blocked app / gaming cap, so native uses the end of
+     *  the contract day). Prayer windows never reach here:
+     *  consume refuses them before any spend. */
     private fun currentLockEndEpochMs(policy: Policy): Long {
         if (policy.customLockActive(this)) {
             return policy.customLockEndEpochMs
@@ -451,6 +527,20 @@ class ShieldActivity : Activity() {
             ).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
         )
         finish()
+    }
+
+    /** Plain date for next-key wording, e.g. "31 Dec 2026",
+     *  in the contract timezone. */
+    private fun formatKeyDate(timezoneId: String, epochMs: Long): String {
+        val format = java.text.SimpleDateFormat(
+            "d MMM yyyy", java.util.Locale.US,
+        )
+        format.timeZone = try {
+            java.util.TimeZone.getTimeZone(timezoneId)
+        } catch (_: Exception) {
+            java.util.TimeZone.getDefault()
+        }
+        return format.format(java.util.Date(epochMs))
     }
 
     private fun dayPartLabel(policy: Policy?): String {

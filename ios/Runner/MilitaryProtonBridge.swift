@@ -553,7 +553,9 @@ final class MilitaryProtonBridge {
               policy.contractId == contractId,
               let now = policy.effectiveNowMs,
               !(policy.contractEndEpochMs > 0
-                && now >= policy.contractEndEpochMs)
+                && now >= policy.contractEndEpochMs),
+              // Prayer/anchor lock: no key opens it (Nur).
+              policy.activeLockedWindow()?.kind != "anchor"
         else { return nil }
         var epochs = policy.keyUseEpochsMs
         var unlock = policy.keyUnlockUntilEpochMs
@@ -570,9 +572,24 @@ final class MilitaryProtonBridge {
                              .doubleValue ?? 0)
         }
         guard epochs.count < 3 else { return nil }
+        // One key per week: 7 days between uses (Nur).
+        if let lastUse = epochs.max(),
+           now < lastUse + 7 * 86_400_000 {
+            return nil
+        }
         epochs.append(now)
-        let cap = now + 30 * 60_000
-        unlock = (lockEnd > now && lockEnd < cap) ? lockEnd : cap
+        // One key cancels this lock session until it would have
+        // ended; unknown session end = end of the contract day.
+        if lockEnd > now {
+            unlock = lockEnd
+        } else {
+            let cal = policy.contractCalendar
+            let start = cal.startOfDay(
+                for: Date(timeIntervalSince1970: now / 1000))
+            let end = cal.date(byAdding: .day, value: 1, to: start)
+                ?? start
+            unlock = end.timeIntervalSince1970 * 1000
+        }
         let record: [String: Any] = [
             "contractId": contractId,
             "keysUsed": epochs.count,

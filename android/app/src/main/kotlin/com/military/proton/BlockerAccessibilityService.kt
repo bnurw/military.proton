@@ -23,8 +23,9 @@ import android.view.accessibility.AccessibilityEvent
  *     exact label — passive tab visibility never shields).
  *  8. Study mode: YouTube watch allowed for one session; Shorts
  *     and feed scrolling still shield; locked/custom override.
- *  9. Emergency key unlock: one spent key opens this lock
- *     session only (max 30 min); next lock normal.
+ *  9. Emergency key unlock: one spent key cancels this lock
+ *     session until it would have ended; next lock normal.
+ *     Prayer/anchor lock can never be key-opened.
  *
  * Settings is NOT whitelisted: during locked windows it is shielded
  * like every other app, so permissions cannot be revoked mid-lock

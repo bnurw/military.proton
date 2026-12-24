@@ -176,7 +176,7 @@ class ContractStore {
   /// Spends one emergency key through the native layer (the one
   /// consumption path, shared with the shield). [lockEndEpochMs]
   /// is when the current lock would end anyway (0 = unknown);
-  /// the unlock is capped at 30 minutes and never past it.
+  /// the unlock cancels that session until it would have ended.
   /// Returns the new state, or null when no key is left. Callers must run the strict double confirm first.
   Future<EmergencyKeyState?> useEmergencyKey(
     String contractId, {
@@ -217,8 +217,10 @@ class ContractStore {
   /// Starts (or extends) a custom lock. Tighten-only: the end only
   /// ever moves later; there is no cancel or shorten path.
   Future<int> startCustomLock(int durationMinutes) async {
-    final int end =
-        DateTime.now().millisecondsSinceEpoch + durationMinutes * 60000;
+    // Safety cap (Nur audit): a typed typo can never lock the
+    // phone for days. One custom lock is at most 24 hours.
+    final int minutes = durationMinutes.clamp(1, 24 * 60);
+    final int end = DateTime.now().millisecondsSinceEpoch + minutes * 60000;
     if (end > customLockEndEpochMsCache) {
       customLockEndEpochMsCache = end;
       try {

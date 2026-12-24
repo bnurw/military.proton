@@ -264,11 +264,12 @@ class PureLogicTest {
     @Test
     fun emergencyKeysRatchetThreeForNinetyDays() {
         val anchorNow = 1_798_000_000_000L
-        // Spending one key with a 30-minute unlock: accepted.
+        // Spending one key cancels the session: an unlock until
+        // the lock would have ended (here 3 hours) is accepted.
         val one = signedPolicy(
             keysUsed = 1,
             keyUseEpochsMs = listOf(anchorNow),
-            keyUnlockUntilEpochMs = anchorNow + 30 * 60_000L,
+            keyUnlockUntilEpochMs = anchorNow + 180 * 60_000L,
         )
         assertTrue(
             policyWeakeningViolations(signedPolicy(), one).isEmpty(),
@@ -299,14 +300,16 @@ class PureLogicTest {
                 ),
             ).isNotEmpty(),
         )
-        // Unlock longer than 30 minutes: rejected.
+        // Unlock past this lock session (beyond the contract
+        // day, no custom lock that long): rejected.
         assertTrue(
             policyWeakeningViolations(
                 signedPolicy(),
                 signedPolicy(
                     keysUsed = 1,
                     keyUseEpochsMs = listOf(anchorNow),
-                    keyUnlockUntilEpochMs = anchorNow + 31 * 60_000L,
+                    keyUnlockUntilEpochMs =
+                        anchorNow + 25 * 60 * 60_000L,
                 ),
             ).isNotEmpty(),
         )
@@ -315,7 +318,8 @@ class PureLogicTest {
             policyWeakeningViolations(
                 one,
                 one.copy(
-                    keyUnlockUntilEpochMs = anchorNow + 30 * 60_000L + 1,
+                    keyUnlockUntilEpochMs =
+                        anchorNow + 180 * 60_000L + 1,
                 ),
             ).isNotEmpty(),
         )
@@ -326,14 +330,56 @@ class PureLogicTest {
                 signedPolicy(keysUsed = 1, keyUseEpochsMs = listOf(999L)),
             ).isNotEmpty(),
         )
-        // Unlock cap helper: min(lock end, now + 30 min).
+        // Unlock helper: whole session cancelled, no timer.
+        // Known end wins however far; unknown end falls back to
+        // the contract-day end passed in.
         assertEquals(
-            anchorNow + 10 * 60_000L,
-            EmergencyKeys.unlockUntil(anchorNow, anchorNow + 10 * 60_000L),
+            anchorNow + 180 * 60_000L,
+            EmergencyKeys.unlockUntil(
+                anchorNow,
+                anchorNow + 180 * 60_000L,
+                anchorNow + 600 * 60_000L,
+            ),
         )
         assertEquals(
-            anchorNow + 30 * 60_000L,
-            EmergencyKeys.unlockUntil(anchorNow, 0L),
+            anchorNow + 600 * 60_000L,
+            EmergencyKeys.unlockUntil(
+                anchorNow, 0L, anchorNow + 600 * 60_000L,
+            ),
+        )
+        // Prayer/anchor lock: never key-openable. Deep-work and
+        // no-window (custom/blocked-app) locks are.
+        assertTrue(!emergencyKeyAllowedForWindowKind("anchor"))
+        assertTrue(emergencyKeyAllowedForWindowKind("deep_work"))
+        assertTrue(emergencyKeyAllowedForWindowKind(null))
+        // One key per week: second key inside 7 days rejected,
+        // at 7 days accepted.
+        val dayMs = 86_400_000L
+        assertTrue(
+            policyWeakeningViolations(
+                signedPolicy(
+                    keysUsed = 1,
+                    keyUseEpochsMs = listOf(anchorNow),
+                ),
+                signedPolicy(
+                    keysUsed = 2,
+                    keyUseEpochsMs =
+                        listOf(anchorNow, anchorNow + 6 * dayMs),
+                ),
+            ).isNotEmpty(),
+        )
+        assertTrue(
+            policyWeakeningViolations(
+                signedPolicy(
+                    keysUsed = 1,
+                    keyUseEpochsMs = listOf(anchorNow),
+                ),
+                signedPolicy(
+                    keysUsed = 2,
+                    keyUseEpochsMs =
+                        listOf(anchorNow, anchorNow + 7 * dayMs),
+                ),
+            ).isEmpty(),
         )
     }
 

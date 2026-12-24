@@ -5,7 +5,8 @@
 /// other apps; this screen is the same information inside the app.
 /// Nothing here can dismiss, pause, or shorten a lock — except one
 /// emergency key (3 for the 90 days, strict double confirm), which
-/// unlocks only this lock session. Emergency calls are always free.
+/// cancels only this lock session. Prayer lock can never be opened
+/// with a key. Emergency calls are always free.
 library;
 
 import 'dart:async';
@@ -13,6 +14,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../data/contract_store.dart';
+import '../domain/emergency_keys.dart';
 import '../domain/contract.dart';
 import '../foundation/constants.dart';
 import '../foundation/custom_icons.dart';
@@ -31,6 +33,8 @@ class LockOverlayScreen extends StatefulWidget {
     required this.serverVerified,
     this.keysLeft = 0,
     this.onUseKey,
+    this.prayerLock = false,
+    this.nextKeyAvailableEpochMs = 0,
     super.key,
   });
 
@@ -56,6 +60,16 @@ class LockOverlayScreen extends StatefulWidget {
   /// Null hides the key action.
   final Future<bool> Function(Duration remaining)? onUseKey;
 
+  /// Prayer/anchor lock: no key can open it (Nur). The key action
+  /// is replaced by the plain line, and native refuses the spend
+  /// even if this screen is bypassed.
+  final bool prayerLock;
+
+  /// When the next key may be spent (one per week); 0/past =
+  /// available now. In cooldown the key action is replaced by
+  /// the next-available date, and native refuses the spend.
+  final int nextKeyAvailableEpochMs;
+
   @override
   State<LockOverlayScreen> createState() => _LockOverlayScreenState();
 }
@@ -80,6 +94,11 @@ class _LockOverlayScreenState extends State<LockOverlayScreen> {
           timer.cancel();
         }
       });
+      // The overlay never outlives its lock: at zero it leaves
+      // by itself instead of waiting for a back press.
+      if (_remaining <= Duration.zero && mounted) {
+        Navigator.of(context).maybePop();
+      }
     });
   }
 
@@ -150,19 +169,34 @@ class _LockOverlayScreenState extends State<LockOverlayScreen> {
                                 : 'Remaining. Local time. Lock holds.',
                           ),
                           const SizedBox(height: AppSpacing.lg),
-                          const Text(
-                            'This lock ends when the window ends. It cannot '
-                            'be dismissed, paused, or shortened. One '
-                            'emergency key can open this lock only.',
-                            style: AppType.bodySecondary,
+                          Text(
+                            widget.prayerLock
+                                ? "It's prayer time. You cannot open "
+                                      'this lock.'
+                                : 'This lock ends when the window ends. '
+                                      'It cannot be dismissed, paused, '
+                                      'or shortened. One emergency key '
+                                      'can cancel this lock only.',
+                            style: widget.prayerLock
+                                ? AppType.body.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  )
+                                : AppType.bodySecondary,
                           ),
                           const SizedBox(height: AppSpacing.md),
                           Text(
-                            widget.keysLeft > 0
+                            widget.keysLeft <= 0
+                                ? 'No keys left.'
+                                : widget.nextKeyAvailableEpochMs >
+                                      DateTime.now().millisecondsSinceEpoch
                                 ? 'You have ${widget.keysLeft} '
                                       '${widget.keysLeft == 1 ? 'key' : 'keys'} '
-                                      'left.'
-                                : 'No keys left.',
+                                      'left. One key per week. Next '
+                                      'key available '
+                                      '${formatKeyDate(widget.nextKeyAvailableEpochMs)}.'
+                                : 'You have ${widget.keysLeft} '
+                                      '${widget.keysLeft == 1 ? 'key' : 'keys'} '
+                                      'left.',
                             style: AppType.body.copyWith(
                               fontWeight: FontWeight.w600,
                             ),
@@ -193,8 +227,12 @@ class _LockOverlayScreenState extends State<LockOverlayScreen> {
                                 widget.platform.openDialer();
                               },
                             ),
-                          if (widget.onUseKey != null &&
-                              widget.keysLeft > 0) ...<Widget>[
+                          if (!widget.prayerLock &&
+                              widget.onUseKey != null &&
+                              widget.keysLeft > 0 &&
+                              widget.nextKeyAvailableEpochMs <=
+                                  DateTime.now()
+                                      .millisecondsSinceEpoch) ...<Widget>[
                             const SizedBox(height: AppSpacing.md),
                             SecondaryButton(
                               label: 'Use a key (${widget.keysLeft} left)',

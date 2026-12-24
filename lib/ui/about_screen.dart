@@ -209,9 +209,12 @@ class _AboutScreenState extends State<AboutScreen> {
                 _row(
                   CustomIconName.key,
                   'Emergency keys',
-                  'You have 3 keys for the 90 days. One key opens '
-                      'only the lock you are in, for up to 30 '
-                      'minutes. The next lock is normal. Using a '
+                  'You have 3 keys for the 90 days. One key '
+                      'cancels only the lock you are in, until '
+                      'it would have ended. Prayer lock cannot '
+                      'be opened with a key, and at most one '
+                      'key per week. The next lock is normal. '
+                      'Using a '
                       'key needs a strict double confirm, so an '
                       'accidental tap can never spend one.',
                 ),

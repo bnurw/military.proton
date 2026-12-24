@@ -485,7 +485,7 @@ Map<String, Object?> nativePolicyProjection(
     // Emergency keys (Nur): 3 for the whole 90 days, no refill.
     // keysUsed only ever increases (native ratchet);
     // keyUseEpochsMs is the audit trail; keyUnlockUntilEpochMs
-    // is the live key unlock, capped at 30 minutes natively.
+    // is the live key unlock, until that lock would have ended.
     'keysUsed': keysUsed,
     'keyUseEpochsMs': keyUseEpochsMs,
     'keyUnlockUntilEpochMs': keyUnlockUntilEpochMs,

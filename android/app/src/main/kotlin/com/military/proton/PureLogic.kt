@@ -30,6 +30,12 @@ data class LockedWindow(
     fun contains(minuteOfDay: Int): Boolean = windowContains(startMinute, endMinute, minuteOfDay)
 }
 
+/** Prayer/anchor lock can never be opened with a key (Nur).
+ *  Keys work only on custom, deep-work and blocked-app locks
+ *  (no active locked window, or a deep-work window). */
+fun emergencyKeyAllowedForWindowKind(kind: String?): Boolean =
+    kind != "anchor"
+
 fun minuteOfDay(now: Calendar): Int =
     now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
 
@@ -50,6 +56,18 @@ fun dayStartEpochMs(timezoneId: String, epochMs: Long): Long {
     cal.set(Calendar.MINUTE, 0)
     cal.set(Calendar.SECOND, 0)
     cal.set(Calendar.MILLISECOND, 0)
+    return cal.timeInMillis
+}
+
+/** Epoch ms of the next local midnight (contract timezone):
+ *  the end of the contract day containing [epochMs]. */
+fun contractDayEndEpochMs(timezoneId: String, epochMs: Long): Long {
+    val cal = contractCalendar(timezoneId, epochMs)
+    cal.set(Calendar.HOUR_OF_DAY, 0)
+    cal.set(Calendar.MINUTE, 0)
+    cal.set(Calendar.SECOND, 0)
+    cal.set(Calendar.MILLISECOND, 0)
+    cal.add(Calendar.DAY_OF_YEAR, 1)
     return cal.timeInMillis
 }
 
@@ -779,6 +797,14 @@ fun policyWeakeningViolations(old: Policy, new: Policy): List<String> {
     ) {
         violations += "custom lock shortened or cancelled"
     }
+    // Safety cap: a newly authored custom lock runs at most
+    // 24 hours, so no typo or forged projection bricks the phone.
+    if (anchorNow > 0 &&
+        new.customLockEndEpochMs > old.customLockEndEpochMs &&
+        new.customLockEndEpochMs > anchorNow + 86_400_000L
+    ) {
+        violations += "custom lock longer than 24 hours"
+    }
     // Study mode is a permission, so ending/shortening is allowed,
     // but a session may never be authored longer than 90 minutes
     // past the candidate anchor time — no permanent YouTube pass.
@@ -790,8 +816,10 @@ fun policyWeakeningViolations(old: Policy, new: Policy): List<String> {
     // Emergency keys (Nur): keysUsed only ever increases, by at
     // most one per save, never past 3 for the 90 days; the audit
     // epochs only grow; a live unlock may only appear
-    // or extend together with a newly spent key and never runs
-    // more than 30 minutes past the candidate anchor time.
+    // or extend together with a newly spent key, and it cancels
+    // only the current lock session — never past that session's
+    // end (custom-lock end, or the end of the contract day for
+    // deep-work/blocked-app sessions, both within a day).
     if (new.keysUsed < old.keysUsed) {
         violations += "emergency keys refilled"
     }
@@ -806,11 +834,21 @@ fun policyWeakeningViolations(old: Policy, new: Policy): List<String> {
     ) {
         violations += "emergency key audit trail shrank"
     }
+    // One key per week: a newly spent key must sit at least
+    // 7 days after the previous use.
+    val previousUse = old.keyUseEpochsMs.maxOrNull()
+    val newestUse = new.keyUseEpochsMs.maxOrNull()
+    if (new.keysUsed > old.keysUsed && previousUse != null &&
+        newestUse != null &&
+        newestUse < previousUse + EmergencyKeys.COOLDOWN_MS
+    ) {
+        violations += "emergency keys spent within one week"
+    }
     if (anchorNow > 0 &&
         new.keyUnlockUntilEpochMs >
-        anchorNow + EmergencyKeys.UNLOCK_MINUTES * 60_000L
+        maxOf(new.customLockEndEpochMs, anchorNow + 86_400_000L)
     ) {
-        violations += "key unlock longer than 30 minutes"
+        violations += "key unlock past this lock session"
     }
     if (new.keyUnlockUntilEpochMs > old.keyUnlockUntilEpochMs &&
         new.keysUsed == old.keysUsed &&

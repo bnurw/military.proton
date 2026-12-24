@@ -20,6 +20,7 @@ import '../domain/anchors.dart';
 import '../domain/completion.dart';
 import '../domain/contract.dart';
 import '../domain/deep_work.dart';
+import '../domain/emergency_keys.dart';
 import '../domain/streak.dart';
 import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
@@ -52,6 +53,7 @@ class TodayScreen extends StatefulWidget {
     this.onOpenBlocker,
     this.keysLeft,
     this.keyUnlockUntilEpochMs = 0,
+    this.nextKeyAvailableEpochMs = 0,
   });
 
   /// The signed contract.
@@ -81,7 +83,9 @@ class TodayScreen extends StatefulWidget {
   final bool timeTrusted;
 
   /// Opens the lock overlay info screen. Null hides the action.
-  final void Function(String label, Duration remaining)? onOpenLockOverlay;
+  /// [prayerLock] marks a prayer/anchor lock, which no key opens.
+  final void Function(String label, Duration remaining, {bool prayerLock})?
+  onOpenLockOverlay;
 
   /// Custom-lock end (epoch ms); 0/past = no custom lock.
   final int customLockEndEpochMs;
@@ -120,6 +124,10 @@ class TodayScreen extends StatefulWidget {
 
   /// Live key-unlock end (epoch ms); 0/past = none.
   final int keyUnlockUntilEpochMs;
+
+  /// When the next key may be spent (one per week); 0/past =
+  /// available now.
+  final int nextKeyAvailableEpochMs;
 
   @override
   State<TodayScreen> createState() => _TodayScreenState();
@@ -782,7 +790,11 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           SecondaryButton(
             label: 'Open lock screen',
             onPressed: () {
-              widget.onOpenLockOverlay!(lockLabel, lockRemaining);
+              widget.onOpenLockOverlay!(
+                lockLabel,
+                lockRemaining,
+                prayerLock: morningLock,
+              );
             },
           ),
         ],
@@ -1293,6 +1305,12 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
                     '${formatMinute12(DateTime.fromMillisecondsSinceEpoch(widget.keyUnlockUntilEpochMs).hour * 60 + DateTime.fromMillisecondsSinceEpoch(widget.keyUnlockUntilEpochMs).minute)}. '
                     'You have ${widget.keysLeft} '
                     '${widget.keysLeft == 1 ? 'key' : 'keys'} left.'
+              : widget.nextKeyAvailableEpochMs >
+                    DateTime.now().millisecondsSinceEpoch
+              ? 'You have ${widget.keysLeft} '
+                    '${widget.keysLeft == 1 ? 'key' : 'keys'} left. '
+                    'One key per week. Next key available '
+                    '${formatKeyDate(widget.nextKeyAvailableEpochMs)}.'
               : 'You have ${widget.keysLeft} '
                     '${widget.keysLeft == 1 ? 'key' : 'keys'} left '
                     'for the 90 days.',
@@ -1308,11 +1326,12 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
                   children: const <Widget>[
                     RuleRow(
                       label: 'What one key does',
-                      value: 'Opens one lock, up to 30 minutes',
+                      value: 'Cancels one lock session',
                       note:
-                          'Only the lock you are in. It never '
-                          'runs past that lock\'s end, and the '
-                          'next lock is normal.',
+                          'Only the lock you are in, until it '
+                          'would have ended. Prayer lock cannot '
+                          'be opened with a key. At most one key '
+                          'per week. The next lock is normal.',
                     ),
                     RuleRow(
                       label: 'How to use a key',
@@ -1816,7 +1835,10 @@ class _CustomLockPageState extends State<_CustomLockPage> {
 
   Future<void> _confirm() async {
     final int? custom = int.tryParse(_custom.text.trim());
-    final int minutes = custom != null && custom > 0 ? custom : _minutes;
+    // Safety cap: at most 24 hours, so a typed typo (99999)
+    // can never lock the phone for days.
+    final int minutes = (custom != null && custom > 0 ? custom : _minutes)
+        .clamp(1, 24 * 60);
     final bool? ok = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
@@ -1875,8 +1897,10 @@ class _CustomLockPageState extends State<_CustomLockPage> {
         AppTextField(
           controller: _custom,
           label: 'Or write custom minutes',
-          hint: 'Example: 45',
-          helperText: 'Writing here replaces the tapped length.',
+          hint: '45',
+          helperText:
+              'Writing here replaces the tapped length. '
+              'Longest custom lock is 24 hours.',
           keyboardType: TextInputType.number,
           onChanged: (_) => setState(() {}),
         ),

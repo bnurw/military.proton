@@ -106,8 +106,21 @@ class WindowAlarmReceiver : BroadcastReceiver() {
         WindowAlarmScheduler.reschedule(context)
         val policy = PolicyStore.load(context) ?: return
         if (!policy.signed || policy.isExpired(context)) return
+        // Key-cancelled session: boundary alarms must not bring
+        // the shield back inside the cancelled lock.
+        if (policy.keyUnlockActive(context)) return
         val foreground = foregroundPackage(context) ?: return
         if (foreground == context.packageName) return
+        if (policy.customLockActive(context)) {
+            if (!Whitelist.isCustomLockWhitelisted(context, foreground)) {
+                ShieldLauncher.launch(
+                    context, foreground,
+                    "Custom lock is active. Only emergency calls " +
+                        "are available until it ends.",
+                )
+            }
+            return
+        }
         if (Whitelist.isWhitelisted(context, policy, foreground)) return
         val locked = policy.activeLockedWindow(context)
         val blockedNow = foreground in policy.blockedPackages &&

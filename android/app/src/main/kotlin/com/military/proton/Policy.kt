@@ -69,8 +69,8 @@ data class Policy(
     /** Epoch of every key spent (audit trail).
      *  Size must equal [keysUsed]. */
     val keyUseEpochsMs: List<Long> = emptyList(),
-    /** Live key-unlock end (epoch ms), 0 = none. Capped at
-     *  30 minutes by the native ratchet gate. */
+    /** Live key-unlock end (epoch ms), 0 = none: until the
+     *  cancelled lock session would have ended. */
     val keyUnlockUntilEpochMs: Long = 0L,
     /**
      * True only for the native synthetic fail-closed placeholder
@@ -140,9 +140,13 @@ data class Policy(
 
     /** Key unlock live now (Nur): this lock session only. The
      *  encrypted blob is merged in, so a key spent on the shield
-     *  counts before Dart re-syncs. Unknown time grants nothing. */
+     *  counts before Dart re-syncs. Unknown time grants nothing.
+     *  Prayer/anchor lock always wins: a key spent before prayer
+     *  never opens the prayer lock itself. */
     fun keyUnlockActive(context: Context): Boolean =
-        EmergencyKeys.unlockActive(context, this)
+        emergencyKeyAllowedForWindowKind(
+            activeLockedWindow(context)?.kind,
+        ) && EmergencyKeys.unlockActive(context, this)
 
     fun inNotificationBlockWindow(context: Context): Boolean {
         // Key unlock: notifications behave normally for the
@@ -847,6 +851,7 @@ object PolicyStore {
 object Whitelist {
     @Volatile private var cachedDialer: String? = null
     @Volatile private var cachedSms: String? = null
+    @Volatile private var cachedLauncher: String? = null
     @Volatile private var resolvedAtMs: Long = 0L
 
     private fun refreshResolves(context: Context) {
@@ -865,10 +870,27 @@ object Whitelist {
         } catch (_: Exception) {
             null
         }
+        cachedLauncher = try {
+            context.packageManager.resolveActivity(
+                Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_HOME),
+                0,
+            )?.activityInfo?.packageName
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun isWhitelisted(context: Context, policy: Policy, pkg: String): Boolean {
         if (pkg == context.packageName) return true
+        // Recovery valve (Nur audit): when the signed policy is
+        // unreadable (synthetic fail-closed), Settings, the
+        // launcher and the package installer stay open so the
+        // user can always reach App info and uninstall. A
+        // readable signed lock still shields Settings.
+        if (policy.synthetic && isRecoveryPackage(context, pkg)) {
+            return true
+        }
         if (pkg == "com.android.systemui") return true
         if (OemSafetyPackages.isSafetyPackage(pkg)) return true
         if (pkg in policy.whitelistPackages) return true
@@ -893,6 +915,17 @@ object Whitelist {
         if (OemSafetyPackages.isSafetyPackage(pkg)) return true
         refreshResolves(context)
         return pkg == cachedSms || pkg == cachedDialer
+    }
+
+    private fun isRecoveryPackage(context: Context, pkg: String): Boolean {
+        if (pkg == "com.android.settings" ||
+            pkg == "com.android.packageinstaller" ||
+            pkg == "com.google.android.packageinstaller"
+        ) {
+            return true
+        }
+        refreshResolves(context)
+        return pkg == cachedLauncher
     }
 
     /** System packages whose call/alarm category is trusted (OS-12). */

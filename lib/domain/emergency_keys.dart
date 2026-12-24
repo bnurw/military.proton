@@ -4,9 +4,14 @@
 /// Rules, one source of truth for Dart (native mirrors in
 /// `EmergencyKeys.kt`):
 /// * 3 keys for the whole 90-day contract (Nur). No refill.
-/// * Using a key unlocks only the current lock session, for at
-///   most [emergencyKeyUnlockMinutes] minutes and never past the
-///   end of that lock window. The next lock is normal.
+/// * Using a key cancels only the current lock session: it
+///   stays open until that lock would have ended. No timer.
+///   The next lock is normal.
+/// * At most one key per week (Nur): 7 days must pass between
+///   key uses, so all 3 can never be spent in one day or week.
+/// * Prayer/anchor lock can never be opened with a key (Nur):
+///   "It's prayer time. You cannot open this lock." Keys work
+///   only on custom, deep-work and blocked-app locks.
 /// * Emergency calls/contacts are always free and never use a key.
 /// * Use requires a strict double confirm (type KEY, then press
 ///   and hold), so an accidental tap can never spend a key.
@@ -18,8 +23,8 @@ import 'dart:convert';
 /// Keys for the whole 90-day contract. No refill (Nur).
 const int emergencyKeysTotal = 3;
 
-/// Longest unlock one key buys, in minutes.
-const int emergencyKeyUnlockMinutes = 30;
+/// Minimum gap between two key uses: 7 days (Nur).
+const int emergencyKeyCooldownDays = 7;
 
 /// Phrase typed as the first confirm before a key is spent.
 const String emergencyKeyPhrase = 'KEY';
@@ -92,6 +97,20 @@ class EmergencyKeyState {
     return left < 0 ? 0 : left;
   }
 
+  /// When the next key may be spent (epoch ms); 0 = available
+  /// now. One key per week, so this is 7 days after the last use.
+  int get nextKeyAvailableEpochMs {
+    if (useEpochsMs.isEmpty) {
+      return 0;
+    }
+    return useEpochsMs.last +
+        emergencyKeyCooldownDays * Duration.millisecondsPerDay;
+  }
+
+  /// Whether a key may be spent at [nowEpochMs] (cooldown over).
+  bool keyAvailableAt(int nowEpochMs) =>
+      keysLeft > 0 && nextKeyAvailableEpochMs <= nowEpochMs;
+
   /// Whether a key unlock is live at [nowEpochMs].
   bool unlockActiveAt(int nowEpochMs) => keyUnlockUntilEpochMs > nowEpochMs;
 
@@ -107,13 +126,31 @@ class EmergencyKeyState {
 }
 
 /// Unlock end for a key spent at [nowEpochMs] inside a lock that
-/// ends at [lockEndEpochMs] (0 = no known end, e.g. a blocked app
-/// or gaming cap): at most 30 minutes, never past the lock end.
+/// ends at [lockEndEpochMs]: the whole session is cancelled, so
+/// the unlock runs until that lock would have ended. Returns 0
+/// when the session end is unknown (blocked app / gaming cap);
+/// native then uses the end of the contract day.
 int emergencyKeyUnlockUntil(int nowEpochMs, int lockEndEpochMs) {
-  final int cap =
-      nowEpochMs + emergencyKeyUnlockMinutes * Duration.millisecondsPerMinute;
-  if (lockEndEpochMs > nowEpochMs && lockEndEpochMs < cap) {
-    return lockEndEpochMs;
-  }
-  return cap;
+  return lockEndEpochMs > nowEpochMs ? lockEndEpochMs : 0;
+}
+
+/// Plain date for "Next key available ..." wording, e.g.
+/// `31 Dec 2026`. Local date of [epochMs].
+String formatKeyDate(int epochMs) {
+  const List<String> months = <String>[
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  final DateTime date = DateTime.fromMillisecondsSinceEpoch(epochMs);
+  return '${date.day} ${months[date.month - 1]} ${date.year}';
 }

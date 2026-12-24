@@ -222,10 +222,12 @@ struct MilitaryProtonPolicy: Decodable {
                                   forKey: .keyUnlockUntilEpochMs) ?? 0
     }
 
-    /// Key unlock live now (this lock session only). Unknown
-    /// time grants nothing.
+    /// Key unlock live now (this lock session only, until it
+    /// would have ended). Unknown time grants nothing. Prayer/
+    /// anchor lock always wins: a key never opens it.
     var keyUnlockActive: Bool {
         guard signed, let now = effectiveNowMs else { return false }
+        if activeLockedWindow()?.kind == "anchor" { return false }
         return keyUnlockUntilEpochMs > now
     }
 
@@ -272,7 +274,9 @@ struct MilitaryProtonPolicy: Decodable {
     /// Signed and still inside the 90 days (unknown time stays enforcing).
     var isEnforcing: Bool { signed && !isExpired }
 
-    private var contractCalendar: Calendar {
+    /// Calendar in the contract timezone. Internal so the Runner
+    /// bridge can compute the contract-day end for a key unlock.
+    var contractCalendar: Calendar {
         var cal = Calendar.current
         if let zone = TimeZone(identifier: timezoneId) {
             cal.timeZone = zone
@@ -550,8 +554,9 @@ struct MilitaryProtonPolicy: Decodable {
         }
         // Emergency keys (Nur): only ever increases, by at most
         // one, never past 3 for the 90 days; audit epochs only
-        // grow; a live unlock only with a newly spent key, max
-        // 30 minutes past the candidate anchor time.
+        // grow; a live unlock only with a newly spent key, and
+        // it cancels only the current lock session — never past
+        // that session's end (within the contract day).
         if new.keysUsed < old.keysUsed {
             violations.append("emergency keys refilled")
         }
@@ -565,11 +570,19 @@ struct MilitaryProtonPolicy: Decodable {
             || !Set(new.keyUseEpochsMs).isSuperset(of: Set(old.keyUseEpochsMs)) {
             violations.append("emergency key audit trail shrank")
         }
+        // One key per week: a newly spent key sits at least
+        // 7 days after the previous use.
+        if new.keysUsed > old.keysUsed,
+           let previousUse = old.keyUseEpochsMs.max(),
+           let newestUse = new.keyUseEpochsMs.max(),
+           newestUse < previousUse + 7 * 86_400_000 {
+            violations.append("emergency keys spent within one week")
+        }
         let anchorNow = new.serverTimeAnchor?.isValid == true
             ? (new.serverTimeAnchor?.serverEpochMs ?? 0) : 0
         if anchorNow > 0,
-           new.keyUnlockUntilEpochMs > anchorNow + 30 * 60_000 {
-            violations.append("key unlock longer than 30 minutes")
+           new.keyUnlockUntilEpochMs > anchorNow + 86_400_000 {
+            violations.append("key unlock past this lock session")
         }
         if new.keyUnlockUntilEpochMs > old.keyUnlockUntilEpochMs,
            new.keysUsed == old.keysUsed,

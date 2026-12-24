@@ -2919,8 +2919,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       _agreementRow(
         CustomIconName.key,
         '3 emergency keys',
-        'One key opens only the lock you are in, up to '
-            '30 minutes. Strict double confirm. No refill.',
+        'One key cancels only the lock you are in, until it '
+            'would have ended. Prayer lock cannot be opened '
+            'with a key. At most one key per week. Strict '
+            'double confirm. No refill.',
       ),
       _agreementRow(
         CustomIconName.phone,
@@ -2937,9 +2939,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         'never weakened or time-shifted for 90 days. There is no '
         'pause, skip, freeze or streak reset. Blocked apps, '
         'windows and limits can only become stricter. You have '
-        '3 emergency keys for the 90 days; one key opens only '
-        'the current lock, up to 30 minutes, with a strict '
-        'double confirm. Emergency '
+        '3 emergency keys for the 90 days; one key cancels '
+        'only the current lock session, until it would have '
+        'ended, with a strict double confirm. Prayer lock '
+        'cannot be opened with a key, and at most one key '
+        'can be used per week. Emergency '
         'calls, alarms, bank codes and your contacts always work. '
         'Everything stays offline on this phone; clearing storage '
         'or uninstalling removes the contract.',

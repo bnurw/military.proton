@@ -27,22 +27,40 @@ void main() {
       expect(all.keysLeft, 0);
     });
 
-    test('unlock is at most 30 minutes, never past lock end', () {
+    test('key cancels the whole session, no timer', () {
       const int now = 1000000;
-      expect(
-        emergencyKeyUnlockUntil(now, 0),
-        now + 30 * Duration.millisecondsPerMinute,
-      );
+      // Unlock runs until the lock would have ended, however
+      // long that is: 10 minutes or 3 hours, same rule.
       expect(emergencyKeyUnlockUntil(now, now + 10 * 60000), now + 10 * 60000);
       expect(
-        emergencyKeyUnlockUntil(now, now + 90 * 60000),
-        now + 30 * Duration.millisecondsPerMinute,
+        emergencyKeyUnlockUntil(now, now + 180 * 60000),
+        now + 180 * 60000,
       );
-      // Past lock end reads as unknown: 30-minute cap applies.
-      expect(
-        emergencyKeyUnlockUntil(now, now - 1),
-        now + 30 * Duration.millisecondsPerMinute,
+      // Unknown session end reads as 0: native uses the end of
+      // the contract day.
+      expect(emergencyKeyUnlockUntil(now, 0), 0);
+      expect(emergencyKeyUnlockUntil(now, now - 1), 0);
+    });
+
+    test('one key per week: 7 days between uses', () {
+      const int day = Duration.millisecondsPerDay;
+      const EmergencyKeyState fresh = EmergencyKeyState(
+        contractId: 'c1',
+        useEpochsMs: <int>[],
+        keyUnlockUntilEpochMs: 0,
       );
+      expect(fresh.nextKeyAvailableEpochMs, 0);
+      expect(fresh.keyAvailableAt(1000), isTrue);
+      const EmergencyKeyState used = EmergencyKeyState(
+        contractId: 'c1',
+        useEpochsMs: <int>[100 * day],
+        keyUnlockUntilEpochMs: 0,
+      );
+      expect(used.nextKeyAvailableEpochMs, 107 * day);
+      expect(used.keyAvailableAt(100 * day), isFalse);
+      expect(used.keyAvailableAt(106 * day), isFalse);
+      expect(used.keyAvailableAt(107 * day), isTrue);
+      expect(formatKeyDate(0).endsWith('1970'), isTrue);
     });
 
     test('state JSON round-trips; malformed reads as null', () {

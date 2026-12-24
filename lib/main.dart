@@ -1001,23 +1001,31 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
           onSession: _store.saveSession,
         );
       }
-      return const Scaffold(
+      return Scaffold(
         body: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Text('Signed contract unreadable', style: AppType.title),
-              SizedBox(height: AppSpacing.md),
-              Text(
+              const Text('Signed contract unreadable', style: AppType.title),
+              const SizedBox(height: AppSpacing.md),
+              const Text(
                 'A signed contract exists on this device but its '
                 'encrypted policy cannot be read, so restrictions '
                 'stay locked (fail-closed) and a new contract cannot '
                 'replace it. There is no account or server copy in '
-                'the offline build. Uninstalling the app removes '
-                'enforcement and all local data.',
+                'the offline build. Emergency calls still work. '
+                'Settings and your home screen stay open in this '
+                'state: uninstalling the app from App info removes '
+                'enforcement and all local data. You are never '
+                'stuck with no way out.',
                 style: AppType.body,
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              PrimaryButton(
+                label: 'Open App info',
+                onPressed: () => _platform.openAppInfo(),
               ),
             ],
           ),
@@ -1054,6 +1062,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         studyModeEndEpochMs: _studyModeEndEpochMs,
         keysLeft: _emergencyKeys?.keysLeft ?? emergencyKeysTotal,
         keyUnlockUntilEpochMs: _emergencyKeys?.keyUnlockUntilEpochMs ?? 0,
+        nextKeyAvailableEpochMs: _emergencyKeys?.nextKeyAvailableEpochMs ?? 0,
         platform: _platform,
         onOpenAnalytics: () => setState(() => _tab = 1),
         onOpenLocked: () => setState(() => _tab = 2),
@@ -1106,23 +1115,27 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
           auditLog.record(AuditCategory.contract, 'study_mode_ended');
           return end;
         },
-        onOpenLockOverlay: (String label, Duration remaining) {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (BuildContext context) {
-                return LockOverlayScreen(
-                  contract: contract,
-                  platform: _platform,
-                  activeLabel: label,
-                  remaining: remaining,
-                  serverVerified: _authoritativeTime.hasAttestation,
-                  keysLeft: _emergencyKeys?.keysLeft ?? emergencyKeysTotal,
-                  onUseKey: _useEmergencyKey,
-                );
-              },
-            ),
-          );
-        },
+        onOpenLockOverlay:
+            (String label, Duration remaining, {bool prayerLock = false}) {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) {
+                    return LockOverlayScreen(
+                      contract: contract,
+                      platform: _platform,
+                      activeLabel: label,
+                      remaining: remaining,
+                      serverVerified: _authoritativeTime.hasAttestation,
+                      keysLeft: _emergencyKeys?.keysLeft ?? emergencyKeysTotal,
+                      onUseKey: _useEmergencyKey,
+                      prayerLock: prayerLock,
+                      nextKeyAvailableEpochMs:
+                          _emergencyKeys?.nextKeyAvailableEpochMs ?? 0,
+                    );
+                  },
+                ),
+              );
+            },
       ),
       ProgressScreen(
         contract: contract,

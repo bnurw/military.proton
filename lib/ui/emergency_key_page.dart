@@ -1,9 +1,10 @@
 /// Emergency key double confirm (Nur): type KEY, then press and
 /// hold. An accidental tap can never spend a key.
 ///
-/// One key unlocks only the current lock session, for up to
-/// 30 minutes and never past that lock's end. The next lock is
-/// normal. Emergency calls are always free and never need a key.
+/// One key cancels only the current lock session: it stays open
+/// until that lock would have ended. The next lock is normal.
+/// Prayer lock can never be opened with a key, so this page is
+/// never offered there. Emergency calls are always free.
 /// Display is plain: "You have X keys left" for the 90 days.
 library;
 
@@ -121,9 +122,9 @@ class _EmergencyKeyPageState extends State<EmergencyKeyPage> {
       subtitle: 'You have $left ${left == 1 ? 'key' : 'keys'} left.',
       children: <Widget>[
         const Text(
-          'This unlocks only this lock, for up to '
-          '$emergencyKeyUnlockMinutes minutes. The next lock is '
-          'normal. Emergency calls never need a key.',
+          'This cancels only this lock. It stays open until '
+          'this lock would have ended. The next lock is normal. '
+          'Emergency calls never need a key.',
           style: AppType.bodySecondary,
         ),
         const SizedBox(height: AppSpacing.md),
