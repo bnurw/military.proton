@@ -2215,7 +2215,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ),
       const SizedBox(height: AppSpacing.lg),
       FixedSelectGrid(
-        columns: 3,
+        columns: 2,
         labels: <String>[
           for (int level = 1; level <= 5; level++)
             '$level · ${strictnessLabel(level)}',
