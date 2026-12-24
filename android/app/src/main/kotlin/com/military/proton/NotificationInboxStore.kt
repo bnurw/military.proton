@@ -17,9 +17,11 @@ import java.security.MessageDigest
  *  - Stored only in the Keystore-encrypted blob store
  *    (PolicyStore.saveBlob, AES-GCM) on this phone. Nothing
  *    leaves the device.
+ *  - Unkept entries auto-delete after 24 hours (pruned on every
+ *    read and write) so the inbox never becomes a growing cache.
+ *    Kept (starred) entries never expire.
  *  - Capped at [MAX_ENTRIES] unkept entries; oldest unkept are
- *    pruned first. Kept (starred) entries are never auto-deleted
- *    and do not count against the cap.
+ *    pruned first. Kept entries do not count against the cap.
  *  - Updates of one notification (same key + post time) replace
  *    the stored copy instead of duplicating it, keeping the
  *    kept flag.
@@ -29,6 +31,7 @@ object NotificationInboxStore {
     private const val BLOB_NAME = "notification_inbox"
     private const val MAX_ENTRIES = 200
     private const val MAX_TEXT = 500
+    private const val MAX_AGE_MS = 24L * 60 * 60 * 1000
 
     data class Entry(
         val id: String,
@@ -96,6 +99,19 @@ object NotificationInboxStore {
         PolicyStore.saveBlob(context, BLOB_NAME, array.toString())
     }
 
+    /**
+     * Daily expiry (Nur): unkept entries older than 24 hours go
+     * away on their own. Starred entries stay. Entries with no
+     * usable post time are left to the count cap instead of
+     * being guessed at. Returns true when something was removed.
+     */
+    private fun pruneExpired(entries: MutableList<Entry>): Boolean {
+        val cutoff = System.currentTimeMillis() - MAX_AGE_MS
+        return entries.removeAll {
+            !it.kept && it.postTimeMs in 1 until cutoff
+        }
+    }
+
     private fun prune(entries: MutableList<Entry>) {
         // Newest first ordering is maintained by callers; drop
         // oldest unkept beyond the cap. Kept never auto-deleted.
@@ -138,14 +154,17 @@ object NotificationInboxStore {
         )
         entries.removeAll { it.id == id }
         entries.add(0, entry)
+        pruneExpired(entries)
         prune(entries)
         persist(context, entries)
     }
 
-    /** All entries, newest first. */
+    /** All entries, newest first. Expired unkept are pruned. */
     @Synchronized
-    fun list(context: Context): List<Map<String, Any>> =
-        load(context).map { e ->
+    fun list(context: Context): List<Map<String, Any>> {
+        val entries = load(context)
+        if (pruneExpired(entries)) persist(context, entries)
+        return entries.map { e ->
             mapOf(
                 "id" to e.id,
                 "packageName" to e.packageName,
@@ -155,6 +174,7 @@ object NotificationInboxStore {
                 "kept" to e.kept,
             )
         }
+    }
 
     /** Stars/unstars one entry. Kept entries never auto-delete. */
     @Synchronized
@@ -162,6 +182,8 @@ object NotificationInboxStore {
         val entries = load(context)
         val entry = entries.firstOrNull { it.id == id } ?: return false
         entry.kept = kept
+        // Unstarring an old entry makes it expirable from the
+        // next read; do not vanish it under the user's finger.
         prune(entries)
         persist(context, entries)
         return true

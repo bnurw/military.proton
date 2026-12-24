@@ -1,7 +1,8 @@
 /// Notification inbox (Nur): notifications the blocker kept
 /// silent are stored encrypted on this phone, grouped by app,
-/// so free time can review them. Star the ones to keep; kept
-/// entries are never auto-deleted.
+/// so free time can review them. Unstarred entries clear
+/// after a day so the inbox never grows into a cache; starred
+/// entries stay.
 ///
 /// Security: whitelisted bank/OTP/alarm/emergency notifications
 /// are never blocked and never stored, so they never appear
@@ -152,7 +153,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
           Text(
             '${_entries.length} kept silent'
             '${keptCount > 0 ? ', $keptCount starred' : ''}. '
-            'Starred ones are never deleted automatically.',
+            'Unstarred clear after a day. Starred stay.',
             style: AppType.bodySecondary,
           ),
           const SizedBox(height: AppSpacing.md),
@@ -327,8 +328,8 @@ class _AppInboxPageState extends State<_AppInboxPage> {
       title: widget.appName,
       subtitle:
           '${_entries.length} kept silent. Star the ones you '
-          'want to keep; starred ones are never deleted '
-          'automatically.',
+          'want to keep. Unstarred clear after a day. '
+          'Starred stay.',
       children: <Widget>[
         if (_entries.isEmpty)
           const Padding(
