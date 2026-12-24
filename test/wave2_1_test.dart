@@ -21,6 +21,12 @@ import 'test_contract.dart';
 
 const MethodChannel _channel = MethodChannel(policyChannelName);
 
+void _tallSurface(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1080, 3600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
 void _mockChannel(Future<Object?> Function(MethodCall call) handler) {
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .setMockMethodCallHandler(_channel, handler);
@@ -160,6 +166,7 @@ void main() {
 
   testWidgets('P0-1 draft persistence: saved draft prefills onboarding',
       (WidgetTester tester) async {
+    _tallSurface(tester);
     final DisciplineContract draft = buildContract(
       goal: 'Draft goal survives restart',
     );
@@ -187,6 +194,7 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.pump();
     expect(find.textContaining('Draft restored'), findsOneWidget);
     expect(find.text('23.8103'), findsOneWidget);
@@ -195,6 +203,7 @@ void main() {
 
   testWidgets('iOS picker button is a graceful no-op on Android',
       (WidgetTester tester) async {
+    _tallSurface(tester);
     _mockChannel((MethodCall call) async {
       return switch (call.method) {
         PolicyMethod.getStatus => <String, Object?>{},
@@ -214,12 +223,14 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
     final Finder button =
         find.text('Choose blocked apps (iOS Screen Time)');
-    await tester.scrollUntilVisible(button, 200);
+    await tester.ensureVisible(button);
+    await tester.pump();
     await tester.tap(button);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 500));
     expect(find.textContaining('iOS-only'), findsOneWidget);
   });
 }

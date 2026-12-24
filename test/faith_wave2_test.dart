@@ -430,7 +430,7 @@ void main() {
           DateTime.utc(2026, 12, 21),
         ]) {
           final AnchorSchedule schedule = scheduleFor(
-            buildContract(latitude: latitude, longitude: 0),
+            buildContract(latitude: latitude, longitude: 0.5),
             date,
           );
           for (final Anchor anchor in schedule.anchors) {

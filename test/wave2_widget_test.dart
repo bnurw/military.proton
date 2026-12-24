@@ -15,12 +15,21 @@ import 'package:military_proton/ui/today_screen.dart';
 import 'test_contract.dart';
 
 Widget _host(Widget child) {
-  return MaterialApp(home: child);
+  // Scaffold gives ChoiceChip etc. the Material ancestor they require
+  // (in the app these screens always sit inside a Scaffold).
+  return MaterialApp(home: Scaffold(body: child));
+}
+
+void _tallSurface(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1080, 3600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
 }
 
 void main() {
   testWidgets('FA-11 onboarding has no Dhaka defaults and gates step 1',
       (WidgetTester tester) async {
+    _tallSurface(tester);
     await tester.pumpWidget(
       _host(
         OnboardingScreen(
@@ -43,6 +52,7 @@ void main() {
 
   testWidgets('locked settings: no weaken controls, deletion present',
       (WidgetTester tester) async {
+    _tallSurface(tester);
     await tester.pumpWidget(
       _host(
         ContractScreen(
