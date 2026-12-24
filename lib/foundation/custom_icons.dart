@@ -89,6 +89,9 @@ enum CustomIconName {
 
   /// Info 'i' (About button on Today).
   info,
+
+  /// Tick (a checklist item marked done).
+  check,
 }
 
 /// One custom icon, drawn by hand with paths.
@@ -442,6 +445,13 @@ class _CustomIconPainter extends CustomPainter {
         circle(12, 12, 8.6);
         dot(12, 7.8, 1.25);
         line(12, 11.2, 12, 16.4);
+      case CustomIconName.check:
+        path(
+          Path()
+            ..moveTo(4.5, 12.5)
+            ..lineTo(9.5, 17.5)
+            ..lineTo(19.5, 6.5),
+        );
       case CustomIconName.arrowLeft:
         line(19, 12, 5.5, 12);
         path(

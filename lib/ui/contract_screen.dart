@@ -4,6 +4,13 @@
 /// no remove, no reduce, no pause, no reset. Every action builds a
 /// candidate contract, runs it through the ratchet validator, and only
 /// then hands it to the app root for persistence and backend sync.
+///
+/// Layout (Nur): one clean list of sections — symbol, title, grey
+/// current-value subtitle, chevron, hairline. Each section opens its
+/// own page (page inside page) where the full values live and the one
+/// tighten action is labelled in words, never a bare plus button.
+/// Nothing is mixed on the list page, so it is always clear which
+/// section a rule belongs to and how it can be tightened.
 library;
 
 import 'package:flutter/material.dart';
@@ -56,15 +63,44 @@ class ContractScreen extends StatefulWidget {
 }
 
 class _ContractScreenState extends State<ContractScreen> {
-  bool _busy = false;
+  /// Live contract for the pushed detail pages. A pushed route does
+  /// not rebuild when this screen's [ContractScreen.contract] prop
+  /// changes after a tightening, so the pages listen to this instead
+  /// and always show the current values, never a stale snapshot.
+  late final ValueNotifier<DisciplineContract> _liveContract =
+      ValueNotifier<DisciplineContract>(widget.contract);
+
+  /// Busy flag shared with the detail pages, so their buttons
+  /// disable while a tightening is being saved.
+  final ValueNotifier<bool> _busy = ValueNotifier<bool>(false);
 
   /// Installed package names; null until known.
-  Set<String>? _installedPackages;
+  final ValueNotifier<Set<String>?> _installedPackages =
+      ValueNotifier<Set<String>?>(null);
+
+  final TextEditingController _deleteController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _loadInstalled();
+  }
+
+  @override
+  void didUpdateWidget(ContractScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(widget.contract, oldWidget.contract)) {
+      _liveContract.value = widget.contract;
+    }
+  }
+
+  @override
+  void dispose() {
+    _deleteController.dispose();
+    _liveContract.dispose();
+    _busy.dispose();
+    _installedPackages.dispose();
+    super.dispose();
   }
 
   Future<void> _loadInstalled() async {
@@ -73,22 +109,12 @@ class _ContractScreenState extends State<ContractScreen> {
     try {
       final List<InstalledApp> apps = await platform.getInstalledApps();
       if (!mounted || apps.isEmpty) return;
-      setState(() {
-        _installedPackages = <String>{
-          for (final InstalledApp app in apps) app.packageName,
-        };
-      });
+      _installedPackages.value = <String>{
+        for (final InstalledApp app in apps) app.packageName,
+      };
     } on ContractStoreException {
       // Unknown stays unknown: no warning shown.
     }
-  }
-
-  final TextEditingController _deleteController = TextEditingController();
-
-  @override
-  void dispose() {
-    _deleteController.dispose();
-    super.dispose();
   }
 
   DisciplineContract get _contract => widget.contract;
@@ -128,29 +154,35 @@ class _ContractScreenState extends State<ContractScreen> {
         .join(' ');
   }
 
+  /// Validates and submits a tightening. [pageContext] is the
+  /// context of the page the action was tapped on (a detail page,
+  /// or this list), so the result message appears on that page.
   Future<void> _submit(
+    BuildContext pageContext,
     DisciplineContract candidate, {
     String? successMessage,
   }) async {
     final RatchetResult result = validateTightening(_contract, candidate);
     if (result.isRejected) {
-      if (mounted) {
-        showAppMessage(context, result.summary);
+      if (pageContext.mounted) {
+        showAppMessage(pageContext, result.summary);
       }
       return;
     }
-    setState(() => _busy = true);
+    _busy.value = true;
     final String? failure = await widget.onTighten(candidate);
     if (!mounted) {
       return;
     }
-    setState(() => _busy = false);
-    showAppMessage(
-      context,
-      failure ??
-          successMessage ??
-          'Contract tightened. Version ${candidate.version}.',
-    );
+    _busy.value = false;
+    if (pageContext.mounted) {
+      showAppMessage(
+        pageContext,
+        failure ??
+            successMessage ??
+            'Contract tightened. Version ${candidate.version}.',
+      );
+    }
   }
 
   DisciplineContract _candidate({
@@ -178,12 +210,14 @@ class _ContractScreenState extends State<ContractScreen> {
     );
   }
 
-  Future<void> _addBlockedApp() => _addApp(gaming: false);
+  Future<void> _addBlockedApp(BuildContext pageContext) =>
+      _addApp(pageContext, gaming: false);
 
   /// Emergency contacts are safety, not lock (owner decision):
   /// numbers may change after signing. Max 2, two different
   /// people, valid numbers — enforced again by the ratchet.
   Future<void> _editEmergencyContacts() async {
+    if (_busy.value) return;
     final List<String>? contacts = await Navigator.of(context)
         .push<List<String>>(
           MaterialPageRoute<List<String>>(
@@ -196,17 +230,19 @@ class _ContractScreenState extends State<ContractScreen> {
       return;
     }
     await _submit(
+      context,
       _candidate(emergencyContacts: contacts),
       successMessage: 'Emergency contacts updated.',
     );
   }
 
-  Future<void> _addGamingApp() => _addApp(gaming: true);
+  Future<void> _addGamingApp(BuildContext pageContext) =>
+      _addApp(pageContext, gaming: true);
 
-  Future<void> _addApp({required bool gaming}) async {
+  Future<void> _addApp(BuildContext pageContext, {required bool gaming}) async {
     final TextEditingController controller = TextEditingController();
     final String? packageName = await showDialog<String>(
-      context: context,
+      context: pageContext,
       builder: (BuildContext context) {
         return AlertDialog(
           shape: RoundedRectangleBorder(
@@ -250,40 +286,42 @@ class _ContractScreenState extends State<ContractScreen> {
       },
     );
     controller.dispose();
-    if (packageName == null || packageName.isEmpty) {
+    if (packageName == null || packageName.isEmpty || !pageContext.mounted) {
       return;
     }
     final String normalised = packageName.toLowerCase();
     if (gaming) {
       if (_contract.isGamingApp(normalised)) {
-        if (mounted) {
-          showAppMessage(
-            context,
-            '${_appDisplayName(normalised)} is already a gaming app.',
-          );
-        }
+        showAppMessage(
+          pageContext,
+          '${_appDisplayName(normalised)} is already a gaming app.',
+        );
         return;
       }
       await _submit(
+        pageContext,
         _candidate(gamingApps: <String>{..._contract.gamingApps, normalised}),
       );
       return;
     }
     if (_contract.isAppBlocked(normalised)) {
-      if (mounted) {
-        showAppMessage(
-          context,
-          '${_appDisplayName(normalised)} is already blocked.',
-        );
-      }
+      showAppMessage(
+        pageContext,
+        '${_appDisplayName(normalised)} is already blocked.',
+      );
       return;
     }
     await _submit(
+      pageContext,
       _candidate(blockedApps: <String>{..._contract.blockedApps, normalised}),
     );
   }
 
-  Future<void> _extendWindow(int index, {required bool extendStart}) async {
+  Future<void> _extendWindow(
+    BuildContext pageContext,
+    int index, {
+    required bool extendStart,
+  }) async {
     final List<BlockWindow> windows = List<BlockWindow>.of(
       _contract.notificationBlockWindows,
     );
@@ -291,7 +329,7 @@ class _ContractScreenState extends State<ContractScreen> {
     final BlockWindow extended;
     if (extendStart) {
       if (window.startMinute == 0 && !window.isOvernight) {
-        showAppMessage(context, 'This window already starts at midnight.');
+        showAppMessage(pageContext, 'This window already starts at midnight.');
         return;
       }
       extended = BlockWindow(
@@ -301,7 +339,7 @@ class _ContractScreenState extends State<ContractScreen> {
       );
     } else {
       if (window.endMinute == minutesPerDay) {
-        showAppMessage(context, 'This window already ends at midnight.');
+        showAppMessage(pageContext, 'This window already ends at midnight.');
         return;
       }
       extended = BlockWindow(
@@ -313,17 +351,17 @@ class _ContractScreenState extends State<ContractScreen> {
       );
     }
     windows[index] = extended;
-    await _submit(_candidate(notificationBlockWindows: windows));
+    await _submit(pageContext, _candidate(notificationBlockWindows: windows));
   }
 
-  Future<void> _lowerWeeklyGamingLimit() async {
+  Future<void> _lowerWeeklyGamingLimit(BuildContext pageContext) async {
     if (_contract.gamingWeeklyLimitMinutes == 0) {
-      showAppMessage(context, 'Weekly gaming is already fully blocked.');
+      showAppMessage(pageContext, 'Weekly gaming is already fully blocked.');
       return;
     }
     int selected = _contract.gamingWeeklyLimitMinutes;
     final int? chosen = await showDialog<int>(
-      context: context,
+      context: pageContext,
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
@@ -372,10 +410,13 @@ class _ContractScreenState extends State<ContractScreen> {
         );
       },
     );
-    if (chosen == null || chosen == _contract.gamingWeeklyLimitMinutes) {
+    if (chosen == null ||
+        chosen == _contract.gamingWeeklyLimitMinutes ||
+        !pageContext.mounted) {
       return;
     }
     await _submit(
+      pageContext,
       _candidate(
         gamingWeeklyLimitMinutes: chosen,
         gamingLimitMinutes: chosen < _contract.gamingLimitMinutes
@@ -385,14 +426,14 @@ class _ContractScreenState extends State<ContractScreen> {
     );
   }
 
-  Future<void> _lowerGamingLimit() async {
+  Future<void> _lowerGamingLimit(BuildContext pageContext) async {
     if (_contract.gamingLimitMinutes == 0) {
-      showAppMessage(context, 'Gaming is already fully blocked.');
+      showAppMessage(pageContext, 'Gaming is already fully blocked.');
       return;
     }
     int selected = _contract.gamingLimitMinutes;
     final int? chosen = await showDialog<int>(
-      context: context,
+      context: pageContext,
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
@@ -443,389 +484,69 @@ class _ContractScreenState extends State<ContractScreen> {
         );
       },
     );
-    if (chosen == null || chosen == _contract.gamingLimitMinutes) {
+    if (chosen == null ||
+        chosen == _contract.gamingLimitMinutes ||
+        !pageContext.mounted) {
       return;
     }
-    await _submit(_candidate(gamingLimitMinutes: chosen));
+    await _submit(pageContext, _candidate(gamingLimitMinutes: chosen));
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final DisciplineContract contract = _contract;
-    final List<String> sortedApps = contract.blockedApps.toList()
-      ..sort(
-        (String a, String b) =>
-            _appDisplayName(a).compareTo(_appDisplayName(b)),
-      );
-    final List<String> sortedGamingApps = contract.gamingApps.toList()
-      ..sort(
-        (String a, String b) =>
-            _appDisplayName(a).compareTo(_appDisplayName(b)),
-      );
-    return ListView(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      children: <Widget>[
-        const Text('Locked settings', style: AppType.title),
-        const SizedBox(height: AppSpacing.sm),
-        const Text(
-          'These rules can only become stricter until day '
-          '$contractLengthDays ends.',
-          style: AppType.bodySecondary,
-        ),
-        const SectionHeader(
-          'Locked',
-          icon: CustomIconName.lock,
-          subtitle: 'Read only. Nothing here can weaken.',
-        ),
-        Column(
-          children: <Widget>[
-            RuleRow(label: 'Goal', value: contract.goal),
-            RuleRow(label: 'Faith mode', value: contract.faithMode.label),
-            if (contract.faithMode == FaithMode.islam)
-              RuleRow(
-                label: 'Calculation method',
-                value:
-                    '${contract.islamicMethod.label}, Asr factor '
-                    '${contract.asrShadowFactor}',
-              ),
-            RuleRow(
-              label: 'Period',
-              value:
-                  '${_dateLabel(contract.startDate)} – '
-                  '${_dateLabel(contract.lastDay)}',
-            ),
-            RuleRow(label: 'Timezone', value: contract.timezoneId),
-            RuleRow(
-              label: 'Strictness',
-              value:
-                  '${contract.strictness}, '
-                  '${strictnessLabel(contract.strictness)}',
-            ),
-            RuleRow(
-              label: 'Seasonal observance',
-              value: contract.seasonalObservance ? 'On' : 'Off',
-            ),
-            RuleRow(label: 'Policy version', value: '${contract.version}'),
-            for (final DeepWorkBlock block in contract.deepWorkBlocks)
-              RuleRow(
-                label: block.label,
-                value:
-                    '${formatMinute12(block.startMinute)} – '
-                    '${formatMinute12(block.endMinute)}'
-                    ', ${formatDurationMinutes(block.durationMinutes)}',
-              ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.md),
-        const Text(whitelistSummary, style: AppType.bodySecondary),
-        const SectionHeader(
-          'Emergency contacts',
-          icon: CustomIconName.phone,
-          subtitle: 'Safety, not locked. Update any time.',
-        ),
-        SettingsRow(
-          icon: CustomIconName.phone,
-          title: 'Emergency contacts',
-          subtitle: contract.emergencyContacts.isEmpty
-              ? 'Not added yet. Tap to add.'
-              : contract.emergencyContacts.join(', '),
-          onTap: _busy ? () {} : _editEmergencyContacts,
-          last: true,
-        ),
-        const SectionHeader(
-          'Blocked apps',
-          icon: CustomIconName.lock,
-          subtitle: 'Tap plus to add one. It cannot come off.',
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            if (sortedApps.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
-                child: Text('No apps blocked.', style: AppType.bodySecondary),
-              ),
-            for (final String app in sortedApps)
-              RuleRow(
-                label: 'Blocked',
-                value:
-                    _installedPackages != null &&
-                        !_installedPackages!.contains(app)
-                    ? '${_appDisplayName(app)}, not installed '
-                          'on this phone'
-                    : _appDisplayName(app),
-              ),
-            const SizedBox(height: AppSpacing.md),
-            PlusAddButton(
-              label: 'Add blocked app',
-              onPressed: _busy ? null : _addBlockedApp,
-            ),
-          ],
-        ),
-        const SectionHeader(
-          'Notification blocking',
-          icon: CustomIconName.bellOff,
-          subtitle: 'Windows can only grow.',
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            if (contract.notificationBlockWindows.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
-                child: Text(
-                  'No notification windows.',
-                  style: AppType.bodySecondary,
-                ),
-              ),
-            for (
-              int i = 0;
-              i < contract.notificationBlockWindows.length;
-              i++
-            ) ...<Widget>[
-              RuleRow(
-                label: contract.notificationBlockWindows[i].label.isEmpty
-                    ? 'Window ${i + 1}'
-                    : contract.notificationBlockWindows[i].label,
-                value: blockWindowLabel(contract.notificationBlockWindows[i]),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: TextButton(
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(64, 48),
-                        ),
-                        onPressed: _busy
-                            ? null
-                            : () => _extendWindow(i, extendStart: true),
-                        child: const Text('Start 30 min earlier'),
-                      ),
-                    ),
-                    Expanded(
-                      child: TextButton(
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(64, 48),
-                        ),
-                        onPressed: _busy
-                            ? null
-                            : () => _extendWindow(i, extendStart: false),
-                        child: const Text('End 30 min later'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ],
-        ),
-        const SectionHeader(
-          'Gaming',
-          icon: CustomIconName.gamepad,
-          subtitle: 'Limits can only go down.',
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            RuleRow(
-              label: 'Daily limit',
-              value: formatDurationMinutes(contract.gamingLimitMinutes),
-            ),
-            RuleRow(
-              label: 'Weekly limit',
-              value: formatDurationMinutes(contract.gamingWeeklyLimitMinutes),
-            ),
-            if (contract.gamingApps.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
-                child: Text(
-                  'No gaming apps categorised.',
-                  style: AppType.bodySecondary,
-                ),
-              ),
-            for (final String app in sortedGamingApps)
-              RuleRow(label: 'Gaming', value: _appDisplayName(app)),
-            const SizedBox(height: AppSpacing.md),
-            PlusAddButton(
-              label: 'Add gaming app',
-              onPressed: _busy ? null : _addGamingApp,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            SecondaryButton(
-              label: 'Lower daily gaming limit',
-              onPressed: _busy ? null : _lowerGamingLimit,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            SecondaryButton(
-              label: 'Lower weekly gaming limit',
-              onPressed: _busy ? null : _lowerWeeklyGamingLimit,
-            ),
-          ],
-        ),
-        const SectionHeader(
-          'Short video',
-          icon: CustomIconName.shieldPlain,
-          subtitle: 'Reels and Shorts.',
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            RuleRow(
-              label: 'Reels / Shorts block',
-              value: contract.blockShortVideo ? 'On' : 'Off',
-            ),
-            if (!contract.blockShortVideo) ...<Widget>[
-              const SizedBox(height: AppSpacing.md),
-              SecondaryButton(
-                label: 'Enable short-video block',
-                onPressed: _busy
-                    ? null
-                    : () => _submit(_candidate(blockShortVideo: true)),
-              ),
-            ],
-          ],
-        ),
-        const SectionHeader(
-          'Raise strictness',
-          icon: CustomIconName.tightenUp,
-          subtitle: 'Higher only. Never lower.',
-        ),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: <Widget>[
-            for (int level = contract.strictness + 1; level <= 5; level++)
-              Semantics(
-                button: true,
-                enabled: !_busy,
-                label:
-                    'Raise strictness to level $level, '
-                    '${strictnessLabel(level)}',
-                child: Material(
-                  color: AppColors.surface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadii.sm),
-                    side: const BorderSide(color: AppColors.border),
-                  ),
-                  child: InkWell(
-                    onTap: _busy
-                        ? null
-                        : () => _submit(_candidate(strictness: level)),
-                    borderRadius: BorderRadius.circular(AppRadii.sm),
-                    child: Container(
-                      height: 48,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.lg,
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        'Level $level, ${strictnessLabel(level)}',
-                        style: AppType.body.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: _busy
-                              ? AppColors.textMuted
-                              : AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            if (contract.strictness >= 5)
-              const Text(
-                'Already at maximum strictness.',
-                style: AppType.bodySecondary,
-              ),
-          ],
-        ),
-        if (!contract.seasonalObservance) ...<Widget>[
-          const SectionHeader(
-            'Seasonal observance',
-            icon: CustomIconName.calendar,
-            subtitle: 'Once on, it stays on.',
-          ),
-          SecondaryButton(
-            label: 'Enable ${contract.faithMode.seasonalLabel}',
-            onPressed: _busy
-                ? null
-                : () => _submit(_candidate(seasonalObservance: true)),
-          ),
-        ],
-        if (widget.auditExport != null) ...<Widget>[
-          const SectionHeader(
-            'Audit log',
-            icon: CustomIconName.calculator,
-            subtitle: 'Your own record, in full.',
-          ),
-          SecondaryButton(
-            label: 'Copy audit log JSON',
-            onPressed: () async {
-              await Clipboard.setData(
-                ClipboardData(text: widget.auditExport!()),
+  /// Opens one section's own page. The page rebuilds from the live
+  /// contract, so a tightening made inside it shows at once.
+  void _openSection({
+    required CustomIconName icon,
+    required String title,
+    required String subtitle,
+    required List<Widget> Function(
+      BuildContext pageContext,
+      DisciplineContract contract,
+      bool busy,
+    )
+    children,
+  }) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (BuildContext pageContext) {
+          return AnimatedBuilder(
+            animation: Listenable.merge(<Listenable>[
+              _liveContract,
+              _busy,
+              _installedPackages,
+            ]),
+            builder: (BuildContext context, Widget? _) {
+              return DetailPage(
+                icon: icon,
+                title: title,
+                subtitle: subtitle,
+                children: children(context, _liveContract.value, _busy.value),
               );
-              if (mounted) {
-                showAppMessage(context, 'Audit log copied.');
-              }
             },
-          ),
-        ],
-        if (widget.onDeleteAccount != null) ...<Widget>[
-          const SectionHeader(
-            'Delete local data',
-            icon: CustomIconName.shieldPlain,
-            subtitle: 'Permanent. Read first.',
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              const Text(
-                'There is no account and no server data: everything '
-                'is stored encrypted on this phone. Deleting local '
-                'data clears your session and records. Native '
-                'enforcement lifts only when you uninstall the app, '
-                'which also removes all local data. This is not a '
-                'way to weaken rules while keeping the contract, and it '
-                'cannot be undone. On-device enforcement ends when '
-                'you uninstall the app after deletion.',
-                style: AppType.bodySecondary,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              AppTextField(
-                controller: _deleteController,
-                label: 'Type DELETE to confirm',
-              ),
-              const SizedBox(height: AppSpacing.md),
-              SecondaryButton(
-                label: 'Delete my local data permanently',
-                onPressed: _busy
-                    ? null
-                    : () async {
-                        if (_deleteController.text.trim() !=
-                            deleteAccountPhrase) {
-                          showAppMessage(
-                            context,
-                            'Type DELETE to confirm local data deletion.',
-                          );
-                          return;
-                        }
-                        setState(() => _busy = true);
-                        final String? failure = await widget.onDeleteAccount!();
-                        if (!mounted) {
-                          return;
-                        }
-                        setState(() => _busy = false);
-                        if (failure != null) {
-                          showAppMessage(context, failure);
-                        }
-                      },
-              ),
-            ],
-          ),
-        ],
-        const SizedBox(height: AppSpacing.huge),
-      ],
+          );
+        },
+      ),
+    );
+  }
+
+  /// Small heading inside a detail page, for a named sub-section.
+  Widget _subhead(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xl, bottom: AppSpacing.sm),
+      child: Text(text, style: AppType.sectionTitle),
+    );
+  }
+
+  /// Plain empty-state line inside a detail page.
+  Widget _emptyLine(String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+      child: Text(text, style: AppType.bodySecondary),
+    );
+  }
+
+  List<String> _sortedApps(Set<String> apps) {
+    return apps.toList()..sort(
+      (String a, String b) => _appDisplayName(a).compareTo(_appDisplayName(b)),
     );
   }
 
@@ -833,6 +554,452 @@ class _ContractScreenState extends State<ContractScreen> {
     final String month = date.month.toString().padLeft(2, '0');
     final String day = date.day.toString().padLeft(2, '0');
     return '${date.year}-$month-$day';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final DisciplineContract contract = _contract;
+    final int blockedCount = contract.blockedApps.length;
+    final int windowCount = contract.notificationBlockWindows.length;
+    final int deepWorkCount = contract.deepWorkBlocks.length;
+    return ListView(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      children: <Widget>[
+        const Text('Locked settings', style: AppType.title),
+        const SizedBox(height: AppSpacing.sm),
+        const Text(
+          'Tap a section to see its rules. Rules can only become '
+          'stricter until day $contractLengthDays ends.',
+          style: AppType.bodySecondary,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        SettingsRow(
+          icon: CustomIconName.flag,
+          title: 'Contract rules',
+          subtitle: contract.goal,
+          locked: true,
+          onTap: () => _openSection(
+            icon: CustomIconName.flag,
+            title: 'Contract rules',
+            subtitle: 'Read only. Nothing here can weaken.',
+            children: _contractRulesChildren,
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.lock,
+          title: 'Blocked apps',
+          subtitle:
+              '${blockedCount == 0 ? 'No apps blocked' : '$blockedCount '
+                        '${blockedCount == 1 ? 'app' : 'apps'} blocked'}'
+              ', short video ${contract.blockShortVideo ? 'on' : 'off'}',
+          locked: true,
+          onTap: () => _openSection(
+            icon: CustomIconName.lock,
+            title: 'Blocked apps',
+            subtitle: 'You can block more apps. None can come off.',
+            children: _blockedAppsChildren,
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.gamepad,
+          title: 'Gaming',
+          subtitle:
+              '${formatDurationMinutes(contract.gamingLimitMinutes)} a day, '
+              '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)} '
+              'a week',
+          locked: true,
+          onTap: () => _openSection(
+            icon: CustomIconName.gamepad,
+            title: 'Gaming',
+            subtitle: 'Limits can only go down.',
+            children: _gamingChildren,
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.bellOff,
+          title: 'Notification windows',
+          subtitle: windowCount == 0
+              ? 'No windows'
+              : windowCount == 1
+              ? blockWindowLabel(contract.notificationBlockWindows.first)
+              : '$windowCount windows',
+          locked: true,
+          onTap: () => _openSection(
+            icon: CustomIconName.bellOff,
+            title: 'Notification windows',
+            subtitle: 'Windows can only grow, 30 minutes at a time.',
+            children: _notificationChildren,
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.timer,
+          title: 'Deep work',
+          subtitle: deepWorkCount == 0
+              ? 'No deep work blocks'
+              : deepWorkCount == 1
+              ? '${formatMinute12(contract.deepWorkBlocks.first.startMinute)}'
+                    ' – '
+                    '${formatMinute12(contract.deepWorkBlocks.first.endMinute)}'
+              : '$deepWorkCount blocks',
+          locked: true,
+          onTap: () => _openSection(
+            icon: CustomIconName.timer,
+            title: 'Deep work',
+            subtitle: 'Locked at signing. These blocks cannot change.',
+            children: _deepWorkChildren,
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.tightenUp,
+          title: 'Strictness',
+          subtitle:
+              'Level ${contract.strictness}, '
+              '${strictnessLabel(contract.strictness)}',
+          locked: true,
+          onTap: () => _openSection(
+            icon: CustomIconName.tightenUp,
+            title: 'Strictness',
+            subtitle: 'Higher only. Never lower.',
+            children: _strictnessChildren,
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.phone,
+          title: 'Emergency contacts',
+          subtitle: contract.emergencyContacts.isEmpty
+              ? 'Not added yet'
+              : contract.emergencyContacts.join(', '),
+          last: widget.onDeleteAccount == null,
+          onTap: _editEmergencyContacts,
+        ),
+        if (widget.onDeleteAccount != null)
+          SettingsRow(
+            icon: CustomIconName.shieldPlain,
+            title: 'Delete local data',
+            subtitle: 'Permanent. Read first.',
+            last: true,
+            onTap: () => _openSection(
+              icon: CustomIconName.shieldPlain,
+              title: 'Delete local data',
+              subtitle: 'Permanent. Read first.',
+              children: _deleteChildren,
+            ),
+          ),
+        const SizedBox(height: AppSpacing.huge),
+      ],
+    );
+  }
+
+  /// Contract rules page: the signed values, read only, plus the
+  /// two word-labelled actions that belong to the contract itself
+  /// (seasonal observance, audit log copy).
+  List<Widget> _contractRulesChildren(
+    BuildContext pageContext,
+    DisciplineContract contract,
+    bool busy,
+  ) {
+    return <Widget>[
+      RuleRow(label: 'Goal', value: contract.goal),
+      RuleRow(label: 'Faith mode', value: contract.faithMode.label),
+      if (contract.faithMode == FaithMode.islam)
+        RuleRow(
+          label: 'Calculation method',
+          value:
+              '${contract.islamicMethod.label}, Asr factor '
+              '${contract.asrShadowFactor}',
+        ),
+      RuleRow(
+        label: 'Period',
+        value:
+            '${_dateLabel(contract.startDate)} – '
+            '${_dateLabel(contract.lastDay)}',
+      ),
+      RuleRow(label: 'Timezone', value: contract.timezoneId),
+      RuleRow(
+        label: 'Strictness',
+        value:
+            'Level ${contract.strictness}, '
+            '${strictnessLabel(contract.strictness)}',
+      ),
+      RuleRow(
+        label: 'Seasonal observance',
+        value: contract.seasonalObservance ? 'On' : 'Off',
+      ),
+      RuleRow(label: 'Policy version', value: '${contract.version}'),
+      const Padding(
+        padding: EdgeInsets.only(top: AppSpacing.md),
+        child: Text(whitelistSummary, style: AppType.bodySecondary),
+      ),
+      if (!contract.seasonalObservance) ...<Widget>[
+        _subhead('Seasonal observance'),
+        const Text('Once on, it stays on.', style: AppType.bodySecondary),
+        const SizedBox(height: AppSpacing.md),
+        SecondaryButton(
+          label: 'Enable ${contract.faithMode.seasonalLabel}',
+          onPressed: busy
+              ? null
+              : () =>
+                    _submit(pageContext, _candidate(seasonalObservance: true)),
+        ),
+      ],
+      if (widget.auditExport != null) ...<Widget>[
+        _subhead('Audit log'),
+        const Text('Your own record, in full.', style: AppType.bodySecondary),
+        const SizedBox(height: AppSpacing.md),
+        SecondaryButton(
+          label: 'Copy audit log JSON',
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: widget.auditExport!()));
+            if (pageContext.mounted) {
+              showAppMessage(pageContext, 'Audit log copied.');
+            }
+          },
+        ),
+      ],
+    ];
+  }
+
+  /// Blocked apps page: every blocked app, the word-labelled add
+  /// action, and the short-video block that belongs with blocking.
+  List<Widget> _blockedAppsChildren(
+    BuildContext pageContext,
+    DisciplineContract contract,
+    bool busy,
+  ) {
+    final List<String> sortedApps = _sortedApps(contract.blockedApps);
+    final Set<String>? installed = _installedPackages.value;
+    return <Widget>[
+      if (sortedApps.isEmpty) _emptyLine('No apps blocked.'),
+      for (final String app in sortedApps)
+        RuleRow(
+          label: 'Blocked app',
+          value: installed != null && !installed.contains(app)
+              ? '${_appDisplayName(app)}, not installed on this phone'
+              : _appDisplayName(app),
+        ),
+      const SizedBox(height: AppSpacing.lg),
+      PrimaryButton(
+        label: 'Add blocked app',
+        busy: busy,
+        onPressed: busy ? null : () => _addBlockedApp(pageContext),
+      ),
+      _subhead('Short video'),
+      RuleRow(
+        label: 'Reels / Shorts block',
+        value: contract.blockShortVideo ? 'On' : 'Off',
+      ),
+      if (!contract.blockShortVideo) ...<Widget>[
+        const SizedBox(height: AppSpacing.md),
+        SecondaryButton(
+          label: 'Enable short-video block',
+          onPressed: busy
+              ? null
+              : () => _submit(pageContext, _candidate(blockShortVideo: true)),
+        ),
+      ],
+    ];
+  }
+
+  /// Gaming page: both limits, the categorised apps, and the three
+  /// word-labelled tighten actions.
+  List<Widget> _gamingChildren(
+    BuildContext pageContext,
+    DisciplineContract contract,
+    bool busy,
+  ) {
+    final List<String> sortedGamingApps = _sortedApps(contract.gamingApps);
+    return <Widget>[
+      RuleRow(
+        label: 'Daily limit',
+        value: formatDurationMinutes(contract.gamingLimitMinutes),
+      ),
+      RuleRow(
+        label: 'Weekly limit',
+        value: formatDurationMinutes(contract.gamingWeeklyLimitMinutes),
+      ),
+      if (sortedGamingApps.isEmpty) _emptyLine('No gaming apps categorised.'),
+      for (final String app in sortedGamingApps)
+        RuleRow(label: 'Gaming app', value: _appDisplayName(app)),
+      const SizedBox(height: AppSpacing.lg),
+      PrimaryButton(
+        label: 'Add gaming app',
+        busy: busy,
+        onPressed: busy ? null : () => _addGamingApp(pageContext),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      SecondaryButton(
+        label: 'Lower daily gaming limit',
+        onPressed: busy ? null : () => _lowerGamingLimit(pageContext),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      SecondaryButton(
+        label: 'Lower weekly gaming limit',
+        onPressed: busy ? null : () => _lowerWeeklyGamingLimit(pageContext),
+      ),
+    ];
+  }
+
+  /// Notification windows page: each window with its two
+  /// word-labelled extend actions.
+  List<Widget> _notificationChildren(
+    BuildContext pageContext,
+    DisciplineContract contract,
+    bool busy,
+  ) {
+    final List<BlockWindow> windows = contract.notificationBlockWindows;
+    return <Widget>[
+      if (windows.isEmpty) _emptyLine('No notification windows.'),
+      for (int i = 0; i < windows.length; i++) ...<Widget>[
+        RuleRow(
+          label: windows[i].label.isEmpty
+              ? 'Window ${i + 1}'
+              : windows[i].label,
+          value: blockWindowLabel(windows[i]),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        SecondaryButton(
+          label: 'Extend window, start 30 min earlier',
+          onPressed: busy
+              ? null
+              : () => _extendWindow(pageContext, i, extendStart: true),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        SecondaryButton(
+          label: 'Extend window, end 30 min later',
+          onPressed: busy
+              ? null
+              : () => _extendWindow(pageContext, i, extendStart: false),
+        ),
+        if (i < windows.length - 1) const SizedBox(height: AppSpacing.xl),
+      ],
+    ];
+  }
+
+  /// Deep work page: the signed blocks, read only. The ratchet
+  /// rejects any change to them, so there is no action here.
+  List<Widget> _deepWorkChildren(
+    BuildContext pageContext,
+    DisciplineContract contract,
+    bool busy,
+  ) {
+    return <Widget>[
+      if (contract.deepWorkBlocks.isEmpty) _emptyLine('No deep work blocks.'),
+      for (final DeepWorkBlock block in contract.deepWorkBlocks)
+        RuleRow(
+          label: block.label,
+          value:
+              '${formatMinute12(block.startMinute)} – '
+              '${formatMinute12(block.endMinute)}'
+              ', ${formatDurationMinutes(block.durationMinutes)}',
+        ),
+      const Padding(
+        padding: EdgeInsets.only(top: AppSpacing.md),
+        child: Text(
+          'Deep work blocks were locked when you signed. '
+          'They cannot be changed during the contract.',
+          style: AppType.bodySecondary,
+        ),
+      ),
+    ];
+  }
+
+  /// Strictness page: current level and one word-labelled raise
+  /// action per higher level.
+  List<Widget> _strictnessChildren(
+    BuildContext pageContext,
+    DisciplineContract contract,
+    bool busy,
+  ) {
+    return <Widget>[
+      RuleRow(
+        label: 'Current strictness',
+        value:
+            'Level ${contract.strictness}, '
+            '${strictnessLabel(contract.strictness)}',
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      if (contract.strictness >= 5)
+        const Text(
+          'Already at maximum strictness.',
+          style: AppType.bodySecondary,
+        )
+      else
+        for (
+          int level = contract.strictness + 1;
+          level <= 5;
+          level++
+        ) ...<Widget>[
+          SecondaryButton(
+            label:
+                'Raise strictness to level $level, '
+                '${strictnessLabel(level)}',
+            onPressed: busy
+                ? null
+                : () => _submit(pageContext, _candidate(strictness: level)),
+          ),
+          if (level < 5) const SizedBox(height: AppSpacing.md),
+        ],
+    ];
+  }
+
+  /// Delete local data page: the full warning, the typed
+  /// confirmation, and the permanent delete action.
+  List<Widget> _deleteChildren(
+    BuildContext pageContext,
+    DisciplineContract contract,
+    bool busy,
+  ) {
+    return <Widget>[
+      const Text(
+        'There is no account and no server data: everything '
+        'is stored encrypted on this phone. Deleting local '
+        'data clears your session and records. Native '
+        'enforcement lifts only when you uninstall the app, '
+        'which also removes all local data. This is not a '
+        'way to weaken rules while keeping the contract, and it '
+        'cannot be undone. On-device enforcement ends when '
+        'you uninstall the app after deletion.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      AppTextField(
+        controller: _deleteController,
+        label: 'Type DELETE to confirm',
+      ),
+      const SizedBox(height: AppSpacing.md),
+      SecondaryButton(
+        label: 'Delete my local data permanently',
+        busy: busy,
+        onPressed: busy
+            ? null
+            : () async {
+                if (_deleteController.text.trim() != deleteAccountPhrase) {
+                  showAppMessage(
+                    pageContext,
+                    'Type DELETE to confirm local data deletion.',
+                  );
+                  return;
+                }
+                // Captured before the await: on success the app
+                // root swaps this whole screen for onboarding, and
+                // this pushed page must be popped off the top.
+                final NavigatorState navigator = Navigator.of(pageContext);
+                _busy.value = true;
+                final String? failure = await widget.onDeleteAccount!();
+                if (failure == null) {
+                  navigator.popUntil((Route<dynamic> route) => route.isFirst);
+                  return;
+                }
+                if (!mounted) {
+                  return;
+                }
+                _busy.value = false;
+                if (pageContext.mounted) {
+                  showAppMessage(pageContext, failure);
+                }
+              },
+      ),
+    ];
   }
 }
 

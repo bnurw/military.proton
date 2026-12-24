@@ -60,9 +60,17 @@ class SectionHeader extends StatelessWidget {
         child: Text(text, style: AppType.sectionHeader),
       );
     }
-    return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.xl, bottom: AppSpacing.md),
+    // Hairline above every section, symbol top-aligned with the
+    // title: the eye can always tell where one section ends and
+    // the next begins (Nur).
+    return Container(
+      margin: const EdgeInsets.only(top: AppSpacing.xl),
+      padding: const EdgeInsets.only(top: AppSpacing.lg, bottom: AppSpacing.md),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.border, width: 0.7)),
+      ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           if (number != null) ...<Widget>[
             SizedBox(
@@ -81,7 +89,10 @@ class SectionHeader extends StatelessWidget {
             Tooltip(
               message: text,
               // Plain outline icon, no tile (Imishong Settings style).
-              child: CustomIcon(icon!, size: 24),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: CustomIcon(icon!, size: 24),
+              ),
             ),
             const SizedBox(width: AppSpacing.md),
           ],
@@ -126,6 +137,7 @@ class SettingsRow extends StatelessWidget {
     super.key,
     this.locked = false,
     this.last = false,
+    this.actionLabel = 'Open',
   });
 
   /// Section symbol, plain outline, no tile.
@@ -145,6 +157,11 @@ class SettingsRow extends StatelessWidget {
 
   /// Last row: no hairline divider under it.
   final bool last;
+
+  /// The tap action in words, drawn before the chevron so nobody
+  /// has to guess that the row opens something (Nur): Open, Start,
+  /// View, Manage.
+  final String actionLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -188,7 +205,7 @@ class SettingsRow extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       subtitle,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: AppType.bodySecondary.copyWith(
                         fontSize: 13,
@@ -199,6 +216,14 @@ class SettingsRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
+              Text(
+                actionLabel,
+                style: AppType.bodySecondary.copyWith(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: 2),
               const CustomIcon(
                 CustomIconName.chevronRight,
                 size: 18,
@@ -255,19 +280,37 @@ class DetailPage extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
+                  // Back in words, not a bare arrow circle (Nur).
                   Material(
                     color: AppColors.surface,
-                    shape: const CircleBorder(
-                      side: BorderSide(color: AppColors.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                      side: const BorderSide(color: AppColors.border),
                     ),
                     child: InkWell(
                       onTap: () => Navigator.of(context).pop(),
-                      customBorder: const CircleBorder(),
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
                       child: const SizedBox(
-                        width: 44,
                         height: 44,
-                        child: Center(
-                          child: CustomIcon(CustomIconName.arrowLeft),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: AppSpacing.md,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              CustomIcon(CustomIconName.arrowLeft, size: 18),
+                              SizedBox(width: 4),
+                              Text(
+                                'Back',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -295,6 +338,14 @@ class DetailPage extends StatelessWidget {
                     ),
                   ),
                 ],
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+              child: Divider(
+                height: 0.7,
+                thickness: 0.7,
+                color: AppColors.border,
               ),
             ),
             Expanded(
@@ -356,6 +407,7 @@ class RuleRow extends StatelessWidget {
     super.key,
     this.valueColor,
     this.trailing,
+    this.note,
   });
 
   /// Small label above the value.
@@ -369,6 +421,10 @@ class RuleRow extends StatelessWidget {
 
   /// Optional trailing widget beside the value (e.g. a status icon).
   final Widget? trailing;
+
+  /// Optional grey explanation under the value: what this rule
+  /// does, in plain words (Nur).
+  final String? note;
 
   @override
   Widget build(BuildContext context) {
@@ -394,6 +450,7 @@ class RuleRow extends StatelessWidget {
                 child: Text(
                   value,
                   style: AppType.body.copyWith(
+                    fontWeight: FontWeight.w600,
                     color: valueColor,
                     fontFeatures: const <FontFeature>[
                       FontFeature.tabularFigures(),
@@ -407,6 +464,13 @@ class RuleRow extends StatelessWidget {
               ],
             ],
           ),
+          if (note != null) ...<Widget>[
+            const SizedBox(height: 2),
+            Text(
+              note!,
+              style: AppType.bodySecondary.copyWith(fontSize: 13, height: 1.4),
+            ),
+          ],
         ],
       ),
     );
@@ -1136,9 +1200,10 @@ class FixedSelectGrid extends StatelessWidget {
   }
 }
 
-/// One big round plus button (Nur: symbol only, no "+ Add …"
-/// writing). The label survives as tooltip + semantics for
-/// accessibility and long-press. Main custom-select entry point.
+/// The add button: plus symbol AND the action in words, full
+/// width, so nobody has to guess what a bare plus adds (Nur).
+/// Outline, not black fill: adding is a secondary action beside
+/// the screen's main button.
 class PlusAddButton extends StatelessWidget {
   /// Creates a round plus button. Null [onPressed] disables it.
   const PlusAddButton({
@@ -1147,7 +1212,7 @@ class PlusAddButton extends StatelessWidget {
     super.key,
   });
 
-  /// Accessibility label, e.g. "Add custom app" (never drawn).
+  /// Action in words, drawn beside the plus, e.g. "Add custom app".
   final String label;
 
   /// Tap handler, or null when disabled.
@@ -1156,31 +1221,45 @@ class PlusAddButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool enabled = onPressed != null;
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Tooltip(
-        message: label,
-        child: Semantics(
-          button: true,
-          label: label,
-          enabled: enabled,
-          child: Material(
-            color: enabled ? AppColors.selectedFill : AppColors.surfaceRaised,
-            shape: const CircleBorder(),
-            child: InkWell(
-              onTap: onPressed,
-              customBorder: const CircleBorder(),
-              child: SizedBox(
-                width: 56,
-                height: 56,
-                child: Center(
-                  child: CustomIcon(
-                    CustomIconName.plus,
-                    size: 28,
-                    color: enabled ? AppColors.onAccent : AppColors.textMuted,
+    final Color foreground = enabled
+        ? AppColors.textPrimary
+        : AppColors.textMuted;
+    return Semantics(
+      button: true,
+      label: label,
+      enabled: enabled,
+      child: Material(
+        color: AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          side: BorderSide(
+            color: enabled ? AppColors.textPrimary : AppColors.border,
+            width: 1.5,
+          ),
+        ),
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          child: SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                CustomIcon(CustomIconName.plus, size: 20, color: foreground),
+                const SizedBox(width: AppSpacing.sm),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppType.body.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: foreground,
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
           ),
         ),
@@ -1362,6 +1441,7 @@ class CapMeter extends StatelessWidget {
     required this.usedMinutes,
     required this.capMinutes,
     super.key,
+    this.note,
   });
 
   /// Meter label, e.g. "Gaming today".
@@ -1372,6 +1452,9 @@ class CapMeter extends StatelessWidget {
 
   /// Cap in minutes; 0 means fully blocked.
   final int capMinutes;
+
+  /// Optional grey explanation under the bar.
+  final String? note;
 
   @override
   Widget build(BuildContext context) {
@@ -1395,7 +1478,12 @@ class CapMeter extends StatelessWidget {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  Expanded(child: Text(label, style: AppType.bodySecondary)),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
                   Text(
                     capMinutes <= 0
                         ? '${formatDurationMinutes(shown)}, blocked'
@@ -1422,6 +1510,13 @@ class CapMeter extends StatelessWidget {
                   color: overCap ? AppColors.danger : AppColors.accent,
                 ),
               ),
+              if (note != null) ...<Widget>[
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  note!,
+                  style: AppType.bodySecondary.copyWith(fontSize: 13),
+                ),
+              ],
             ],
           ),
         );
@@ -1557,11 +1652,19 @@ class CountdownText extends StatelessWidget {
     final String hours = value.inHours.toString().padLeft(2, '0');
     final String minutes = (value.inMinutes % 60).toString().padLeft(2, '0');
     final String seconds = (value.inSeconds % 60).toString().padLeft(2, '0');
+    // Label first, then the big value: the eye reads what the
+    // number means before the number itself (Nur).
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        if (label != null) ...<Widget>[
+          Text(
+            label!,
+            style: AppType.bodySecondary.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 2),
+        ],
         Text('$hours:$minutes:$seconds', style: AppType.numeral),
-        if (label != null) Text(label!, style: AppType.bodySecondary),
       ],
     );
   }

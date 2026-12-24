@@ -148,24 +148,34 @@ class _BlockerScreenState extends State<BlockerScreen>
             ),
           ),
           const SizedBox(width: AppSpacing.md),
-          // Symbol only, same 48 circle as the permission rows below;
-          // the word lives in the tooltip (long-press).
-          Tooltip(
-            message: on ? 'On' : 'Off',
-            child: CircleAvatar(
-              radius: 24,
-              backgroundColor: on ? AppColors.acceptedBlue : AppColors.danger,
-              child: on
-                  ? const CustomIcon(
-                      CustomIconName.shieldCheck,
-                      size: 24,
-                      color: AppColors.onAccent,
-                    )
-                  : const CustomIcon(
-                      CustomIconName.lock,
-                      color: AppColors.onAccent,
-                    ),
-            ),
+          // Circle AND the word under it: colour alone never has
+          // to carry the meaning (Nur).
+          Column(
+            children: <Widget>[
+              CircleAvatar(
+                radius: 24,
+                backgroundColor: on ? AppColors.acceptedBlue : AppColors.danger,
+                child: on
+                    ? const CustomIcon(
+                        CustomIconName.shieldCheck,
+                        size: 24,
+                        color: AppColors.onAccent,
+                      )
+                    : const CustomIcon(
+                        CustomIconName.lock,
+                        color: AppColors.onAccent,
+                      ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                on ? 'On' : 'Off',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: on ? AppColors.acceptedBlue : AppColors.danger,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -178,17 +188,17 @@ class _BlockerScreenState extends State<BlockerScreen>
     final DisciplineContract contract = widget.contract;
     return ListView(
       padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.lg,
-        AppSpacing.lg,
-        AppSpacing.lg,
+        AppSpacing.xl,
+        AppSpacing.md,
+        AppSpacing.xl,
+        AppSpacing.huge,
       ),
       children: <Widget>[
         const Text('Blocker', style: AppType.title),
         const SizedBox(height: AppSpacing.sm),
         const Text(
-          'Blocking is enforced by the native layer, even when this '
-          'app is closed.',
+          'The phone blocker that enforces your contract, even '
+          'when this app is closed.',
           style: AppType.bodySecondary,
         ),
         // No revoked-permission banner here: the shell slim row
@@ -200,58 +210,87 @@ class _BlockerScreenState extends State<BlockerScreen>
         const SectionHeader(
           'Enforcement state',
           icon: CustomIconName.shieldCheck,
-          subtitle: 'Live from the phone blocker.',
+          subtitle: 'Live from this phone. Blue means on, red means off.',
         ),
         if (status == null)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
-            child: Center(
-              child: CircularProgressIndicator(color: AppColors.accent),
+            child: Column(
+              children: <Widget>[
+                CircularProgressIndicator(color: AppColors.accent),
+                SizedBox(height: AppSpacing.md),
+                Text(
+                  'Checking the blocker on this phone…',
+                  style: AppType.bodySecondary,
+                ),
+              ],
             ),
           )
         else ...<Widget>[
           _statusRow(
             CustomIconName.shieldCheck,
             'Policy synced',
-            'Rules are inside the phone blocker',
+            status.policySynced
+                ? 'Your signed rules are inside the phone blocker.'
+                : 'Your rules are not in the blocker yet. '
+                      'Tap Sync below.',
             status.policySynced,
           ),
           _statusRow(
             CustomIconName.lock,
             'Blocking active now',
-            'Blocked apps stay blocked in locked time',
+            status.blockingActive
+                ? 'Locked time is active. Blocked apps cannot open.'
+                : 'No locked time is active right now.',
             status.blockingActive,
             last: true,
           ),
           // Exact alarms / Notifications live once, under
           // Permissions below — not repeated here.
         ],
-        const SectionHeader(
-          'Permissions',
-          icon: CustomIconName.lock,
-          subtitle: 'Blue is granted. Red needs action.',
+        const SizedBox(height: AppSpacing.lg),
+        const Text(
+          'Send your signed rules to the phone blocker again. '
+          'Use this after turning a permission on.',
+          style: AppType.bodySecondary,
         ),
-        PermissionSetup(platform: widget.platform),
-        const SizedBox(height: AppSpacing.md),
+        const SizedBox(height: AppSpacing.sm),
         PrimaryButton(
           label: 'Sync policy to blocker',
           busy: _busy,
           onPressed: _sync,
         ),
         const SectionHeader(
+          'Permissions',
+          icon: CustomIconName.lock,
+          subtitle:
+              'Tap a row. Its page shows exactly how to turn it on. '
+              'Blue is on, red needs action.',
+        ),
+        PermissionSetup(platform: widget.platform),
+        const SectionHeader(
           'Enforced rules',
           icon: CustomIconName.shieldPlain,
-          subtitle: 'From your signed contract.',
+          subtitle:
+              'What the blocker enforces, from your signed contract. '
+              'To change a rule, open the Locked tab. '
+              'Rules only get tighter.',
         ),
         Column(
           children: <Widget>[
             RuleRow(
               label: 'Blocked apps',
-              value: '${contract.blockedApps.length}',
+              value:
+                  '${contract.blockedApps.length} '
+                  '${contract.blockedApps.length == 1 ? 'app' : 'apps'}',
+              note: 'These apps cannot open while your contract runs.',
             ),
             RuleRow(
               label: 'Gaming apps',
-              value: '${contract.gamingApps.length}',
+              value:
+                  '${contract.gamingApps.length} '
+                  '${contract.gamingApps.length == 1 ? 'app' : 'apps'}',
+              note: 'Their time counts towards the gaming cap.',
             ),
             RuleRow(
               label: 'Gaming caps',
@@ -260,21 +299,29 @@ class _BlockerScreenState extends State<BlockerScreen>
                   'a day, '
                   '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)} '
                   'a week',
+              note: 'At 100%, gaming apps lock.',
             ),
             RuleRow(
               label: 'Short-video block',
               value: contract.blockShortVideo ? 'On' : 'Off',
+              note: 'Short videos and reels stay blocked.',
             ),
+            if (contract.notificationBlockWindows.isEmpty)
+              const RuleRow(
+                label: 'Notification windows',
+                value: 'None set',
+                note: 'Notifications are not silenced by a window.',
+              ),
             for (final BlockWindow window in contract.notificationBlockWindows)
               RuleRow(
                 label: window.label.isEmpty
                     ? 'Notification window'
-                    : window.label,
+                    : 'Notification window: ${window.label}',
                 value: blockWindowLabel(window),
+                note: 'Notifications stay silent in this window.',
               ),
           ],
         ),
-        const SizedBox(height: AppSpacing.huge),
       ],
     );
   }

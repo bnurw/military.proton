@@ -2460,6 +2460,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   List<Widget> _notificationSection() {
     return <Widget>[
       Text(
+        'Lights out at 10:00 PM. The phone stays silent all night, '
+        'so the morning starts with no notifications waiting. '
         'In these times notifications stay silent. Emergency, '
         'alarm and bank codes always come through. After signing '
         'you can only make silent time longer. '
@@ -2527,7 +2529,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             onPressed: () {
               final bool duplicate = _notificationWindows.any(
                 (BlockWindow w) =>
-                    w.startMinute == 13 * 60 && w.endMinute == 15 * 60,
+                    w.startMinute == 21 * 60 && w.endMinute == 22 * 60,
               );
               if (duplicate) {
                 _showError(
@@ -2537,9 +2539,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 return;
               }
               final BlockWindow candidate = BlockWindow(
-                startMinute: 13 * 60,
-                endMinute: 15 * 60,
-                label: 'Focus',
+                startMinute: 21 * 60,
+                endMinute: 22 * 60,
+                label: 'Wind down',
               );
               if (_windowFits(candidate)) {
                 _mutate(() => _notificationWindows.add(candidate));

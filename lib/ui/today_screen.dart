@@ -458,6 +458,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     String subtitle,
     bool danger,
     VoidCallback? onTap,
+    String destination,
     int? usedToday,
     int? usedWeek,
     bool capReached,
@@ -471,6 +472,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         subtitle: 'No gaming apps set. $caps',
         danger: false,
         onTap: widget.onOpenLocked,
+        destination: 'Locked',
         usedToday: null,
         usedWeek: null,
         capReached: false,
@@ -481,6 +483,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         subtitle: 'Used time not checked here. $caps',
         danger: false,
         onTap: widget.onOpenAnalytics,
+        destination: 'Analytics',
         usedToday: null,
         usedWeek: null,
         capReached: false,
@@ -494,6 +497,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
               subtitle: 'Used time could not be checked. $caps',
               danger: true,
               onTap: widget.onOpenBlocker,
+              destination: 'Blocker',
               usedToday: null,
               usedWeek: null,
               capReached: false,
@@ -502,6 +506,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
               subtitle: 'Checking used time on this phone. $caps',
               danger: false,
               onTap: widget.onOpenAnalytics,
+              destination: 'Analytics',
               usedToday: null,
               usedWeek: null,
               capReached: false,
@@ -512,6 +517,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         subtitle: 'Usage access off, used time unknown. $caps',
         danger: true,
         onTap: widget.onOpenBlocker,
+        destination: 'Blocker',
         usedToday: null,
         usedWeek: null,
         capReached: false,
@@ -544,6 +550,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       ),
       danger: capReached,
       onTap: widget.onOpenAnalytics,
+      destination: 'Analytics',
       usedToday: usedToday,
       usedWeek: usedWeek,
       capReached: capReached,
@@ -682,26 +689,41 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       Row(
         children: <Widget>[
           const Expanded(child: Text('Today', style: AppType.title)),
-          Tooltip(
-            message: 'About',
-            child: Material(
-              color: AppColors.surface,
-              shape: const CircleBorder(
-                side: BorderSide(color: AppColors.border),
-              ),
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (BuildContext context) => const AboutScreen(),
-                    ),
-                  );
-                },
-                child: const SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: Center(child: CustomIcon(CustomIconName.info)),
+          // About in words beside its symbol, not a bare circle.
+          Material(
+            color: AppColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+              side: const BorderSide(color: AppColors.border),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext context) => const AboutScreen(),
+                  ),
+                );
+              },
+              child: const SizedBox(
+                height: 44,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      CustomIcon(CustomIconName.info, size: 18),
+                      SizedBox(width: 4),
+                      Text(
+                        'About',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -709,6 +731,15 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         ],
       ),
       const SizedBox(height: AppSpacing.sm),
+      const Text(
+        'Your goal',
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: AppColors.textSecondary,
+        ),
+      ),
+      const SizedBox(height: 2),
       Text(
         contract.goal,
         style: AppType.body.copyWith(fontWeight: FontWeight.w600),
@@ -717,9 +748,9 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       ),
       const SizedBox(height: 2),
       Text(
-        '${contract.faithMode.label}, '
-        'strictness ${contract.strictness}, '
-        '${widget.serverVerified ? 'verified time' : 'local time'}',
+        'Faith mode: ${contract.faithMode.label}. '
+        'Strictness: ${contract.strictness}. '
+        'Time: ${widget.serverVerified ? 'verified' : 'this phone'}.',
         style: AppType.caption.copyWith(
           fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
         ),
@@ -729,44 +760,47 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         _WarningRow(text: widget.timeWarning!),
       ],
       if (lockedNow) ...<Widget>[
-        const SizedBox(height: AppSpacing.lg),
-        Row(
-          children: <Widget>[
-            const CustomIcon(CustomIconName.lock),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Text(
-                morningLock && activeDeepWork == null
-                    ? '${_dayPartLabel(morningStart)} lock, '
-                          '${formatMinute12(morningStart)} – '
-                          '${formatMinute12(morningEnd)}'
-                    : 'Locked now: $lockLabel, '
-                          '${_periodText(activeDeepWork?.startMinute ?? morningStart, activeDeepWork?.endMinute ?? morningEnd)}',
-                style: AppType.body.copyWith(fontWeight: FontWeight.w600),
-              ),
-            ),
-          ],
+        const SectionHeader(
+          'Locked now',
+          icon: CustomIconName.lock,
+          subtitle: 'Blocked apps cannot open until this lock ends.',
+        ),
+        Text(
+          morningLock && activeDeepWork == null
+              ? '${_dayPartLabel(morningStart)} lock, '
+                    '${formatMinute12(morningStart)} to '
+                    '${formatMinute12(morningEnd)}'
+              : '$lockLabel, '
+                    '${_periodText(activeDeepWork?.startMinute ?? morningStart, activeDeepWork?.endMinute ?? morningEnd)}',
+          style: AppType.body.copyWith(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: AppSpacing.sm),
         CountdownText(
           remaining: lockRemaining,
-          label: 'remaining in this lock',
+          label: 'Time left in this lock',
         ),
         if (widget.onOpenLockOverlay != null) ...<Widget>[
           const SizedBox(height: AppSpacing.md),
           SecondaryButton(
-            label: 'Lock screen',
+            label: 'Open lock screen',
             onPressed: () {
               widget.onOpenLockOverlay!(lockLabel, lockRemaining);
             },
           ),
         ],
-        const _Hairline(),
       ],
+      if (widget.onStartCustomLock != null || widget.onStartStudyMode != null)
+        const SectionHeader(
+          'Start now',
+          icon: CustomIconName.timer,
+          subtitle: 'Start a lock or a study session. Tap a row.',
+        ),
       if (widget.onStartCustomLock != null) ...<Widget>[
         SettingsRow(
           icon: CustomIconName.lock,
           title: 'Custom lock',
+          actionLabel: _customLockRemaining > Duration.zero ? 'View' : 'Start',
+          last: widget.onStartStudyMode == null,
           subtitle: _customLockRemaining > Duration.zero
               ? 'Locked until '
                     '${formatMinute12(customLockEnd.hour * 60 + customLockEnd.minute)}, '
@@ -780,6 +814,8 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         SettingsRow(
           icon: CustomIconName.timer,
           title: 'Study mode',
+          actionLabel: _studyRemaining > Duration.zero ? 'Manage' : 'Start',
+          last: true,
           subtitle: _studyRemaining > Duration.zero
               ? 'YouTube study until '
                     '${formatMinute12(studyEnd.hour * 60 + studyEnd.minute)}, '
@@ -790,12 +826,19 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           onTap: _openStudyMode,
         ),
       ],
-      const SectionHeader('Right now'),
+      const SectionHeader(
+        'Right now',
+        icon: CustomIconName.clock,
+        subtitle:
+            'Live state on this phone. Tap a row to open the tab '
+            'that owns it.',
+      ),
       _LiveRow(
         icon: lockState.locked ? CustomIconName.lock : CustomIconName.lockOpen,
         title: 'Lock state',
         subtitle: lockState.subtitle,
         onTap: widget.onOpenLocked,
+        destination: 'Locked',
       ),
       _LiveRow(
         icon: silentUntil != null || contract.allDayNotificationBlock
@@ -808,6 +851,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           nowMinute: nowMinute,
         ),
         onTap: widget.onOpenLocked,
+        destination: 'Locked',
       ),
       _LiveRow(
         icon: CustomIconName.shieldCheck,
@@ -815,6 +859,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         subtitle: permissions.subtitle,
         danger: permissions.danger,
         onTap: widget.onOpenBlocker,
+        destination: 'Blocker',
       ),
       if (gaming.usedToday == null)
         _LiveRow(
@@ -823,6 +868,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           subtitle: gaming.subtitle,
           danger: gaming.danger,
           onTap: gaming.onTap,
+          destination: gaming.destination,
           last: true,
         )
       else
@@ -838,10 +884,15 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
             ),
             danger: gaming.danger,
             onTap: gaming.onTap,
+            destination: gaming.destination,
             last: true,
           ),
         ),
-      const SectionHeader('Contract'),
+      const SectionHeader(
+        'Your 90 days',
+        icon: CustomIconName.flag,
+        subtitle: 'Where you are in the contract. Tap to open Analytics.',
+      ),
       Material(
         color: Colors.transparent,
         child: InkWell(
@@ -864,6 +915,14 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
+                        const Text(
+                          'Contract day',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
                         if (dayNumber == null)
                           const Text('—', style: AppType.numeral)
                         else
@@ -886,23 +945,45 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
+                        const Text(
+                          'Current streak',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
                         _CountUpFraction(
                           builder: (double t) => Text(
                             '${(widget.streak.currentStreak * t).round()}',
                             style: AppType.numeral,
                           ),
                         ),
-                        const Text('day streak', style: AppType.caption),
+                        const Text('days in a row', style: AppType.caption),
                       ],
                     ),
                   ),
                   if (widget.onOpenAnalytics != null)
                     const Padding(
                       padding: EdgeInsets.only(top: AppSpacing.lg),
-                      child: CustomIcon(
-                        CustomIconName.chevronRight,
-                        size: 18,
-                        color: AppColors.textMuted,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            'Analytics',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                          SizedBox(width: 2),
+                          CustomIcon(
+                            CustomIconName.chevronRight,
+                            size: 18,
+                            color: AppColors.textMuted,
+                          ),
+                        ],
                       ),
                     ),
                 ],
@@ -933,7 +1014,20 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         ),
       ],
       if (activeDeepWork != null) ...<Widget>[
-        const SectionHeader('Deep work — single task'),
+        const SectionHeader(
+          'Deep work now',
+          icon: CustomIconName.timer,
+          subtitle: 'One task only, until this block ends.',
+        ),
+        const Text(
+          'Your one task',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 2),
         Text(
           activeDeepWork.label,
           style: AppType.body.copyWith(fontWeight: FontWeight.w600),
@@ -941,35 +1035,47 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         const SizedBox(height: AppSpacing.sm),
         CountdownText(
           remaining: _untilMinute(activeDeepWork.endMinute),
-          label:
-              'until ${formatMinute12(activeDeepWork.endMinute)}. '
-              'One task, nothing else.',
+          label: 'Time left, until ${formatMinute12(activeDeepWork.endMinute)}',
         ),
       ],
       if (next != null) ...<Widget>[
-        const SectionHeader('Next anchor'),
+        const SectionHeader(
+          'Next anchor',
+          icon: CustomIconName.clock,
+          subtitle: 'Your next fixed time. It does not move.',
+        ),
         RuleRow(
-          label: next.name,
+          label: 'Anchor',
+          value: next.name,
+          note: 'Mark it done in the checklist below when its time comes.',
+        ),
+        RuleRow(
+          label: 'Time',
           value: nextAnchorTomorrow
               ? '${next.timeLabel} tomorrow'
               : next.timeLabel,
-          valueColor: AppColors.accent,
         ),
         const SizedBox(height: AppSpacing.sm),
         CountdownText(
           remaining: _untilMinute(next.minuteOfDay),
           label:
-              'until ${next.name}'
+              'Time until ${next.name}'
               '${nextAnchorTomorrow ? ' tomorrow' : ''}',
         ),
       ],
       if (activeDeepWork == null) ...<Widget>[
-        const SectionHeader('Deep work'),
+        const SectionHeader(
+          'Deep work',
+          icon: CustomIconName.timer,
+          subtitle:
+              'Focused blocks placed around your anchors. '
+              'Tap the row to see them in Locked.',
+        ),
         _LiveRow(
           icon: CustomIconName.timer,
           title: nextDeepWork?.label ?? 'No deep work left today',
           subtitle: nextDeepWork != null
-              ? 'Next, '
+              ? 'Next block, '
                     '${_periodText(nextDeepWork.startMinute, nextDeepWork.endMinute)} '
                     '(${formatDurationMinutes(nextDeepWork.durationMinutes)}). '
                     '$deepWorkDone of ${placed.length} marked done.'
@@ -981,10 +1087,17 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
                     : 'No deep work placed today.'
               : '$deepWorkDone of ${placed.length} marked done today.',
           onTap: widget.onOpenLocked,
+          destination: 'Locked',
           last: true,
         ),
       ],
-      const SectionHeader('Non-negotiables today'),
+      const SectionHeader(
+        'Non-negotiables today',
+        icon: CustomIconName.shieldCheck,
+        subtitle:
+            'Tap the black Done button when you finish an item. '
+            'Done cannot be undone.',
+      ),
       if (checklistIds.isEmpty)
         const Text('Nothing scheduled today.', style: AppType.bodySecondary)
       else
@@ -997,7 +1110,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
             return Text(
               '$doneShown of ${checklistIds.length} done today. '
               '${leftShown == 0 ? 'All required items done.' : '$leftShown required still to do.'}',
-              style: AppType.bodySecondary,
+              style: AppType.body.copyWith(fontWeight: FontWeight.w600),
             );
           },
         ),
@@ -1048,19 +1161,29 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           style: AppType.caption,
         ),
       ],
-      const SectionHeader('Restrictions in force'),
+      const SectionHeader(
+        'Restrictions in force',
+        icon: CustomIconName.lock,
+        subtitle:
+            'Rules from your signed contract. Tap a rule to open '
+            'where it lives. Rules only get tighter.',
+      ),
       _RuleLink(
         label: 'Blocked apps',
         value:
-            '${contract.blockedApps.length}'
+            '${contract.blockedApps.length} '
+            '${contract.blockedApps.length == 1 ? 'app' : 'apps'}'
             '${contract.blockedApps.isEmpty ? '' : ', blocked all day'}',
+        note: 'These apps cannot open while your contract runs.',
         onTap: widget.onOpenLocked,
       ),
       _RuleLink(
         label: 'Gaming cap',
         value:
-            '${formatDurationMinutes(contract.gamingLimitMinutes)}/day, '
-            '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week',
+            '${formatDurationMinutes(contract.gamingLimitMinutes)} a day, '
+            '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)} '
+            'a week',
+        note: 'Gaming apps lock when the cap is reached.',
         onTap: widget.onOpenAnalytics,
       ),
       _RuleLink(
@@ -1070,13 +1193,16 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
                   ? 'On'
                   : 'On (strictness 5)'
             : 'Off',
+        note: 'Short videos and reels stay blocked.',
         onTap: widget.onOpenLocked,
       ),
       _RuleLink(
         label: 'Notification blocking',
         value: contract.allDayNotificationBlock
             ? 'All day (strictness 5)'
-            : '${formatDurationMinutes(contract.notificationBlockedMinutes)}/day',
+            : '${formatDurationMinutes(contract.notificationBlockedMinutes)} '
+                  'a day',
+        note: 'Notifications stay silent in your silent windows.',
         onTap: widget.onOpenLocked,
       ),
     ];
@@ -1207,12 +1333,16 @@ class _LiveRow extends StatelessWidget {
     this.onTap,
     this.danger = false,
     this.last = false,
+    this.destination,
   });
 
   final CustomIconName icon;
   final String title;
   final String subtitle;
   final VoidCallback? onTap;
+
+  /// Tab the tap opens, drawn in words before the chevron.
+  final String? destination;
 
   /// Subtitle in danger red: a state that needs action.
   final bool danger;
@@ -1258,7 +1388,7 @@ class _LiveRow extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       subtitle,
-                      maxLines: 2,
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: AppType.bodySecondary.copyWith(
                         fontSize: 13,
@@ -1272,12 +1402,27 @@ class _LiveRow extends StatelessWidget {
               ),
               if (onTap != null) ...<Widget>[
                 const SizedBox(width: AppSpacing.sm),
-                const Padding(
-                  padding: EdgeInsets.only(top: 2),
-                  child: CustomIcon(
-                    CustomIconName.chevronRight,
-                    size: 18,
-                    color: AppColors.textMuted,
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      if (destination != null) ...<Widget>[
+                        Text(
+                          destination!,
+                          style: AppType.bodySecondary.copyWith(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                      ],
+                      const CustomIcon(
+                        CustomIconName.chevronRight,
+                        size: 18,
+                        color: AppColors.textMuted,
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -1292,11 +1437,17 @@ class _LiveRow extends StatelessWidget {
 /// A [RuleRow] that opens the tab owning the rule. The chevron
 /// sits beside the value; without a callback it is a plain row.
 class _RuleLink extends StatelessWidget {
-  const _RuleLink({required this.label, required this.value, this.onTap});
+  const _RuleLink({
+    required this.label,
+    required this.value,
+    this.onTap,
+    this.note,
+  });
 
   final String label;
   final String value;
   final VoidCallback? onTap;
+  final String? note;
 
   @override
   Widget build(BuildContext context) {
@@ -1307,12 +1458,26 @@ class _RuleLink extends StatelessWidget {
         child: RuleRow(
           label: label,
           value: value,
+          note: note,
           trailing: onTap == null
               ? null
-              : const CustomIcon(
-                  CustomIconName.chevronRight,
-                  size: 18,
-                  color: AppColors.textMuted,
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      'Open',
+                      style: AppType.bodySecondary.copyWith(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    const CustomIcon(
+                      CustomIconName.chevronRight,
+                      size: 18,
+                      color: AppColors.textMuted,
+                    ),
+                  ],
                 ),
         ),
       ),
@@ -1350,18 +1515,6 @@ class _WarningRow extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _Hairline extends StatelessWidget {
-  const _Hairline();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.only(top: AppSpacing.lg),
-      child: Divider(height: 0.7, thickness: 0.7, color: AppColors.border),
     );
   }
 }
@@ -1413,7 +1566,7 @@ class _ChecklistRow extends StatelessWidget {
                           color: AppColors.success,
                           fontWeight: FontWeight.w600,
                         )
-                      : AppType.body,
+                      : AppType.body.copyWith(fontWeight: FontWeight.w600),
                 ),
                 if (note.isNotEmpty) ...<Widget>[
                   const SizedBox(height: 2),
@@ -1426,13 +1579,23 @@ class _ChecklistRow extends StatelessWidget {
           if (completed)
             const SizedBox(
               width: 72,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Icon(
-                  Icons.check,
-                  color: AppColors.success,
-                  size: AppSpacing.xl,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: <Widget>[
+                  CustomIcon(
+                    CustomIconName.check,
+                    color: AppColors.success,
+                    size: AppSpacing.xl,
+                  ),
+                  Text(
+                    'Done',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.success,
+                    ),
+                  ),
+                ],
               ),
             )
           else if (gate.allowed)
@@ -1455,22 +1618,34 @@ class _ChecklistRow extends StatelessWidget {
           else
             SizedBox(
               width: 72,
-              child: Text(
-                gate.reason.contains('missed') ||
-                        gate.reason.contains('passed') ||
-                        gate.reason.contains('over')
-                    ? 'Missed'
-                    : 'Later',
-                textAlign: TextAlign.right,
-                style: AppType.caption.copyWith(
-                  color:
+              child: Builder(
+                builder: (BuildContext context) {
+                  final bool missed =
                       gate.reason.contains('missed') ||
-                          gate.reason.contains('passed') ||
-                          gate.reason.contains('over')
-                      ? AppColors.danger
-                      : AppColors.textMuted,
-                  fontWeight: FontWeight.w600,
-                ),
+                      gate.reason.contains('passed') ||
+                      gate.reason.contains('over');
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: <Widget>[
+                      Text(
+                        missed ? 'Missed' : 'Later',
+                        textAlign: TextAlign.right,
+                        style: AppType.caption.copyWith(
+                          fontSize: 13,
+                          color: missed
+                              ? AppColors.danger
+                              : AppColors.textMuted,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        missed ? 'window passed' : 'not yet time',
+                        textAlign: TextAlign.right,
+                        style: AppType.caption,
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
         ],
@@ -1545,6 +1720,11 @@ class _CustomLockPageState extends State<_CustomLockPage> {
       title: 'Custom lock',
       subtitle: 'Everything locked. Emergency calls only.',
       children: <Widget>[
+        const SectionHeader(
+          'Choose the length',
+          icon: CustomIconName.timer,
+          subtitle: 'Tap a length, or write your own minutes below.',
+        ),
         FixedSelectGrid(
           columns: 4,
           labels: <String>[
@@ -1563,12 +1743,17 @@ class _CustomLockPageState extends State<_CustomLockPage> {
         const SizedBox(height: AppSpacing.lg),
         AppTextField(
           controller: _custom,
-          label: 'Custom minutes',
-          hint: '45',
+          label: 'Or write custom minutes',
+          hint: 'Example: 45',
+          helperText: 'Writing here replaces the tapped length.',
           keyboardType: TextInputType.number,
           onChanged: (_) => setState(() {}),
         ),
-        const SizedBox(height: AppSpacing.lg),
+        const SectionHeader(
+          'Before you start',
+          icon: CustomIconName.lock,
+          subtitle: 'Read this first. There is no undo.',
+        ),
         const Text(
           'Once started it cannot be cancelled or shortened. '
           'Going into a call does not unlock other apps.',
@@ -1608,6 +1793,11 @@ class _StudyModePageState extends State<_StudyModePage> {
           ? 'Studying now, ${remaining.inMinutes + 1} min left.'
           : 'YouTube lessons, without the scroll.',
       children: <Widget>[
+        const SectionHeader(
+          'The rules',
+          icon: CustomIconName.shieldCheck,
+          subtitle: 'What Study mode allows, and what stays blocked.',
+        ),
         const _StudyRule(
           title: 'Watching is allowed',
           body:
@@ -1640,6 +1830,11 @@ class _StudyModePageState extends State<_StudyModePage> {
             style: AppType.bodySecondary,
           ),
         ] else ...<Widget>[
+          const SectionHeader(
+            'Choose the length',
+            icon: CustomIconName.timer,
+            subtitle: 'Tap how long this study session runs.',
+          ),
           FixedSelectGrid(
             columns: 3,
             labels: <String>[

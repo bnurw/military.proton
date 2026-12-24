@@ -240,17 +240,36 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
   Widget _loading() {
     return const Padding(
       padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
-      child: Center(child: CircularProgressIndicator(color: AppColors.accent)),
+      child: Column(
+        children: <Widget>[
+          CircularProgressIndicator(color: AppColors.accent),
+          SizedBox(height: AppSpacing.md),
+          Text('Reading usage from this phone…', style: AppType.bodySecondary),
+        ],
+      ),
     );
   }
 
   Widget _noData() {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
-      child: Text(
-        'No usage data. Grant usage access from the Blocker tab; '
-        'nothing is estimated or invented here.',
-        style: AppType.bodySecondary,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Row(
+            children: <Widget>[
+              CustomIcon(CustomIconName.chart),
+              SizedBox(width: AppSpacing.sm),
+              Text('No usage data yet', style: AppType.sectionTitle),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          const Text(
+            'Nothing is estimated or invented here. To see real '
+            'usage, open the Blocker tab and turn on Usage access.',
+            style: AppType.bodySecondary,
+          ),
+        ],
       ),
     );
   }
@@ -261,7 +280,25 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
         _rangeDays == 1 ? 'Top apps today' : 'Screen time per day',
         style: AppType.sectionTitle,
       ),
-      const SizedBox(height: AppSpacing.md),
+      const SizedBox(height: 2),
+      Text(
+        _rangeDays == 1
+            ? 'Black bar is today, blue bar is this week. '
+                  'Tap a bar to open that app.'
+            : 'One bar for each day. Blue is today, '
+                  'grey means no record for that day.',
+        style: AppType.sectionSubtitle,
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      const Text(
+        'Choose the range',
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: AppColors.textSecondary,
+        ),
+      ),
+      const SizedBox(height: AppSpacing.sm),
       _RangeChips(
         rangeDays: _rangeDays,
         onChanged: (int days) => setState(() => _rangeDays = days),
@@ -295,7 +332,11 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
 
   List<Widget> _topAppsPart(List<UsageEntry> sorted) {
     return <Widget>[
-      const Text('Tap an app to see its graph.', style: AppType.bodySecondary),
+      const Text(
+        'Time used today, then this week. '
+        'Tap an app to see its own graph.',
+        style: AppType.bodySecondary,
+      ),
       const SizedBox(height: AppSpacing.sm),
       for (int i = 0; i < sorted.length; i++)
         InkWell(
@@ -337,19 +378,42 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      Text(
-                        '${formatDurationMinutes(sorted[i].minutesToday)} '
-                        'today, '
-                        '${formatDurationMinutes(sorted[i].minutesWeek)} week'
-                        '${sorted[i].isGaming ? ', gaming' : ''}',
-                        style: AppType.bodySecondary,
-                        maxLines: 1,
+                      Text.rich(
+                        TextSpan(
+                          children: <InlineSpan>[
+                            TextSpan(
+                              text:
+                                  '${formatDurationMinutes(sorted[i].minutesToday)} '
+                                  'today',
+                              style: AppType.body.copyWith(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            TextSpan(
+                              text:
+                                  ', ${formatDurationMinutes(sorted[i].minutesWeek)} '
+                                  'this week'
+                                  '${sorted[i].isGaming ? ', gaming app' : ''}',
+                              style: AppType.bodySecondary,
+                            ),
+                          ],
+                        ),
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(width: AppSpacing.sm),
+                Text(
+                  'Graph',
+                  style: AppType.bodySecondary.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(width: 2),
                 const CustomIcon(
                   CustomIconName.chevronRight,
                   size: 20,
@@ -370,12 +434,18 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
           ? 'Not available on this phone'
           : '$count ${count == 1 ? 'notification' : 'notifications'} '
                 'kept silent',
+      note: 'Kept silent by your notification windows.',
     );
   }
 
   List<Widget> _capsPart(List<UsageEntry> entries) {
     final DisciplineContract contract = widget.contract;
     return <Widget>[
+      const Text(
+        'Gaming time used, against the cap in your contract.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.md),
       // Cap meters measure the contract's gaming apps only, the
       // same set the native cap enforces. The native gaming flag
       // also covers game-category apps outside the contract and
@@ -384,52 +454,74 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
         label: 'Gaming today',
         usedMinutes: gamingMinutesToday(entries, packages: contract.gamingApps),
         capMinutes: contract.gamingLimitMinutes,
+        note: 'At 100%, gaming apps lock for the rest of the day.',
       ),
       CapMeter(
         label: 'Gaming this week',
         usedMinutes: gamingMinutesWeek(entries, packages: contract.gamingApps),
         capMinutes: contract.gamingWeeklyLimitMinutes,
+        note: 'At 100%, gaming apps lock for the rest of the week.',
       ),
       _blockedNotificationsRow(),
       const SizedBox(height: AppSpacing.sm),
       if (contract.gamingApps.isEmpty) ...<Widget>[
-        const Text(
-          'No gaming apps categorised yet. Add them from Locked '
-          'settings. The cap then measures their combined time.',
-          style: AppType.caption,
-        ),
         const SizedBox(height: AppSpacing.sm),
+        const Text(
+          'No gaming apps yet',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 2),
+        const Text(
+          'Add gaming apps in the Locked tab. The cap then '
+          'measures their combined time.',
+          style: AppType.bodySecondary,
+        ),
       ],
-      const Text(
-        'At 100% gaming apps lock for the rest of the day or week.',
-        style: AppType.caption,
-      ),
     ];
   }
 
   List<Widget> _scorecardPart() {
     if (!widget.scorecard.hasData) {
       return const <Widget>[
+        Row(
+          children: <Widget>[
+            CustomIcon(CustomIconName.calculator),
+            SizedBox(width: AppSpacing.sm),
+            Text('No scorecard yet', style: AppType.sectionTitle),
+          ],
+        ),
+        SizedBox(height: AppSpacing.sm),
         Text(
           'No recorded days this week yet. The scorecard appears '
-          'from real records only.',
+          'from real records only, never from a guess.',
           style: AppType.bodySecondary,
         ),
       ];
     }
     return <Widget>[
-      RuleRow(label: 'Week', value: '${widget.scorecard.weekNumber}'),
+      RuleRow(
+        label: 'Week',
+        value: 'Week ${widget.scorecard.weekNumber}',
+        note: 'Week of your 90 days.',
+      ),
       RuleRow(
         label: 'Consistency',
         value: '${widget.scorecard.consistencyPct.toStringAsFixed(0)}%',
+        note: 'Completed days, as a share of the days so far this week.',
       ),
       RuleRow(
         label: 'Bypass attempts',
         value: '${widget.scorecard.bypassAttempts}',
+        note: 'Attempts to bypass or tamper with the lock this week.',
       ),
       RuleRow(
         label: 'Weakest window',
         value: widget.scorecard.weakestWindowLabel ?? 'None recorded',
+        note: 'The two hours with the most missed anchors or attempts.',
       ),
     ];
   }
@@ -512,7 +604,7 @@ class _RangeChips extends StatelessWidget {
                     height: 48,
                     child: Center(
                       child: Text(
-                        '${days}D',
+                        days == 1 ? '1 day' : '$days days',
                         style: AppType.body.copyWith(
                           fontWeight: FontWeight.w600,
                           fontFeatures: const <FontFeature>[
@@ -557,13 +649,36 @@ class _DailyBarChart extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(
-          'Highest day: ${formatDurationMinutes(maxMinutes)}',
-          style: AppType.caption.copyWith(
-            fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-          ),
+        Row(
+          children: <Widget>[
+            const Expanded(
+              child: Text(
+                'Highest day in this range',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+            Text(
+              formatDurationMinutes(maxMinutes),
+              style: AppType.body.copyWith(
+                fontWeight: FontWeight.w700,
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: AppSpacing.sm),
+        const _ChartLegend(
+          items: <(Color, String)>[
+            (AppColors.selectedFill, 'Recorded day'),
+            (AppColors.acceptedBlue, 'Today'),
+            (AppColors.surfaceRaised, 'No record'),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
         LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             // Bar width follows the real column width: a fixed 8px bar
@@ -705,24 +820,10 @@ class _UsageBarChart extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            for (final (Color color, String label) in <(Color, String)>[
-              (AppColors.selectedFill, 'Today'),
-              (AppColors.acceptedBlue, 'This week'),
-            ]) ...<Widget>[
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  color: color,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Text(label, style: AppType.caption),
-              const SizedBox(width: AppSpacing.md),
-            ],
+        const _ChartLegend(
+          items: <(Color, String)>[
+            (AppColors.selectedFill, 'Today'),
+            (AppColors.acceptedBlue, 'This week'),
           ],
         ),
         const SizedBox(height: AppSpacing.md),
@@ -852,6 +953,11 @@ class _AppUsagePageState extends State<_AppUsagePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
+          Text(
+            label,
+            style: AppType.bodySecondary.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 2),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
@@ -861,7 +967,6 @@ class _AppUsagePageState extends State<_AppUsagePage> {
               maxLines: 1,
             ),
           ),
-          Text(label, style: AppType.bodySecondary),
         ],
       ),
     );
@@ -881,16 +986,33 @@ class _AppUsagePageState extends State<_AppUsagePage> {
               alignment: Alignment.centerLeft,
               child: Material(
                 color: AppColors.surface,
-                shape: const CircleBorder(
-                  side: BorderSide(color: AppColors.border),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                  side: const BorderSide(color: AppColors.border),
                 ),
                 child: InkWell(
-                  customBorder: const CircleBorder(),
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
                   onTap: () => Navigator.of(context).pop(),
                   child: const SizedBox(
-                    width: 44,
                     height: 44,
-                    child: Center(child: CustomIcon(CustomIconName.arrowLeft)),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          CustomIcon(CustomIconName.arrowLeft, size: 18),
+                          SizedBox(width: 4),
+                          Text(
+                            'Back',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -916,6 +1038,19 @@ class _AppUsagePageState extends State<_AppUsagePage> {
                           if (isBlocked) 'Blocked app',
                           if (!entry.isGaming && !isBlocked) 'Normal app',
                         ].join(', '),
+                        style: AppType.body.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        <String>[
+                          if (isBlocked)
+                            'This app cannot open while your contract runs.',
+                          if (entry.isGaming)
+                            'Its time counts towards your gaming cap.',
+                          if (!entry.isGaming && !isBlocked)
+                            'No block and no cap on this app.',
+                        ].join(' '),
                         style: AppType.bodySecondary,
                       ),
                     ],
@@ -936,8 +1071,17 @@ class _AppUsagePageState extends State<_AppUsagePage> {
             const SectionHeader(
               'Graph',
               icon: CustomIconName.chart,
-              subtitle: '1D, 7D, 30D or 50D.',
+              subtitle: 'Time used in this app. Tap a range to change it.',
             ),
+            const Text(
+              'Choose the range',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
             _RangeChips(
               rangeDays: _rangeDays,
               onChanged: (int days) => setState(() => _rangeDays = days),
@@ -1012,7 +1156,7 @@ class _GraphBar extends StatelessWidget {
               Expanded(
                 child: Text(
                   label,
-                  style: AppType.bodySecondary,
+                  style: AppType.body.copyWith(fontWeight: FontWeight.w600),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1020,7 +1164,12 @@ class _GraphBar extends StatelessWidget {
               const SizedBox(width: AppSpacing.sm),
               Text(
                 formatDurationMinutes(minutes),
-                style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+                style: AppType.body.copyWith(
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1036,6 +1185,41 @@ class _GraphBar extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Colour legend for a chart: small box + word beside it, so a
+/// bar colour never has to be guessed.
+class _ChartLegend extends StatelessWidget {
+  const _ChartLegend({required this.items});
+
+  final List<(Color, String)> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: AppSpacing.md,
+      runSpacing: AppSpacing.sm,
+      children: <Widget>[
+        for (final (Color color, String label) in items)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(2),
+                  border: Border.all(color: AppColors.border, width: 0.7),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Text(label, style: AppType.caption),
+            ],
+          ),
+      ],
     );
   }
 }

@@ -1070,122 +1070,162 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     ];
     // No app-name bar (Nur): each page shows its own small title
     // inside the scroll, like his other apps.
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: <Widget>[
-            if (_sessionError != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  AppSpacing.md,
-                  AppSpacing.lg,
-                  0,
-                ),
-                child: ErrorBanner(
-                  '$_sessionError Sync is paused; queued records are '
-                  'kept on this device and will send after login.',
-                ),
+    // Back (Nur): subpage routes pop to their list first (separate
+    // routes, handled by Navigator); on a tab, back goes to Today;
+    // only on Today does back ask to exit.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, Object? result) async {
+        if (didPop) {
+          return;
+        }
+        if (_tab != 0) {
+          setState(() => _tab = 0);
+          return;
+        }
+        final bool? exit = await showDialog<bool>(
+          context: context,
+          builder: (BuildContext dialogContext) => AlertDialog(
+            title: const Text('Leave Military Proton?'),
+            content: const Text('Your contract and lock keep running.'),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Stay'),
               ),
-            if (_revokedPermissions.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  AppSpacing.sm,
-                  AppSpacing.lg,
-                  0,
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Leave'),
+              ),
+            ],
+          ),
+        );
+        if (exit == true) {
+          await SystemNavigator.pop();
+        }
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: <Widget>[
+              if (_sessionError != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.md,
+                    AppSpacing.lg,
+                    0,
+                  ),
+                  child: ErrorBanner(
+                    '$_sessionError Sync is paused; queued records are '
+                    'kept on this device and will send after login.',
+                  ),
                 ),
-                child: InkWell(
-                  onTap: () => setState(() => _tab = 3),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: AppSpacing.md,
-                    ),
-                    decoration: const BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(color: AppColors.border, width: 0.7),
+              if (_revokedPermissions.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.sm,
+                    AppSpacing.lg,
+                    0,
+                  ),
+                  child: InkWell(
+                    onTap: () => setState(() => _tab = 3),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppSpacing.md,
                       ),
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        const CustomIcon(
-                          CustomIconName.lock,
-                          color: AppColors.danger,
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: Text(
-                            '${_revokedPermissions.join(' + ')} off. '
-                            'Lock will not work.',
-                            style: AppType.bodySecondary.copyWith(
-                              color: AppColors.danger,
-                              fontWeight: FontWeight.w600,
-                            ),
+                      decoration: const BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(
+                            color: AppColors.border,
+                            width: 0.7,
                           ),
                         ),
-                        const CustomIcon(
-                          CustomIconName.chevronRight,
-                          size: 20,
-                          color: AppColors.textMuted,
-                        ),
-                      ],
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          const CustomIcon(
+                            CustomIconName.lock,
+                            color: AppColors.danger,
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Text(
+                              '${_revokedPermissions.join(' + ')} off. '
+                              'Lock will not work.',
+                              style: AppType.bodySecondary.copyWith(
+                                color: AppColors.danger,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const CustomIcon(
+                            CustomIconName.chevronRight,
+                            size: 20,
+                            color: AppColors.textMuted,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            Expanded(child: screens[_tab]),
-          ],
+              Expanded(child: screens[_tab]),
+            ],
+          ),
         ),
-      ),
-      // Hairline above the bar; selected is black, the rest grey.
-      // No indicator pill, no shadow: flat like every other surface.
-      bottomNavigationBar: DecoratedBox(
-        decoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: AppColors.border, width: 0.7)),
-        ),
-        child: NavigationBar(
-          selectedIndex: _tab,
-          onDestinationSelected: (int index) {
-            setState(() => _tab = index);
-          },
-          destinations: const <NavigationDestination>[
-            NavigationDestination(
-              icon: CustomIcon(
-                CustomIconName.calendar,
-                size: 24,
-                color: AppColors.textMuted,
-              ),
-              selectedIcon: CustomIcon(CustomIconName.calendar, size: 24),
-              label: 'Today',
+        // Hairline above the bar; selected is black, the rest grey.
+        // No indicator pill, no shadow: flat like every other surface.
+        bottomNavigationBar: DecoratedBox(
+          decoration: const BoxDecoration(
+            border: Border(
+              top: BorderSide(color: AppColors.border, width: 0.7),
             ),
-            NavigationDestination(
-              icon: CustomIcon(
-                CustomIconName.chart,
-                size: 24,
-                color: AppColors.textMuted,
+          ),
+          child: NavigationBar(
+            selectedIndex: _tab,
+            onDestinationSelected: (int index) {
+              setState(() => _tab = index);
+            },
+            destinations: const <NavigationDestination>[
+              NavigationDestination(
+                icon: CustomIcon(
+                  CustomIconName.calendar,
+                  size: 24,
+                  color: AppColors.textMuted,
+                ),
+                selectedIcon: CustomIcon(CustomIconName.calendar, size: 24),
+                label: 'Today',
               ),
-              selectedIcon: CustomIcon(CustomIconName.chart, size: 24),
-              label: 'Analytics',
-            ),
-            NavigationDestination(
-              icon: CustomIcon(
-                CustomIconName.lock,
-                size: 24,
-                color: AppColors.textMuted,
+              NavigationDestination(
+                icon: CustomIcon(
+                  CustomIconName.chart,
+                  size: 24,
+                  color: AppColors.textMuted,
+                ),
+                selectedIcon: CustomIcon(CustomIconName.chart, size: 24),
+                label: 'Analytics',
               ),
-              selectedIcon: CustomIcon(CustomIconName.lock, size: 24),
-              label: 'Locked',
-            ),
-            NavigationDestination(
-              icon: CustomIcon(
-                CustomIconName.shield,
-                size: 24,
-                color: AppColors.textMuted,
+              NavigationDestination(
+                icon: CustomIcon(
+                  CustomIconName.lock,
+                  size: 24,
+                  color: AppColors.textMuted,
+                ),
+                selectedIcon: CustomIcon(CustomIconName.lock, size: 24),
+                label: 'Locked',
               ),
-              selectedIcon: CustomIcon(CustomIconName.shield, size: 24),
-              label: 'Blocker',
-            ),
-          ],
+              NavigationDestination(
+                icon: CustomIcon(
+                  CustomIconName.shield,
+                  size: 24,
+                  color: AppColors.textMuted,
+                ),
+                selectedIcon: CustomIcon(CustomIconName.shield, size: 24),
+                label: 'Blocker',
+              ),
+            ],
+          ),
         ),
       ),
     );

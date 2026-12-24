@@ -91,6 +91,14 @@ class ProgressScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
+          Text(
+            'Phase ${phase.phase} of 3',
+            style: AppType.bodySecondary.copyWith(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 2),
           Row(
             children: <Widget>[
               Expanded(
@@ -104,7 +112,7 @@ class ProgressScreen extends StatelessWidget {
               ),
               const SizedBox(width: AppSpacing.sm),
               Text(
-                '${phase.completedDays} / 30',
+                '${phase.completedDays} of 30 days completed',
                 style: AppType.body.copyWith(
                   fontWeight: FontWeight.w600,
                   fontFeatures: const <FontFeature>[
@@ -180,12 +188,38 @@ class ProgressScreen extends StatelessWidget {
         : 'Day $dayNumber of $contractLengthDays, '
               '${streak.currentStreak} day streak';
     return ListView(
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.md,
+        AppSpacing.xl,
+        AppSpacing.huge,
+      ),
       children: <Widget>[
         const Text('Analytics', style: AppType.title),
         const SizedBox(height: AppSpacing.sm),
-        Text(dayLine, style: AppType.bodySecondary),
+        const Text(
+          'Your 90 days and your phone use. Tap a row to open it.',
+          style: AppType.bodySecondary,
+        ),
         const SizedBox(height: AppSpacing.md),
+        const Text(
+          'Where you are',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          dayLine,
+          style: AppType.body.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SectionHeader(
+          'Your 90 days',
+          icon: CustomIconName.flag,
+          subtitle: 'Streak, the three phases, and every single day.',
+        ),
         SettingsRow(
           icon: CustomIconName.flag,
           title: '90-day journey',
@@ -197,19 +231,26 @@ class ProgressScreen extends StatelessWidget {
             context,
             icon: CustomIconName.flag,
             title: '90-day journey',
-            subtitle: 'Hard, then Medium, then Normal.',
+            subtitle: 'Hard, then Medium, then Normal. Each phase is 30 days.',
             children: <Widget>[
               RuleRow(
                 label: 'Current streak',
                 value:
                     '${streak.currentStreak} '
                     '${streak.currentStreak == 1 ? 'day' : 'days'}',
+                note: 'Days completed in a row, up to today.',
               ),
               RuleRow(
                 label: 'Longest streak',
                 value:
                     '${streak.longestStreak} '
                     '${streak.longestStreak == 1 ? 'day' : 'days'}',
+                note: 'Your best run so far.',
+              ),
+              const SectionHeader(
+                'The three phases',
+                icon: CustomIconName.flag,
+                subtitle: 'Hard first. It gets easier as you go.',
               ),
               const SizedBox(height: AppSpacing.md),
               if (streak.hasBroken) ...<Widget>[
@@ -231,20 +272,26 @@ class ProgressScreen extends StatelessWidget {
           icon: CustomIconName.calendar,
           title: 'Every day',
           subtitle: '$completed completed, $missed missed',
+          last: true,
           onTap: () => _open(
             context,
             icon: CustomIconName.calendar,
             title: 'Every day',
-            subtitle: 'All 90 days, one by one.',
+            subtitle: 'All 90 days. Dark is completed, blue is today.',
             children: <Widget>[
               Text(
                 '$completed completed, $missed missed',
                 style: AppType.body.copyWith(
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                   fontFeatures: const <FontFeature>[
                     FontFeature.tabularFigures(),
                   ],
                 ),
+              ),
+              const SizedBox(height: 2),
+              const Text(
+                'The number in each box is the contract day.',
+                style: AppType.bodySecondary,
               ),
               const SizedBox(height: AppSpacing.md),
               GridView.builder(
@@ -260,7 +307,16 @@ class ProgressScreen extends StatelessWidget {
                   return ProgressGridCell(cell: cells[index]);
                 },
               ),
-              const SizedBox(height: AppSpacing.md),
+              const SizedBox(height: AppSpacing.lg),
+              const Text(
+                'What the colours mean',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
               // Colour legend: small box + small label beside it (Nur).
               Wrap(
                 spacing: AppSpacing.lg,
@@ -283,27 +339,32 @@ class ProgressScreen extends StatelessWidget {
             ],
           ),
         ),
+        const SectionHeader(
+          'Phone use',
+          icon: CustomIconName.chart,
+          subtitle: 'Screen time, apps, gaming and your week.',
+        ),
         SettingsRow(
           icon: CustomIconName.chart,
           title: 'Usage graph',
-          subtitle: '1D, 7D, 30D, 50D',
+          subtitle: 'Screen time for 1, 7, 30 or 50 days',
           onTap: () => _open(
             context,
             icon: CustomIconName.chart,
             title: 'Usage graph',
-            subtitle: 'From the phone usage log.',
+            subtitle: 'Tap a range to change the graph.',
             children: <Widget>[_part(AnalyticsPart.graph)],
           ),
         ),
         SettingsRow(
           icon: CustomIconName.eye,
           title: 'Top apps',
-          subtitle: 'Tap an app to see its graph',
+          subtitle: 'Most used apps first, with time used',
           onTap: () => _open(
             context,
             icon: CustomIconName.eye,
             title: 'Top apps',
-            subtitle: 'Most used first.',
+            subtitle: 'Most used first. Tap an app to see its graph.',
             children: <Widget>[_part(AnalyticsPart.topApps)],
           ),
         ),
@@ -311,14 +372,15 @@ class ProgressScreen extends StatelessWidget {
           icon: CustomIconName.gamepad,
           title: 'Gaming caps',
           subtitle:
-              '${formatDurationMinutes(contract.gamingLimitMinutes)} a day, '
-              '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}'
-              ' a week',
+              'Cap ${formatDurationMinutes(contract.gamingLimitMinutes)} '
+              'a day, '
+              '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)} '
+              'a week',
           onTap: () => _open(
             context,
             icon: CustomIconName.gamepad,
             title: 'Gaming caps',
-            subtitle: 'At 100% gaming apps lock.',
+            subtitle: 'Time used against your cap. At 100% gaming locks.',
             children: <Widget>[_part(AnalyticsPart.gamingCaps)],
           ),
         ),
@@ -335,7 +397,7 @@ class ProgressScreen extends StatelessWidget {
             context,
             icon: CustomIconName.calculator,
             title: 'Weekly scorecard',
-            subtitle: 'From real records only.',
+            subtitle: 'This week, from real records only.',
             children: <Widget>[_part(AnalyticsPart.scorecard)],
           ),
         ),

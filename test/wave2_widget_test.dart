@@ -74,6 +74,8 @@ void main() {
     // SectionHeader renders uppercase.
     await tester.ensureVisible(find.text('Delete local data'));
     expect(find.text('Delete local data'), findsOneWidget);
+    await tester.tap(find.text('Delete local data'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('Type DELETE'), findsWidgets);
   });
 

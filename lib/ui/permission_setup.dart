@@ -381,57 +381,76 @@ class _PermissionSetupState extends State<PermissionSetup>
               ),
             ),
             const SizedBox(width: AppSpacing.md),
-            // Icon only (Nur): red circle = tap for permission,
-            // spinning = checking, green check = accepted.
-            // Long press shows the word.
-            if (checking)
-              const Tooltip(
-                message: 'Checking…',
-                child: SizedBox(
-                  width: 48,
-                  height: 48,
-                  child: Padding(
-                    padding: EdgeInsets.all(10),
-                    child: CircularProgressIndicator(
-                      strokeWidth: 3,
-                      color: AppColors.accent,
+            // Circle AND word: blue On, red Off, spinner Checking.
+            // Colour alone never carries the meaning (Nur). The
+            // whole row is the tap target; the chevron says so.
+            Column(
+              children: <Widget>[
+                if (checking)
+                  const SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: Padding(
+                      padding: EdgeInsets.all(10),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 3,
+                        color: AppColors.accent,
+                      ),
                     ),
-                  ),
-                ),
-              )
-            else if (granted)
-              TweenAnimationBuilder<double>(
-                tween: Tween<double>(begin: 0.6, end: 1),
-                duration: const Duration(milliseconds: 350),
-                curve: Curves.easeOutBack,
-                builder: (BuildContext context, double scale, Widget? child) =>
-                    Transform.scale(scale: scale, child: child),
-                child: const Tooltip(
-                  message: 'Accepted',
-                  child: CircleAvatar(
+                  )
+                else if (granted)
+                  TweenAnimationBuilder<double>(
+                    tween: Tween<double>(begin: 0.6, end: 1),
+                    duration: const Duration(milliseconds: 350),
+                    curve: Curves.easeOutBack,
+                    builder: (
+                      BuildContext context,
+                      double scale,
+                      Widget? child,
+                    ) => Transform.scale(scale: scale, child: child),
+                    child: const CircleAvatar(
+                      radius: 24,
+                      backgroundColor: AppColors.acceptedBlue,
+                      child: CustomIcon(
+                        CustomIconName.shieldCheck,
+                        size: 24,
+                        color: AppColors.onAccent,
+                      ),
+                    ),
+                  )
+                else
+                  const CircleAvatar(
                     radius: 24,
-                    backgroundColor: AppColors.acceptedBlue,
+                    backgroundColor: AppColors.danger,
                     child: CustomIcon(
-                      CustomIconName.shieldCheck,
-                      size: 24,
+                      CustomIconName.lock,
                       color: AppColors.onAccent,
                     ),
                   ),
-                ),
-              )
-            else
-              // No nested tap target: the whole row opens the detail page.
-              const Tooltip(
-                message: 'Permission',
-                child: CircleAvatar(
-                  radius: 24,
-                  backgroundColor: AppColors.danger,
-                  child: CustomIcon(
-                    CustomIconName.lock,
-                    color: AppColors.onAccent,
+                const SizedBox(height: 4),
+                Text(
+                  checking ? 'Checking' : (granted ? 'On' : 'Off'),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: checking
+                        ? AppColors.textSecondary
+                        : granted
+                        ? AppColors.acceptedBlue
+                        : AppColors.danger,
                   ),
                 ),
+              ],
+            ),
+            const SizedBox(width: 2),
+            const Padding(
+              padding: EdgeInsets.only(top: 14),
+              child: CustomIcon(
+                CustomIconName.chevronRight,
+                size: 18,
+                color: AppColors.textMuted,
               ),
+            ),
           ],
         ),
       ),
@@ -476,10 +495,17 @@ class _PermissionSetupState extends State<PermissionSetup>
           Row(
             children: <Widget>[
               const Expanded(
-                child: Text('Accepted', style: AppType.bodySecondary),
+                child: Text(
+                  'Permissions on',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
               ),
               Text(
-                '$accepted of ${_steps.length}',
+                '$accepted of ${_steps.length} on',
                 style: AppType.body.copyWith(
                   fontWeight: FontWeight.w700,
                   fontFeatures: const <FontFeature>[
@@ -507,7 +533,16 @@ class _PermissionSetupState extends State<PermissionSetup>
             onPressed: _busy ? null : () => _presentPicker('gaming'),
           ),
         ],
-        const SizedBox(height: AppSpacing.md),
+        const SizedBox(height: AppSpacing.lg),
+        const Text(
+          'Safety: never blocked',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 2),
         const Text(whitelistSummary, style: AppType.bodySecondary),
         if (widget.onFinish != null) ...<Widget>[
           const SizedBox(height: AppSpacing.lg),
@@ -631,17 +666,34 @@ class _PermissionDetailPageState extends State<_PermissionDetailPage>
                 children: <Widget>[
                   Material(
                     color: AppColors.surface,
-                    shape: const CircleBorder(
-                      side: BorderSide(color: AppColors.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                      side: const BorderSide(color: AppColors.border),
                     ),
                     child: InkWell(
                       onTap: () => Navigator.of(context).pop(),
-                      customBorder: const CircleBorder(),
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
                       child: const SizedBox(
-                        width: 44,
                         height: 44,
-                        child: Center(
-                          child: CustomIcon(CustomIconName.arrowLeft),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: AppSpacing.md,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              CustomIcon(CustomIconName.arrowLeft, size: 18),
+                              SizedBox(width: 4),
+                              Text(
+                                'Back',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -677,46 +729,57 @@ class _PermissionDetailPageState extends State<_PermissionDetailPage>
                   const SizedBox(width: AppSpacing.md),
                   // Unknown yet (_granted null) spins; never flash a
                   // false red lock before the first status read.
-                  if (_checking || _granted == null)
-                    const Tooltip(
-                      message: 'Checking…',
-                      child: SizedBox(
-                        width: 48,
-                        height: 48,
-                        child: Padding(
-                          padding: EdgeInsets.all(10),
-                          child: CircularProgressIndicator(
-                            strokeWidth: 3,
-                            color: AppColors.accent,
+                  // Circle and word together, like the list rows.
+                  Column(
+                    children: <Widget>[
+                      if (_checking || _granted == null)
+                        const SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: Padding(
+                            padding: EdgeInsets.all(10),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 3,
+                              color: AppColors.accent,
+                            ),
+                          ),
+                        )
+                      else if (_granted == true)
+                        const CircleAvatar(
+                          radius: 24,
+                          backgroundColor: AppColors.acceptedBlue,
+                          child: CustomIcon(
+                            CustomIconName.shieldCheck,
+                            size: 24,
+                            color: AppColors.onAccent,
+                          ),
+                        )
+                      else
+                        const CircleAvatar(
+                          radius: 24,
+                          backgroundColor: AppColors.danger,
+                          child: CustomIcon(
+                            CustomIconName.lock,
+                            color: AppColors.onAccent,
                           ),
                         ),
-                      ),
-                    )
-                  else if (_granted == true)
-                    const Tooltip(
-                      message: 'Accepted',
-                      child: CircleAvatar(
-                        radius: 24,
-                        backgroundColor: AppColors.acceptedBlue,
-                        child: CustomIcon(
-                          CustomIconName.shieldCheck,
-                          size: 24,
-                          color: AppColors.onAccent,
+                      const SizedBox(height: 4),
+                      Text(
+                        (_checking || _granted == null)
+                            ? 'Checking'
+                            : (_granted == true ? 'On' : 'Off'),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: (_checking || _granted == null)
+                              ? AppColors.textSecondary
+                              : _granted == true
+                              ? AppColors.acceptedBlue
+                              : AppColors.danger,
                         ),
                       ),
-                    )
-                  else
-                    const Tooltip(
-                      message: 'Permission',
-                      child: CircleAvatar(
-                        radius: 24,
-                        backgroundColor: AppColors.danger,
-                        child: CustomIcon(
-                          CustomIconName.lock,
-                          color: AppColors.onAccent,
-                        ),
-                      ),
-                    ),
+                    ],
+                  ),
                 ],
               ),
             ),
