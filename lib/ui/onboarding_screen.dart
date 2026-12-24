@@ -1507,11 +1507,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         faithMode: _faithMode,
         goal: 'Preview',
         startDate: DateTime.utc(now.year, now.month, now.day),
-        blockedApps: const <String>{},
         gamingLimitMinutes: 0,
-        gamingApps: const <String>{},
-        whitelistApps: const <String>{},
-        blockShortVideo: false,
         notificationBlockWindows: const <BlockWindow>[],
         deepWorkBlocks: <DeepWorkBlock>[
           DeepWorkBlock(startMinute: 9 * 60, durationMinutes: 60),
