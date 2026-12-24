@@ -8,9 +8,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Geocoder
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
@@ -166,7 +169,7 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(null)
                     }
-                    "getLocation" -> result.success(lastKnownLocation())
+                    "getLocation" -> fetchLocation(result)
                     "getUsageBreakdown" -> result.success(usageBreakdown())
                     "getTamperEvents" -> result.success(
                         TamperQueue.drain(this).map {
@@ -265,7 +268,15 @@ class MainActivity : FlutterActivity() {
      * onboarding can auto-fill every location field from one tap.
      * Geocoding never blocks or fails the location result.
      */
-    private fun lastKnownLocation(): Map<String, Any?>? {
+    /**
+     * One-shot location for onboarding auto-fill. Always replies:
+     * payload map on success, or mapOf("error" to reason) where reason
+     * is "permission" (not granted yet; system dialog requested),
+     * "location_off" (phone Location/GPS switched off), or
+     * "unavailable" (no fix within the timeout). Falls back from
+     * last-known to a live single update so a cold device still fills.
+     */
+    private fun fetchLocation(result: MethodChannel.Result) {
         if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) !=
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -273,7 +284,8 @@ class MainActivity : FlutterActivity() {
                 arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION),
                 REQUEST_LOCATION,
             )
-            return null
+            result.success(mapOf("error" to "permission"))
+            return
         }
         val manager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val providers = listOf(
@@ -281,19 +293,82 @@ class MainActivity : FlutterActivity() {
             LocationManager.GPS_PROVIDER,
             LocationManager.PASSIVE_PROVIDER,
         )
-        for (provider in providers) {
+        val enabled = providers.filter { provider ->
+            try {
+                manager.isProviderEnabled(provider)
+            } catch (_: Exception) {
+                false
+            }
+        }
+        if (enabled.isEmpty()) {
+            result.success(mapOf("error" to "location_off"))
+            return
+        }
+        for (provider in enabled) {
             try {
                 val location = manager.getLastKnownLocation(provider)
                 if (location != null) {
-                    return locationPayload(location)
+                    result.success(locationPayload(location))
+                    return
                 }
             } catch (_: SecurityException) {
-                return null
+                result.success(mapOf("error" to "permission"))
+                return
             } catch (_: IllegalArgumentException) {
                 // Provider absent on this device; try the next.
             }
         }
-        return null
+        // No last-known fix: request one live update, 10s timeout.
+        var replied = false
+        val handler = Handler(Looper.getMainLooper())
+        lateinit var listener: LocationListener
+        fun reply(value: Map<String, Any?>) {
+            if (replied) return
+            replied = true
+            handler.removeCallbacksAndMessages(null)
+            try {
+                manager.removeUpdates(listener)
+            } catch (_: Exception) {
+            }
+            result.success(value)
+        }
+        listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                reply(locationPayload(location))
+            }
+
+            @Deprecated("Deprecated in API 29")
+            override fun onStatusChanged(
+                provider: String?,
+                status: Int,
+                extras: android.os.Bundle?,
+            ) {
+            }
+
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+        }
+        var requested = false
+        for (provider in enabled) {
+            if (provider == LocationManager.PASSIVE_PROVIDER) continue
+            try {
+                manager.requestLocationUpdates(
+                    provider,
+                    0L,
+                    0f,
+                    listener,
+                    Looper.getMainLooper(),
+                )
+                requested = true
+            } catch (_: Exception) {
+                // Try the next provider.
+            }
+        }
+        if (!requested) {
+            reply(mapOf("error" to "unavailable"))
+            return
+        }
+        handler.postDelayed({ reply(mapOf("error" to "unavailable")) }, 10_000)
     }
 
     private fun locationPayload(location: Location): Map<String, Any?> {

@@ -489,40 +489,40 @@ class BlockerPlatform {
     return _invoke<void>(PolicyMethod.requestNotifications);
   }
 
-  /// One-shot device location, or null when unavailable/not permitted.
-  /// Used only during onboarding, before location is locked. Native
-  /// also reports the device timezone, its current UTC offset, and a
-  /// best-effort city so onboarding can auto-fill every field; older
-  /// native builds omit those keys and they come back null.
+  /// One-shot device location for onboarding auto-fill. On failure
+  /// [error] is 'permission', 'location_off', or 'unavailable' so the
+  /// UI can tell the user exactly what to fix; latitude/longitude are
+  /// null then. Missing keys from older native builds stay null.
   Future<
       ({
-        double latitude,
-        double longitude,
+        double? latitude,
+        double? longitude,
         String? timezoneId,
         int? utcOffsetMinutes,
         String? city,
+        String? error,
       })?> getLocation() async {
     try {
       final Map<Object?, Object?>? result =
           await _invoke<Map<Object?, Object?>>(PolicyMethod.getLocation);
-      final Object? latitude = result?['latitude'];
-      final Object? longitude = result?['longitude'];
-      if (latitude is num && longitude is num) {
-        final Object? timezoneId = result?['timezoneId'];
-        final Object? utcOffsetMinutes = result?['utcOffsetMinutes'];
-        final Object? city = result?['city'];
-        return (
-          latitude: latitude.toDouble(),
-          longitude: longitude.toDouble(),
-          timezoneId: timezoneId is String && timezoneId.isNotEmpty
-              ? timezoneId
-              : null,
-          utcOffsetMinutes:
-              utcOffsetMinutes is num ? utcOffsetMinutes.toInt() : null,
-          city: city is String && city.isNotEmpty ? city : null,
-        );
+      if (result == null) {
+        return null;
       }
-      return null;
+      final Object? latitude = result['latitude'];
+      final Object? longitude = result['longitude'];
+      final Object? timezoneId = result['timezoneId'];
+      final Object? utcOffsetMinutes = result['utcOffsetMinutes'];
+      final Object? city = result['city'];
+      final Object? error = result['error'];
+      return (
+        latitude: latitude is num ? latitude.toDouble() : null,
+        longitude: longitude is num ? longitude.toDouble() : null,
+        timezoneId: timezoneId is String ? timezoneId : null,
+        utcOffsetMinutes:
+            utcOffsetMinutes is num ? utcOffsetMinutes.toInt() : null,
+        city: city is String ? city : null,
+        error: error is String ? error : null,
+      );
     } on ContractStoreException {
       return null;
     }

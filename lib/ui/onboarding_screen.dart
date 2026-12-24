@@ -306,7 +306,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       errors.add('Timezone offset must be minutes in -720..840.');
     }
     if (_timezoneController.text.trim().isEmpty) {
-      errors.add('Enter your IANA timezone (e.g. Europe/London).');
+      errors.add('Enter your timezone. Write Asia/Dhaka for Bangladesh.');
+    } else if (!_timezoneController.text.trim().contains('/')) {
+      errors.add(
+        'Timezone is not complete. Write it like Asia/Dhaka.',
+      );
     }
     if (!_timezoneConfirmed) {
       errors.add('Confirm the timezone is yours — it locks at signing.');
@@ -362,25 +366,42 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       _locationNote = null;
     });
     final ({
-      double latitude,
-      double longitude,
+      double? latitude,
+      double? longitude,
       String? timezoneId,
       int? utcOffsetMinutes,
       String? city,
+      String? error,
     })? location = await widget.platform.getLocation();
     if (!mounted) {
       return;
     }
+    final String? detectError = location == null
+        ? 'Location could not be found. Turn on Location (GPS) in '
+            'phone settings, wait a few seconds, then tap Detect again.'
+        : switch (location.error) {
+            'permission' =>
+              'Allow location access, then tap Detect my location again.',
+            'location_off' =>
+              'Phone Location is OFF. Turn on Location (GPS) in phone '
+                  'settings, then tap Detect my location again.',
+            'unavailable' =>
+              'Location could not be found. Turn on Location (GPS), '
+                  'wait a few seconds, then tap Detect my location again.',
+            _ => location.latitude == null || location.longitude == null
+                ? 'Location could not be found. Turn on Location (GPS), '
+                    'wait a few seconds, then tap Detect my location again.'
+                : null,
+          };
     setState(() {
       _locating = false;
-      if (location == null) {
-        _locationNote = 'Location unavailable or not permitted. '
-            'If you just allowed access, tap Detect again. Or enter '
-            'your city and coordinates manually — they lock at signing.';
+      if (detectError != null) {
+        _locationNote = detectError;
       } else {
         _locationDetected = true;
-        _latitudeController.text = location.latitude.toStringAsFixed(4);
-        _longitudeController.text = location.longitude.toStringAsFixed(4);
+        _latitudeController.text = location!.latitude!.toStringAsFixed(4);
+        _longitudeController.text =
+            location.longitude!.toStringAsFixed(4);
         if (location.city != null && location.city!.isNotEmpty) {
           _cityController.text = location.city!;
         }
@@ -412,6 +433,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 'cannot be shifted later.';
       }
     });
+    if (detectError != null) {
+      _showError(detectError);
+    }
   }
 
   String _utcOffsetLabel(int minutes) {
@@ -473,6 +497,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       if (_timezoneController.text.trim().isEmpty ||
           !_timezoneConfirmed) {
         errors.add('Enter and confirm your IANA timezone.');
+      } else if (!_timezoneController.text.trim().contains('/')) {
+        errors.add(
+          'Timezone is not complete. Write it like Asia/Dhaka.',
+        );
       }
     }
     if (_step == 2) {
@@ -671,13 +699,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             AppTextField(
               controller: _cityController,
               label: 'Your city',
-              hint: 'e.g. London',
+              hint: 'Write your city name',
               helperText: 'Filled automatically when you detect location.',
             ),
             AppTextField(
               controller: _timezoneController,
               label: 'IANA timezone',
-              hint: 'e.g. Europe/London',
+              hint: 'Write Asia/Dhaka for Bangladesh',
               helperText: 'Format: Region/City. Detect fills this for you.',
             ),
             CheckboxListTile(
@@ -700,7 +728,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             AppTextField(
               controller: _offsetController,
               label: 'UTC offset in minutes',
-              hint: 'e.g. 360 for UTC+6',
+              hint: 'Write 360 for Bangladesh',
               helperText: 'Prefilled from this phone. 60 minutes = 1 hour.',
               keyboardType: TextInputType.number,
             ),
@@ -754,7 +782,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       AppTextField(
         controller: _goalController,
         label: 'Goal',
-        hint: 'e.g. Pray on time, study 4 hours daily, no games',
+        hint: 'Pray on time, study 4 hours daily, no games',
         maxLines: 2,
       ),
       const SectionHeader('Block social / short-form apps'),
