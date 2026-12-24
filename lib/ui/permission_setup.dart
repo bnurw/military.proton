@@ -877,9 +877,7 @@ class _PermissionDiagram extends StatelessWidget {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  border: Border.fromBorderSide(
-                    BorderSide(color: AppColors.textPrimary, width: 1.8),
-                  ),
+                  border: Border.fromBorderSide(BorderSide(width: 1.8)),
                 ),
                 child: Padding(
                   padding: EdgeInsets.all(12),
@@ -1073,7 +1071,7 @@ class _DiagramPhone extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        border: Border.all(color: AppColors.textPrimary, width: 2),
+        border: Border.all(width: 2),
         borderRadius: BorderRadius.circular(26),
       ),
       child: Column(
@@ -1138,7 +1136,7 @@ class _DiagramRow extends StatelessWidget {
       decoration: highlighted
           ? BoxDecoration(
               color: AppColors.surfaceRaised,
-              border: Border.all(color: AppColors.textPrimary, width: 1.8),
+              border: Border.all(width: 1.8),
               borderRadius: BorderRadius.circular(AppRadii.sm),
             )
           : const BoxDecoration(
@@ -1238,7 +1236,7 @@ class _RingedDots extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
       decoration: BoxDecoration(
-        border: Border.all(color: AppColors.textPrimary, width: 1.8),
+        border: Border.all(width: 1.8),
         borderRadius: BorderRadius.circular(AppRadii.pill),
       ),
       child: Column(
@@ -1280,7 +1278,7 @@ class _DiagramOption extends StatelessWidget {
       decoration: highlighted
           ? BoxDecoration(
               color: AppColors.surfaceRaised,
-              border: Border.all(color: AppColors.textPrimary, width: 1.8),
+              border: Border.all(width: 1.8),
               borderRadius: BorderRadius.circular(AppRadii.sm),
             )
           : const BoxDecoration(
@@ -1371,7 +1369,7 @@ class _DiagramButton extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        border: Border.all(color: AppColors.textPrimary, width: 1.8),
+        border: Border.all(width: 1.8),
         borderRadius: BorderRadius.circular(AppRadii.md),
       ),
       child: button,

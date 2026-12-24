@@ -417,9 +417,15 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   /// Gaming row: real used time against the caps. Used time is
   /// only claimed when usage access is granted; without it the
   /// native breakdown is empty and zero would be invented.
-  ({String subtitle, bool danger, VoidCallback? onTap}) _gamingRow(
-    DisciplineContract contract,
-  ) {
+  ({
+    String subtitle,
+    bool danger,
+    VoidCallback? onTap,
+    int? usedToday,
+    int? usedWeek,
+    bool capReached,
+  })
+  _gamingRow(DisciplineContract contract) {
     final String caps =
         'Cap ${formatDurationMinutes(contract.gamingLimitMinutes)}/day, '
         '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week.';
@@ -428,6 +434,9 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         subtitle: 'No gaming apps set. $caps',
         danger: false,
         onTap: widget.onOpenLocked,
+        usedToday: null,
+        usedWeek: null,
+        capReached: false,
       );
     }
     if (widget.platform == null) {
@@ -435,6 +444,9 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         subtitle: 'Used time not checked here. $caps',
         danger: false,
         onTap: widget.onOpenAnalytics,
+        usedToday: null,
+        usedWeek: null,
+        capReached: false,
       );
     }
     final BlockerStatus? status = _status;
@@ -445,11 +457,17 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
               subtitle: 'Used time could not be checked. $caps',
               danger: true,
               onTap: widget.onOpenBlocker,
+              usedToday: null,
+              usedWeek: null,
+              capReached: false,
             )
           : (
               subtitle: 'Checking used time on this phone. $caps',
               danger: false,
               onTap: widget.onOpenAnalytics,
+              usedToday: null,
+              usedWeek: null,
+              capReached: false,
             );
     }
     if (!status.usageAccessEnabled) {
@@ -457,6 +475,9 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         subtitle: 'Usage access off, used time unknown. $caps',
         danger: true,
         onTap: widget.onOpenBlocker,
+        usedToday: null,
+        usedWeek: null,
+        capReached: false,
       );
     }
     // Cap meters count the contract's gaming apps only, matching
@@ -477,20 +498,39 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         (contract.gamingWeeklyLimitMinutes <= 0
             ? usedWeek > 0
             : usedWeek >= contract.gamingWeeklyLimitMinutes);
+    return (
+      subtitle: _gamingSubtitle(
+        contract,
+        usedToday: usedToday,
+        usedWeek: usedWeek,
+        capReached: capReached,
+      ),
+      danger: capReached,
+      onTap: widget.onOpenAnalytics,
+      usedToday: usedToday,
+      usedWeek: usedWeek,
+      capReached: capReached,
+    );
+  }
+
+  /// Gaming subtitle for given used minutes. Split out so the
+  /// dashboard entrance can count the minutes up to the real
+  /// values instead of arriving already complete (Nur).
+  String _gamingSubtitle(
+    DisciplineContract contract, {
+    required int usedToday,
+    required int usedWeek,
+    required bool capReached,
+  }) {
     final String todayText = contract.gamingLimitMinutes <= 0
         ? '${formatDurationMinutes(usedToday)} today, gaming blocked'
         : '${formatDurationMinutes(usedToday)} of '
               '${formatDurationMinutes(contract.gamingLimitMinutes)} today';
-    return (
-      subtitle:
-          '$todayText, '
-          '${formatDurationMinutes(usedWeek)} of '
-          '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)} '
-          'this week.'
-          '${capReached ? ' Cap reached, gaming apps locked.' : ''}',
-      danger: capReached,
-      onTap: widget.onOpenAnalytics,
-    );
+    return '$todayText, '
+        '${formatDurationMinutes(usedWeek)} of '
+        '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)} '
+        'this week.'
+        '${capReached ? ' Cap reached, gaming apps locked.' : ''}';
   }
 
   @override
@@ -559,8 +599,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       morningEnd: morningEnd,
     );
     final ({String subtitle, bool danger}) permissions = _permissionsRow();
-    final ({String subtitle, bool danger, VoidCallback? onTap}) gaming =
-        _gamingRow(contract);
+    final gaming = _gamingRow(contract);
     // Checklist summary over exactly the rows shown below.
     final List<String> checklistIds = <String>[
       for (final Anchor anchor in schedule.anchors) anchor.id,
@@ -596,6 +635,397 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       widget.customLockEndEpochMs,
     );
 
+    // The dashboard does not arrive already complete (Nur): rows
+    // rise in ledger order, numerals count up, rules fill — one
+    // disciplined pass under a second, no bounce, no confetti.
+    final List<Widget> sections = <Widget>[
+      Row(
+        children: <Widget>[
+          const Expanded(child: Text('Today', style: AppType.title)),
+          Tooltip(
+            message: 'About',
+            child: Material(
+              color: AppColors.surface,
+              shape: const CircleBorder(
+                side: BorderSide(color: AppColors.border),
+              ),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (BuildContext context) => const AboutScreen(),
+                    ),
+                  );
+                },
+                child: const SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Center(child: CustomIcon(CustomIconName.info)),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      Text(
+        contract.goal,
+        style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      const SizedBox(height: 2),
+      Text(
+        '${contract.faithMode.label}, '
+        'strictness ${contract.strictness}, '
+        '${widget.serverVerified ? 'verified time' : 'local time'}',
+        style: AppType.caption.copyWith(
+          fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+        ),
+      ),
+      if (widget.timeWarning != null) ...<Widget>[
+        const SizedBox(height: AppSpacing.md),
+        _WarningRow(text: widget.timeWarning!),
+      ],
+      if (lockedNow) ...<Widget>[
+        const SizedBox(height: AppSpacing.lg),
+        Row(
+          children: <Widget>[
+            const CustomIcon(CustomIconName.lock),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                morningLock && activeDeepWork == null
+                    ? '${_dayPartLabel(morningStart)} lock, '
+                          '${formatMinute12(morningStart)} – '
+                          '${formatMinute12(morningEnd)}'
+                    : 'Locked now: $lockLabel, '
+                          '${_periodText(activeDeepWork?.startMinute ?? morningStart, activeDeepWork?.endMinute ?? morningEnd)}',
+                style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        CountdownText(
+          remaining: lockRemaining,
+          label: 'remaining in this lock',
+        ),
+        if (widget.onOpenLockOverlay != null) ...<Widget>[
+          const SizedBox(height: AppSpacing.md),
+          SecondaryButton(
+            label: 'Lock screen',
+            onPressed: () {
+              widget.onOpenLockOverlay!(lockLabel, lockRemaining);
+            },
+          ),
+        ],
+        const _Hairline(),
+      ],
+      if (widget.onStartCustomLock != null) ...<Widget>[
+        SettingsRow(
+          icon: CustomIconName.lock,
+          title: 'Custom lock',
+          subtitle: _customLockRemaining > Duration.zero
+              ? 'Locked until '
+                    '${formatMinute12(customLockEnd.hour * 60 + customLockEnd.minute)}, '
+                    '${_customLockRemaining.inMinutes + 1} min left. '
+                    'Emergency calls only.'
+              : 'Lock everything except emergency calls',
+          onTap: _openCustomLock,
+        ),
+      ],
+      const SectionHeader('Right now'),
+      _LiveRow(
+        icon: lockState.locked ? CustomIconName.lock : CustomIconName.lockOpen,
+        title: 'Lock state',
+        subtitle: lockState.subtitle,
+        onTap: widget.onOpenLocked,
+      ),
+      _LiveRow(
+        icon: silentUntil != null || contract.allDayNotificationBlock
+            ? CustomIconName.bellOff
+            : CustomIconName.bell,
+        title: 'Notifications',
+        subtitle: _notificationsSubtitle(
+          contract: contract,
+          silentUntil: silentUntil,
+          nowMinute: nowMinute,
+        ),
+        onTap: widget.onOpenLocked,
+      ),
+      _LiveRow(
+        icon: CustomIconName.shieldCheck,
+        title: 'Permissions',
+        subtitle: permissions.subtitle,
+        danger: permissions.danger,
+        onTap: widget.onOpenBlocker,
+      ),
+      if (gaming.usedToday == null)
+        _LiveRow(
+          icon: CustomIconName.gamepad,
+          title: 'Gaming today',
+          subtitle: gaming.subtitle,
+          danger: gaming.danger,
+          onTap: gaming.onTap,
+          last: true,
+        )
+      else
+        _CountUpFraction(
+          builder: (double t) => _LiveRow(
+            icon: CustomIconName.gamepad,
+            title: 'Gaming today',
+            subtitle: _gamingSubtitle(
+              contract,
+              usedToday: (gaming.usedToday! * t).round(),
+              usedWeek: (gaming.usedWeek! * t).round(),
+              capReached: gaming.capReached,
+            ),
+            danger: gaming.danger,
+            onTap: gaming.onTap,
+            last: true,
+          ),
+        ),
+      const SectionHeader('Contract'),
+      Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: widget.onOpenAnalytics,
+          child: Semantics(
+            button: widget.onOpenAnalytics != null,
+            label: dayNumber == null
+                ? 'Outside the contract period, '
+                      '${widget.streak.currentStreak} day streak. '
+                      'Open Analytics.'
+                : 'Day $dayNumber of $contractLengthDays, '
+                      '${widget.streak.currentStreak} day streak. '
+                      'Open Analytics.',
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        if (dayNumber == null)
+                          const Text('—', style: AppType.numeral)
+                        else
+                          _CountUpFraction(
+                            builder: (double t) => Text(
+                              '${(dayNumber * t).round()}',
+                              style: AppType.numeral,
+                            ),
+                          ),
+                        const Text(
+                          'of $contractLengthDays days',
+                          style: AppType.caption,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(width: 0.7, height: 58, color: AppColors.border),
+                  const SizedBox(width: AppSpacing.lg),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        _CountUpFraction(
+                          builder: (double t) => Text(
+                            '${(widget.streak.currentStreak * t).round()}',
+                            style: AppType.numeral,
+                          ),
+                        ),
+                        const Text('day streak', style: AppType.caption),
+                      ],
+                    ),
+                  ),
+                  if (widget.onOpenAnalytics != null)
+                    const Padding(
+                      padding: EdgeInsets.only(top: AppSpacing.lg),
+                      child: CustomIcon(
+                        CustomIconName.chevronRight,
+                        size: 18,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      Text(
+        'Longest streak ${widget.streak.longestStreak} '
+        '${widget.streak.longestStreak == 1 ? 'day' : 'days'}. '
+        '${widget.streak.totalCompletedDays} '
+        '${widget.streak.totalCompletedDays == 1 ? 'day' : 'days'} '
+        'completed, ${widget.streak.totalMissedDays} missed.',
+        style: AppType.bodySecondary,
+      ),
+      if (dayNumber != null) ...<Widget>[
+        const SizedBox(height: AppSpacing.sm),
+        _AnimatedRule(fraction: dayNumber / contractLengthDays),
+      ],
+      if (widget.streak.hasBroken) ...<Widget>[
+        const SizedBox(height: AppSpacing.md),
+        Text(
+          'Streak broken ${widget.streak.brokenStreaks.length} '
+          '${widget.streak.brokenStreaks.length == 1 ? 'time' : 'times'}. '
+          'That record is permanent. Today still counts.',
+          style: AppType.body.copyWith(color: AppColors.danger),
+        ),
+      ],
+      if (activeDeepWork != null) ...<Widget>[
+        const SectionHeader('Deep work — single task'),
+        Text(
+          activeDeepWork.label,
+          style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        CountdownText(
+          remaining: _untilMinute(activeDeepWork.endMinute),
+          label:
+              'until ${formatMinute12(activeDeepWork.endMinute)}. '
+              'One task, nothing else.',
+        ),
+      ],
+      if (next != null) ...<Widget>[
+        const SectionHeader('Next anchor'),
+        RuleRow(
+          label: next.name,
+          value: nextAnchorTomorrow
+              ? '${next.timeLabel} tomorrow'
+              : next.timeLabel,
+          valueColor: AppColors.accent,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        CountdownText(
+          remaining: _untilMinute(next.minuteOfDay),
+          label:
+              'until ${next.name}'
+              '${nextAnchorTomorrow ? ' tomorrow' : ''}',
+        ),
+      ],
+      if (activeDeepWork == null) ...<Widget>[
+        const SectionHeader('Deep work'),
+        _LiveRow(
+          icon: CustomIconName.timer,
+          title: nextDeepWork?.label ?? 'No deep work left today',
+          subtitle: nextDeepWork != null
+              ? 'Next, '
+                    '${_periodText(nextDeepWork.startMinute, nextDeepWork.endMinute)} '
+                    '(${formatDurationMinutes(nextDeepWork.durationMinutes)}). '
+                    '$deepWorkDone of ${placed.length} marked done.'
+              : placed.isEmpty
+              ? contract.deepWorkBlocks.isEmpty
+                    ? 'No deep work blocks in your contract.'
+                    : schedule.flags.contains('sabbath')
+                    ? 'Sabbath rest today. No deep work placed.'
+                    : 'No deep work placed today.'
+              : '$deepWorkDone of ${placed.length} marked done today.',
+          onTap: widget.onOpenLocked,
+          last: true,
+        ),
+      ],
+      const SectionHeader('Non-negotiables today'),
+      if (checklistIds.isEmpty)
+        const Text('Nothing scheduled today.', style: AppType.bodySecondary)
+      else
+        _CountUpFraction(
+          builder: (double t) {
+            final int doneShown = (checklistDone * t).round();
+            final int requiredDone = requiredIds.length - requiredLeft;
+            final int leftShown =
+                requiredLeft + requiredDone - (requiredDone * t).round();
+            return Text(
+              '$doneShown of ${checklistIds.length} done today. '
+              '${leftShown == 0 ? 'All required items done.' : '$leftShown required still to do.'}',
+              style: AppType.bodySecondary,
+            );
+          },
+        ),
+      if (checklistIds.isNotEmpty) ...<Widget>[
+        const SizedBox(height: AppSpacing.sm),
+        _AnimatedRule(fraction: checklistDone / checklistIds.length),
+        const SizedBox(height: AppSpacing.sm),
+      ],
+      for (final Anchor anchor in schedule.anchors)
+        _ChecklistRow(
+          timeLabel: anchor.timeLabel,
+          label: anchor.name,
+          note: anchor.note,
+          completed: widget.completedAnchorIds.contains(anchor.id),
+          gate: anchorCompletionGate(
+            anchorMinute: anchor.minuteOfDay,
+            nowMinute: nowMinute,
+            timeTrusted: widget.timeTrusted,
+          ),
+          onComplete: () => widget.onCompleteAnchor(anchor.id),
+        ),
+      for (final PlacedDeepWork block in placed)
+        _ChecklistRow(
+          timeLabel: formatMinute12(block.startMinute),
+          label: block.label,
+          note:
+              'Deep work, ${formatDurationMinutes(block.durationMinutes)}, '
+              'anchored, cannot move',
+          completed: widget.completedAnchorIds.contains(
+            'deep_work:${block.label}',
+          ),
+          gate: deepWorkCompletionGate(
+            startMinute: block.startMinute,
+            endMinute: block.endMinute,
+            nowMinute: nowMinute,
+            timeTrusted: widget.timeTrusted,
+          ),
+          onComplete: () {
+            widget.onCompleteAnchor('deep_work:${block.label}');
+          },
+        ),
+      if (schedule.flags.isNotEmpty) ...<Widget>[
+        const SizedBox(height: AppSpacing.md),
+        Text(
+          schedule.flags
+              .map((String flag) => flag.replaceAll('_', ' '))
+              .join(', '),
+          style: AppType.caption,
+        ),
+      ],
+      const SectionHeader('Restrictions in force'),
+      _RuleLink(
+        label: 'Blocked apps',
+        value:
+            '${contract.blockedApps.length}'
+            '${contract.blockedApps.isEmpty ? '' : ', blocked all day'}',
+        onTap: widget.onOpenLocked,
+      ),
+      _RuleLink(
+        label: 'Gaming cap',
+        value:
+            '${formatDurationMinutes(contract.gamingLimitMinutes)}/day, '
+            '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week',
+        onTap: widget.onOpenAnalytics,
+      ),
+      _RuleLink(
+        label: 'Short-video block',
+        value: contract.effectiveBlockShortVideo
+            ? contract.blockShortVideo
+                  ? 'On'
+                  : 'On (strictness 5)'
+            : 'Off',
+        onTap: widget.onOpenLocked,
+      ),
+      _RuleLink(
+        label: 'Notification blocking',
+        value: contract.allDayNotificationBlock
+            ? 'All day (strictness 5)'
+            : '${formatDurationMinutes(contract.notificationBlockedMinutes)}/day',
+        onTap: widget.onOpenLocked,
+      ),
+    ];
     return ListView(
       // Same 24px ledger margin as onboarding and detail pages.
       padding: const EdgeInsets.fromLTRB(
@@ -605,366 +1035,108 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         AppSpacing.huge,
       ),
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            const Expanded(child: Text('Today', style: AppType.title)),
-            Tooltip(
-              message: 'About',
-              child: Material(
-                color: AppColors.surface,
-                shape: const CircleBorder(
-                  side: BorderSide(color: AppColors.border),
-                ),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (BuildContext context) => const AboutScreen(),
-                      ),
-                    );
-                  },
-                  child: const SizedBox(
-                    width: 44,
-                    height: 44,
-                    child: Center(child: CustomIcon(CustomIconName.info)),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Text(
-          contract.goal,
-          style: AppType.body.copyWith(fontWeight: FontWeight.w600),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        const SizedBox(height: 2),
-        Text(
-          '${contract.faithMode.label}, '
-          'strictness ${contract.strictness}, '
-          '${widget.serverVerified ? 'verified time' : 'local time'}',
-          style: AppType.caption.copyWith(
-            fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-          ),
-        ),
-        if (widget.timeWarning != null) ...<Widget>[
-          const SizedBox(height: AppSpacing.md),
-          _WarningRow(text: widget.timeWarning!),
-        ],
-        if (lockedNow) ...<Widget>[
-          const SizedBox(height: AppSpacing.lg),
-          Row(
-            children: <Widget>[
-              const CustomIcon(CustomIconName.lock),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  morningLock && activeDeepWork == null
-                      ? '${_dayPartLabel(morningStart)} lock, '
-                            '${formatMinute12(morningStart)} – '
-                            '${formatMinute12(morningEnd)}'
-                      : 'Locked now: $lockLabel, '
-                            '${_periodText(activeDeepWork?.startMinute ?? morningStart, activeDeepWork?.endMinute ?? morningEnd)}',
-                  style: AppType.body.copyWith(fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          CountdownText(
-            remaining: lockRemaining,
-            label: 'remaining in this lock',
-          ),
-          if (widget.onOpenLockOverlay != null) ...<Widget>[
-            const SizedBox(height: AppSpacing.md),
-            SecondaryButton(
-              label: 'Lock screen',
-              onPressed: () {
-                widget.onOpenLockOverlay!(lockLabel, lockRemaining);
-              },
-            ),
-          ],
-          const _Hairline(),
-        ],
-        if (widget.onStartCustomLock != null) ...<Widget>[
-          SettingsRow(
-            icon: CustomIconName.lock,
-            title: 'Custom lock',
-            subtitle: _customLockRemaining > Duration.zero
-                ? 'Locked until '
-                      '${formatMinute12(customLockEnd.hour * 60 + customLockEnd.minute)}, '
-                      '${_customLockRemaining.inMinutes + 1} min left. '
-                      'Emergency calls only.'
-                : 'Lock everything except emergency calls',
-            onTap: _openCustomLock,
-          ),
-        ],
-        const SectionHeader('Right now'),
-        _LiveRow(
-          icon: lockState.locked
-              ? CustomIconName.lock
-              : CustomIconName.lockOpen,
-          title: 'Lock state',
-          subtitle: lockState.subtitle,
-          onTap: widget.onOpenLocked,
-        ),
-        _LiveRow(
-          icon: silentUntil != null || contract.allDayNotificationBlock
-              ? CustomIconName.bellOff
-              : CustomIconName.bell,
-          title: 'Notifications',
-          subtitle: _notificationsSubtitle(
-            contract: contract,
-            silentUntil: silentUntil,
-            nowMinute: nowMinute,
-          ),
-          onTap: widget.onOpenLocked,
-        ),
-        _LiveRow(
-          icon: CustomIconName.shieldCheck,
-          title: 'Permissions',
-          subtitle: permissions.subtitle,
-          danger: permissions.danger,
-          onTap: widget.onOpenBlocker,
-        ),
-        _LiveRow(
-          icon: CustomIconName.gamepad,
-          title: 'Gaming today',
-          subtitle: gaming.subtitle,
-          danger: gaming.danger,
-          onTap: gaming.onTap,
-          last: true,
-        ),
-        const SectionHeader('Contract'),
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: widget.onOpenAnalytics,
-            child: Semantics(
-              button: widget.onOpenAnalytics != null,
-              label: dayNumber == null
-                  ? 'Outside the contract period, '
-                        '${widget.streak.currentStreak} day streak. '
-                        'Open Analytics.'
-                  : 'Day $dayNumber of $contractLengthDays, '
-                        '${widget.streak.currentStreak} day streak. '
-                        'Open Analytics.',
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            dayNumber == null ? '—' : '$dayNumber',
-                            style: AppType.numeral,
-                          ),
-                          const Text(
-                            'of $contractLengthDays days',
-                            style: AppType.caption,
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(width: 0.7, height: 58, color: AppColors.border),
-                    const SizedBox(width: AppSpacing.lg),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            '${widget.streak.currentStreak}',
-                            style: AppType.numeral,
-                          ),
-                          const Text('day streak', style: AppType.caption),
-                        ],
-                      ),
-                    ),
-                    if (widget.onOpenAnalytics != null)
-                      const Padding(
-                        padding: EdgeInsets.only(top: AppSpacing.lg),
-                        child: CustomIcon(
-                          CustomIconName.chevronRight,
-                          size: 18,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        Text(
-          'Longest streak ${widget.streak.longestStreak} '
-          '${widget.streak.longestStreak == 1 ? 'day' : 'days'}. '
-          '${widget.streak.totalCompletedDays} '
-          '${widget.streak.totalCompletedDays == 1 ? 'day' : 'days'} '
-          'completed, ${widget.streak.totalMissedDays} missed.',
-          style: AppType.bodySecondary,
-        ),
-        if (widget.streak.hasBroken) ...<Widget>[
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            'Streak broken ${widget.streak.brokenStreaks.length} '
-            '${widget.streak.brokenStreaks.length == 1 ? 'time' : 'times'}. '
-            'That record is permanent. Today still counts.',
-            style: AppType.body.copyWith(color: AppColors.danger),
-          ),
-        ],
-        if (activeDeepWork != null) ...<Widget>[
-          const SectionHeader('Deep work — single task'),
-          Text(
-            activeDeepWork.label,
-            style: AppType.body.copyWith(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          CountdownText(
-            remaining: _untilMinute(activeDeepWork.endMinute),
-            label:
-                'until ${formatMinute12(activeDeepWork.endMinute)}. '
-                'One task, nothing else.',
-          ),
-        ],
-        if (next != null) ...<Widget>[
-          const SectionHeader('Next anchor'),
-          RuleRow(
-            label: next.name,
-            value: nextAnchorTomorrow
-                ? '${next.timeLabel} tomorrow'
-                : next.timeLabel,
-            valueColor: AppColors.accent,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          CountdownText(
-            remaining: _untilMinute(next.minuteOfDay),
-            label:
-                'until ${next.name}'
-                '${nextAnchorTomorrow ? ' tomorrow' : ''}',
-          ),
-        ],
-        if (activeDeepWork == null) ...<Widget>[
-          const SectionHeader('Deep work'),
-          _LiveRow(
-            icon: CustomIconName.timer,
-            title: nextDeepWork?.label ?? 'No deep work left today',
-            subtitle: nextDeepWork != null
-                ? 'Next, '
-                      '${_periodText(nextDeepWork.startMinute, nextDeepWork.endMinute)} '
-                      '(${formatDurationMinutes(nextDeepWork.durationMinutes)}). '
-                      '$deepWorkDone of ${placed.length} marked done.'
-                : placed.isEmpty
-                ? contract.deepWorkBlocks.isEmpty
-                      ? 'No deep work blocks in your contract.'
-                      : schedule.flags.contains('sabbath')
-                      ? 'Sabbath rest today. No deep work placed.'
-                      : 'No deep work placed today.'
-                : '$deepWorkDone of ${placed.length} marked done today.',
-            onTap: widget.onOpenLocked,
-            last: true,
-          ),
-        ],
-        const SectionHeader('Non-negotiables today'),
-        Text(
-          checklistIds.isEmpty
-              ? 'Nothing scheduled today.'
-              : '$checklistDone of ${checklistIds.length} done today. '
-                    '${requiredLeft == 0 ? 'All required items done.' : '$requiredLeft required still to do.'}',
-          style: AppType.bodySecondary,
-        ),
-        if (checklistIds.isNotEmpty) ...<Widget>[
-          const SizedBox(height: AppSpacing.sm),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: LinearProgressIndicator(
-              value: checklistDone / checklistIds.length,
-              minHeight: 4,
-              backgroundColor: AppColors.surfaceRaised,
-              color: AppColors.accent,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-        ],
-        for (final Anchor anchor in schedule.anchors)
-          _ChecklistRow(
-            timeLabel: anchor.timeLabel,
-            label: anchor.name,
-            note: anchor.note,
-            completed: widget.completedAnchorIds.contains(anchor.id),
-            gate: anchorCompletionGate(
-              anchorMinute: anchor.minuteOfDay,
-              nowMinute: nowMinute,
-              timeTrusted: widget.timeTrusted,
-            ),
-            onComplete: () => widget.onCompleteAnchor(anchor.id),
-          ),
-        for (final PlacedDeepWork block in placed)
-          _ChecklistRow(
-            timeLabel: formatMinute12(block.startMinute),
-            label: block.label,
-            note:
-                'Deep work, ${formatDurationMinutes(block.durationMinutes)}, '
-                'anchored, cannot move',
-            completed: widget.completedAnchorIds.contains(
-              'deep_work:${block.label}',
-            ),
-            gate: deepWorkCompletionGate(
-              startMinute: block.startMinute,
-              endMinute: block.endMinute,
-              nowMinute: nowMinute,
-              timeTrusted: widget.timeTrusted,
-            ),
-            onComplete: () {
-              widget.onCompleteAnchor('deep_work:${block.label}');
-            },
-          ),
-        if (schedule.flags.isNotEmpty) ...<Widget>[
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            schedule.flags
-                .map((String flag) => flag.replaceAll('_', ' '))
-                .join(', '),
-            style: AppType.caption,
-          ),
-        ],
-        const SectionHeader('Restrictions in force'),
-        _RuleLink(
-          label: 'Blocked apps',
-          value:
-              '${contract.blockedApps.length}'
-              '${contract.blockedApps.isEmpty ? '' : ', blocked all day'}',
-          onTap: widget.onOpenLocked,
-        ),
-        _RuleLink(
-          label: 'Gaming cap',
-          value:
-              '${formatDurationMinutes(contract.gamingLimitMinutes)}/day, '
-              '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week',
-          onTap: widget.onOpenAnalytics,
-        ),
-        _RuleLink(
-          label: 'Short-video block',
-          value: contract.effectiveBlockShortVideo
-              ? contract.blockShortVideo
-                    ? 'On'
-                    : 'On (strictness 5)'
-              : 'Off',
-          onTap: widget.onOpenLocked,
-        ),
-        _RuleLink(
-          label: 'Notification blocking',
-          value: contract.allDayNotificationBlock
-              ? 'All day (strictness 5)'
-              : '${formatDurationMinutes(contract.notificationBlockedMinutes)}/day',
-          onTap: widget.onOpenLocked,
-        ),
+        for (int i = 0; i < sections.length; i++)
+          _Entrance(index: i, child: sections[i]),
       ],
+    );
+  }
+}
+
+/// One dashboard row entering: fade + 10px rise, delayed by its
+/// place in the ledger. Each row takes 420ms; the delay steps
+/// 45ms and stops growing after the tenth row, so the whole
+/// dashboard completes in about 870ms. Ease-out only — nothing
+/// bounces. Reduced motion shows the row at once.
+class _Entrance extends StatelessWidget {
+  const _Entrance({required this.index, required this.child});
+
+  final int index;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return child;
+    }
+    final int step = index > 10 ? 10 : index;
+    final int delayMs = step * 45;
+    const int riseMs = 420;
+    final int totalMs = delayMs + riseMs;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: Duration(milliseconds: totalMs),
+      curve: Interval(delayMs / totalMs, 1, curve: Curves.easeOutCubic),
+      builder: (BuildContext context, double t, Widget? child) {
+        return Opacity(
+          opacity: t.clamp(0, 1).toDouble(),
+          child: Transform.translate(
+            offset: Offset(0, 10 * (1 - t)),
+            child: child,
+          ),
+        );
+      },
+      child: child,
+    );
+  }
+}
+
+/// Counts a value up from nothing to its real state over 750ms:
+/// [builder] receives the fraction, 0 to 1. When the real value
+/// changes later (usage lands, an item is marked done) the count
+/// moves from where it is to the new value. Reduced motion
+/// shows the final value at once.
+class _CountUpFraction extends StatelessWidget {
+  const _CountUpFraction({required this.builder});
+
+  final Widget Function(double fraction) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return builder(1);
+    }
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 750),
+      curve: Curves.easeOutCubic,
+      builder: (BuildContext context, double t, Widget? child) =>
+          builder(t.clamp(0, 1).toDouble()),
+    );
+  }
+}
+
+/// A flat progress rule that fills to [fraction] over 800ms
+/// instead of arriving full. Square ends, hairline height,
+/// same ledger language as the rest of the dashboard.
+class _AnimatedRule extends StatelessWidget {
+  const _AnimatedRule({required this.fraction});
+
+  final double fraction;
+
+  @override
+  Widget build(BuildContext context) {
+    final double target = fraction.clamp(0, 1).toDouble();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return _rule(target);
+    }
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: target),
+      duration: const Duration(milliseconds: 800),
+      curve: Curves.easeOutCubic,
+      builder: (BuildContext context, double value, Widget? child) =>
+          _rule(value.clamp(0, 1).toDouble()),
+    );
+  }
+
+  Widget _rule(double value) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(2),
+      child: LinearProgressIndicator(
+        value: value,
+        minHeight: 4,
+        backgroundColor: AppColors.surfaceRaised,
+        color: AppColors.accent,
+      ),
     );
   }
 }
