@@ -65,8 +65,9 @@ void main() {
     expect(find.textContaining('Pause'), findsNothing);
     expect(find.textContaining('Remove blocked'), findsNothing);
     expect(find.textContaining('Reset streak'), findsNothing);
-    await tester.ensureVisible(find.text('Delete local data'));
-    expect(find.text('Delete local data'), findsOneWidget);
+    // SectionHeader renders uppercase.
+    await tester.ensureVisible(find.text('DELETE LOCAL DATA'));
+    expect(find.text('DELETE LOCAL DATA'), findsOneWidget);
     expect(find.textContaining('Type DELETE'), findsWidgets);
   });
 
