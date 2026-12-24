@@ -2159,8 +2159,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ValueSliderRow(
               label: 'Deep work duration',
               subtitle:
-                  'How long each deep-work block lasts. '
-                  'Blocked apps stay blocked during it.',
+                  '${formatMinute12(_deepWorkStartMinute)} – '
+                  '${formatMinute12(_deepWorkStartMinute + _deepWorkDurationMinutes)}'
+                  ' · blocked apps stay blocked this whole time.',
               valueText: '$_deepWorkDurationMinutes min',
               value: _deepWorkDurationMinutes.toDouble(),
               min: 30,
@@ -2184,6 +2185,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   _showError('Already added. Change time first.');
                   return;
                 }
+                final int totalMinutes = _deepWorkBlocks.fold<int>(
+                  0,
+                  (int sum, DeepWorkBlock b) => sum + b.durationMinutes,
+                );
+                if (totalMinutes + _deepWorkDurationMinutes > 12 * 60) {
+                  _showError('Deep work max 12 hours in one day.');
+                  return;
+                }
+                final int newStart = _deepWorkStartMinute;
+                final int newEnd = newStart + _deepWorkDurationMinutes;
+                final bool overlaps = _deepWorkBlocks.any(
+                  (DeepWorkBlock b) =>
+                      newStart < b.startMinute + b.durationMinutes &&
+                      b.startMinute < newEnd,
+                );
+                if (overlaps) {
+                  _showError('This time overlaps another block.');
+                  return;
+                }
                 _mutate(() {
                   _deepWorkBlocks.add(
                     DeepWorkBlock(
@@ -2198,8 +2218,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               RuleRow(
                 label: _deepWorkBlocks[i].label,
                 value:
-                    '${formatMinute12(_deepWorkBlocks[i].startMinute)} · '
-                    '${_deepWorkBlocks[i].durationMinutes} min',
+                    '${formatMinute12(_deepWorkBlocks[i].startMinute)} – '
+                    '${formatMinute12(_deepWorkBlocks[i].startMinute + _deepWorkBlocks[i].durationMinutes)}'
+                    ' · ${_deepWorkBlocks[i].durationMinutes ~/ 60}h '
+                    '${_deepWorkBlocks[i].durationMinutes % 60}m',
                 trailing: IconButton(
                   icon: const Icon(Icons.close, color: AppColors.textMuted),
                   onPressed: () {

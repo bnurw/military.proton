@@ -6,6 +6,8 @@
 /// from `tokens.dart`; no screen hard-codes colors or sizes.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../domain/contract.dart';
@@ -549,13 +551,36 @@ class TimePickerRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
         child: Row(
           children: <Widget>[
-            Expanded(child: Text(label, style: AppType.bodySecondary)),
-            Text(formatMinute12(minuteOfDay), style: AppType.time),
-            const SizedBox(width: AppSpacing.sm),
-            const Icon(
-              Icons.schedule,
-              size: AppSpacing.lg,
-              color: AppColors.textMuted,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(label, style: AppType.body),
+                  const Text(
+                    'Tap the time to change it',
+                    style: AppType.caption,
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.md,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceRaised,
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const CustomIcon(CustomIconName.clock, size: 20),
+                  const SizedBox(width: AppSpacing.sm),
+                  Text(formatMinute12(minuteOfDay), style: AppType.time),
+                ],
+              ),
             ),
           ],
         ),
@@ -609,42 +634,79 @@ class _CompactTimeDialogState extends State<_CompactTimeDialog> {
     return hour24 * 60 + _minute;
   }
 
-  Widget _cell(String label, bool selected, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadii.md),
-      child: Container(
-        height: 48,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? AppColors.accent : AppColors.surface,
-          borderRadius: BorderRadius.circular(AppRadii.md),
-          border: Border.all(
-            color: selected ? AppColors.accent : AppColors.border,
-          ),
-        ),
-        child: Text(
-          label,
-          style: AppType.body.copyWith(
-            color: selected ? AppColors.onAccent : AppColors.textPrimary,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
+  /// Round clock face (Nur): numbers around a circle, tap one.
+  /// Hour first, then minute on the same face.
+  Widget _clockFace() {
+    const double size = 248;
+    const double radius = 96;
+    final List<int> values = _pickingMinute
+        ? <int>[for (int m = 0; m < 60; m += 5) m]
+        : <int>[12, for (int h = 1; h <= 11; h++) h];
+    final int selectedValue = _pickingMinute ? _minute : _hour12;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: AppColors.surfaceRaised,
+        shape: BoxShape.circle,
+        border: Border.all(color: AppColors.border),
       ),
-    );
-  }
-
-  Widget _grid(List<Widget> cells) {
-    return SizedBox(
-      width: 264,
-      child: GridView.count(
-        crossAxisCount: 4,
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        mainAxisSpacing: AppSpacing.sm,
-        crossAxisSpacing: AppSpacing.sm,
-        childAspectRatio: 1.25,
-        children: cells,
+      child: Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          Container(
+            width: 8,
+            height: 8,
+            decoration: const BoxDecoration(
+              color: AppColors.accent,
+              shape: BoxShape.circle,
+            ),
+          ),
+          for (int i = 0; i < values.length; i++)
+            Transform.translate(
+              offset: Offset(
+                radius *
+                    math.cos((i / values.length) * 2 * math.pi - math.pi / 2),
+                radius *
+                    math.sin((i / values.length) * 2 * math.pi - math.pi / 2),
+              ),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () {
+                  setState(() {
+                    if (_pickingMinute) {
+                      _minute = values[i];
+                    } else {
+                      _hour12 = values[i];
+                      _pickingMinute = true;
+                    }
+                  });
+                },
+                child: Container(
+                  width: 42,
+                  height: 42,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: selectedValue == values[i]
+                        ? AppColors.selectedFill
+                        : Colors.transparent,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Text(
+                    _pickingMinute
+                        ? values[i].toString().padLeft(2, '0')
+                        : '${values[i]}',
+                    style: AppType.body.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: selectedValue == values[i]
+                          ? AppColors.onAccent
+                          : AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -660,16 +722,8 @@ class _CompactTimeDialogState extends State<_CompactTimeDialog> {
           const SizedBox(height: AppSpacing.xs),
           Text(_pickingMinute ? 'Minute' : 'Hour', style: AppType.caption),
           const SizedBox(height: AppSpacing.md),
+          _clockFace(),
           if (!_pickingMinute) ...<Widget>[
-            _grid(<Widget>[
-              for (int h = 1; h <= 12; h++)
-                _cell('$h', _hour12 == h, () {
-                  setState(() {
-                    _hour12 = h;
-                    _pickingMinute = true;
-                  });
-                }),
-            ]),
             const SizedBox(height: AppSpacing.md),
             Row(
               mainAxisSize: MainAxisSize.min,
@@ -686,15 +740,7 @@ class _CompactTimeDialogState extends State<_CompactTimeDialog> {
                   ),
               ],
             ),
-          ] else
-            _grid(<Widget>[
-              for (int m = 0; m < 60; m += 5)
-                _cell(
-                  m.toString().padLeft(2, '0'),
-                  _minute == m,
-                  () => setState(() => _minute = m),
-                ),
-            ]),
+          ],
         ],
       ),
       actions: <Widget>[
