@@ -185,6 +185,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   int _step = 1;
+
+  /// Step 3 is two pages (Nur): locked-rules summary first, then
+  /// the agreement as its own page. Back from agreement returns
+  /// to the summary; Back from summary returns to Step 2.
+  bool _agreementPage = false;
+  final ScrollController _pageScroll = ScrollController();
   FaithMode _faithMode = FaithMode.islam;
   int _strictness = 3;
   bool _seasonalObservance = false;
@@ -320,6 +326,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _longitudeController.dispose();
     _offsetController.dispose();
     _signingController.removeListener(_onSigningTextChanged);
+    _pageScroll.dispose();
     _signingController.dispose();
     super.dispose();
   }
@@ -1211,9 +1218,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       }
       return;
     }
+    if (_step == 3 && !_agreementPage) {
+      final List<String> contractErrors = <String>[];
+      if (_buildContract(contractErrors) == null) {
+        _showErrors(contractErrors);
+        return;
+      }
+      setState(() {
+        _clearError();
+        _agreementPage = true;
+      });
+      _pageScroll.jumpTo(0);
+      return;
+    }
     setState(() {
       _clearError();
       _step = _step < 3 ? _step + 1 : _step;
+      if (_step == 3) {
+        _agreementPage = false;
+      }
     });
   }
 
@@ -1224,6 +1247,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         child: Stack(
           children: <Widget>[
             ListView(
+              controller: _pageScroll,
               // Keep every section built so error scrolling can always
               // reach the unfilled part.
               scrollCacheExtent: const ScrollCacheExtent.pixels(6000),
@@ -1249,14 +1273,24 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 if (_step == 3) ..._stepThree(),
                 if (_step == 4) ..._stepFour(),
                 const SizedBox(height: AppSpacing.lg),
-                if (_step < 3) ...<Widget>[
+                if (_step < 3 || (_step == 3 && !_agreementPage)) ...<Widget>[
                   PrimaryButton(label: 'Continue', onPressed: _next),
                 ],
                 if (_step == 2 || _step == 3) ...<Widget>[
                   const SizedBox(height: AppSpacing.md),
                   SecondaryButton(
                     label: 'Back',
-                    onPressed: () => setState(() => _step = _step - 1),
+                    onPressed: () {
+                      setState(() {
+                        if (_step == 3 && _agreementPage) {
+                          _agreementPage = false;
+                        } else {
+                          _step = _step - 1;
+                          _agreementPage = false;
+                        }
+                      });
+                      _pageScroll.jumpTo(0);
+                    },
                   ),
                 ],
                 const SizedBox(height: AppSpacing.huge),
@@ -2419,143 +2453,135 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  List<Widget> _stepThree() {
+  List<Widget> _stepThree() =>
+      _agreementPage ? _agreementPageWidgets() : _summaryPageWidgets();
+
+  /// Page 1 of Step 3 (Nur): locked rules as flat text rows, one
+  /// below another, hairline between, NO card, nothing at sides.
+  List<Widget> _summaryPageWidgets() {
     final List<String> errors = <String>[];
     final DisciplineContract? contract = _buildContract(errors);
     return <Widget>[
-      const Text('The binding agreement', style: AppType.title),
+      const Text('Your exact locked rules', style: AppType.title),
       const SizedBox(height: AppSpacing.md),
       const Text(
         'Fully offline: no account, no login, nothing leaves this '
         'phone. Your contract is stored encrypted on this device.',
         style: AppType.bodySecondary,
       ),
-      const SectionHeader('Your exact locked rules'),
+      const SizedBox(height: AppSpacing.md),
       if (contract == null)
         ErrorBanner(errors.join('\n'))
-      else
-        AppCard(
-          child: Column(
-            children: <Widget>[
-              RuleRow(label: 'Goal', value: contract.goal),
-              RuleRow(label: 'Faith mode', value: contract.faithMode.label),
-              if (contract.faithMode == FaithMode.islam)
-                RuleRow(
-                  label: 'Calculation',
-                  value:
-                      '${contract.islamicMethod.label} · '
-                      'Asr factor ${contract.asrShadowFactor}',
-                ),
-              RuleRow(
-                label: 'Period',
-                value:
-                    '${contract.startDate.year}-'
-                    '${contract.startDate.month.toString().padLeft(2, '0')}-'
-                    '${contract.startDate.day.toString().padLeft(2, '0')}'
-                    ' · 90 days',
-              ),
-              RuleRow(
-                label: 'Blocked apps',
-                value: _appNames(contract.blockedApps),
-              ),
-              RuleRow(
-                label: 'Gaming apps',
-                value: _appNames(contract.gamingApps),
-              ),
-              RuleRow(
-                label: 'Always-allowed apps',
-                value: _appNames(contract.whitelistApps),
-              ),
-              RuleRow(
-                label: 'Gaming caps',
-                value:
-                    '${formatDurationMinutes(contract.gamingLimitMinutes)}/day · '
-                    '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week',
-              ),
-              RuleRow(
-                label: 'Short-video block',
-                value: contract.blockShortVideo ? 'On' : 'Off',
-              ),
-              for (final BlockWindow window in _dedupedWindows(contract))
-                RuleRow(
-                  label: 'Notifications blocked',
-                  value: _windowLabel12(window),
-                ),
-              for (final DeepWorkBlock block in contract.deepWorkBlocks)
-                RuleRow(
-                  label: block.label,
-                  value:
-                      '${formatMinute12(block.startMinute)} – '
-                      '${formatMinute12(block.startMinute + block.durationMinutes)}'
-                      ' · ${formatDurationMinutes(block.durationMinutes)}',
-                ),
-              RuleRow(
-                label: 'Strictness',
-                value:
-                    '${contract.strictness} · '
-                    '${strictnessLabel(contract.strictness)}',
-              ),
-              RuleRow(
-                label: 'Seasonal observance',
-                value: contract.seasonalObservance ? 'On' : 'Off',
-              ),
-              RuleRow(label: 'Timezone', value: contract.timezoneId),
-              for (final String contact in contract.emergencyContacts)
-                RuleRow(label: 'Emergency contact', value: contact),
-            ],
+      else ...<Widget>[
+        RuleRow(label: 'Goal', value: contract.goal),
+        RuleRow(label: 'Faith mode', value: contract.faithMode.label),
+        if (contract.faithMode == FaithMode.islam)
+          RuleRow(
+            label: 'Calculation',
+            value:
+                '${contract.islamicMethod.label} · '
+                'Asr factor ${contract.asrShadowFactor}',
           ),
+        RuleRow(
+          label: 'Period',
+          value:
+              '${contract.startDate.year}-'
+              '${contract.startDate.month.toString().padLeft(2, '0')}-'
+              '${contract.startDate.day.toString().padLeft(2, '0')}'
+              ' · 90 days',
         ),
-      const SizedBox(height: AppSpacing.md),
-      AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            const Text('For the next 90 days', style: AppType.sectionTitle),
-            const SizedBox(height: AppSpacing.xs),
-            const Text(
-              'Read this once. Then sign.',
-              style: AppType.sectionSubtitle,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            _agreementRow(
-              CustomIconName.lock,
-              'Locked for 90 days',
-              'Faith, goal, times and contacts cannot change.',
-            ),
-            _agreementRow(
-              CustomIconName.tightenUp,
-              'Only tighter, never weaker',
-              'Add blocked apps, extend windows, lower gaming time. '
-                  'Nothing can be removed or loosened.',
-            ),
-            _agreementRow(
-              CustomIconName.flame,
-              'No pause, no skip',
-              'No freeze, repair or streak reset. A missed day '
-                  'breaks the streak.',
-            ),
-            _agreementRow(
-              CustomIconName.clock,
-              'Time cannot be cheated',
-              'Changing the phone clock or timezone is caught '
-                  'and logged on this phone.',
-            ),
-            _agreementRow(
-              CustomIconName.shieldCheck,
-              'Offline and private',
-              'Everything stays on this phone. Clearing storage or '
-                  'uninstalling removes it all — there is no copy '
-                  'anywhere else.',
-            ),
-            _agreementRow(
-              CustomIconName.phone,
-              'Emergency always open',
-              'Calls, dialer, alarms, bank codes and your contacts '
-                  'always work.',
-              last: true,
-            ),
-          ],
+        RuleRow(label: 'Blocked apps', value: _appNames(contract.blockedApps)),
+        RuleRow(label: 'Gaming apps', value: _appNames(contract.gamingApps)),
+        RuleRow(
+          label: 'Always-allowed apps',
+          value: _appNames(contract.whitelistApps),
         ),
+        RuleRow(
+          label: 'Gaming caps',
+          value:
+              '${formatDurationMinutes(contract.gamingLimitMinutes)}/day · '
+              '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week',
+        ),
+        RuleRow(
+          label: 'Short-video block',
+          value: contract.blockShortVideo ? 'On' : 'Off',
+        ),
+        for (final BlockWindow window in _dedupedWindows(contract))
+          RuleRow(
+            label: 'Notifications blocked',
+            value: _windowLabel12(window),
+          ),
+        for (final DeepWorkBlock block in contract.deepWorkBlocks)
+          RuleRow(
+            label: block.label,
+            value:
+                '${formatMinute12(block.startMinute)} – '
+                '${formatMinute12(block.startMinute + block.durationMinutes)}'
+                ' · ${formatDurationMinutes(block.durationMinutes)}',
+          ),
+        RuleRow(
+          label: 'Strictness',
+          value:
+              '${contract.strictness} · '
+              '${strictnessLabel(contract.strictness)}',
+        ),
+        RuleRow(
+          label: 'Seasonal observance',
+          value: contract.seasonalObservance ? 'On' : 'Off',
+        ),
+        RuleRow(label: 'Timezone', value: contract.timezoneId),
+        for (final String contact in contract.emergencyContacts)
+          RuleRow(label: 'Emergency contact', value: contact),
+      ],
+    ];
+  }
+
+  /// Page 2 of Step 3 (Nur): the agreement as its own page —
+  /// flat rows, no card, then Terms, MILITARY, accept, Sign.
+  List<Widget> _agreementPageWidgets() {
+    return <Widget>[
+      const Text('The binding agreement', style: AppType.title),
+      const SizedBox(height: AppSpacing.lg),
+      const Text('For the next 90 days', style: AppType.sectionTitle),
+      const SizedBox(height: AppSpacing.xs),
+      const Text('Read this once. Then sign.', style: AppType.sectionSubtitle),
+      const SizedBox(height: AppSpacing.lg),
+      _agreementRow(
+        CustomIconName.lock,
+        'Locked for 90 days',
+        'Faith, goal, times and contacts cannot change.',
+      ),
+      _agreementRow(
+        CustomIconName.tightenUp,
+        'Only tighter, never weaker',
+        'Add blocked apps, extend windows, lower gaming time. '
+            'Nothing can be removed or loosened.',
+      ),
+      _agreementRow(
+        CustomIconName.flame,
+        'No pause, no skip',
+        'No freeze, repair or streak reset. A missed day '
+            'breaks the streak.',
+      ),
+      _agreementRow(
+        CustomIconName.clock,
+        'Time cannot be cheated',
+        'Changing the phone clock or timezone is caught '
+            'and logged on this phone.',
+      ),
+      _agreementRow(
+        CustomIconName.shieldCheck,
+        'Offline and private',
+        'Everything stays on this phone. Clearing storage or '
+            'uninstalling removes it all — there is no copy '
+            'anywhere else.',
+      ),
+      _agreementRow(
+        CustomIconName.phone,
+        'Emergency always open',
+        'Calls, dialer, alarms, bank codes and your contacts '
+            'always work.',
+        last: true,
       ),
       const SizedBox(height: AppSpacing.lg),
       const Text('Terms & Conditions', style: AppType.sectionTitle),
