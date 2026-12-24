@@ -200,10 +200,13 @@ RatchetResult validateTightening(
     reject(
       RatchetViolationCode.locationChanged,
       'Anchor location is locked; prayer/anchor times cannot be shifted '
-          'by changing location.',
+      'by changing location.',
     );
   }
-  if (!_intMapEquals(candidate.anchorOffsetsMinutes, signed.anchorOffsetsMinutes)) {
+  if (!_intMapEquals(
+    candidate.anchorOffsetsMinutes,
+    signed.anchorOffsetsMinutes,
+  )) {
     reject(
       RatchetViolationCode.anchorOffsetsChanged,
       'Anchor offsets are locked after signing.',
@@ -225,14 +228,15 @@ RatchetResult validateTightening(
     );
   }
 
-  final Set<String> removedApps =
-      signed.blockedApps.difference(candidate.blockedApps);
+  final Set<String> removedApps = signed.blockedApps.difference(
+    candidate.blockedApps,
+  );
   if (removedApps.isNotEmpty) {
     final List<String> sorted = removedApps.toList()..sort();
     reject(
       RatchetViolationCode.blockedAppRemoved,
       'Blocked apps can never be removed during the contract: '
-          '${sorted.join(', ')}.',
+      '${sorted.join(', ')}.',
     );
   }
 
@@ -240,29 +244,29 @@ RatchetResult validateTightening(
     reject(
       RatchetViolationCode.gamingLimitIncreased,
       'Gaming limit can only decrease '
-          '(${signed.gamingLimitMinutes} -> '
-          '${candidate.gamingLimitMinutes} min is not allowed).',
+      '(${signed.gamingLimitMinutes} -> '
+      '${candidate.gamingLimitMinutes} min is not allowed).',
     );
   }
 
-  final Set<String> removedGamingApps =
-      signed.gamingApps.difference(candidate.gamingApps);
+  final Set<String> removedGamingApps = signed.gamingApps.difference(
+    candidate.gamingApps,
+  );
   if (removedGamingApps.isNotEmpty) {
     final List<String> sorted = removedGamingApps.toList()..sort();
     reject(
       RatchetViolationCode.gamingAppRemoved,
       'Gaming apps can never be removed from the gaming cap during '
-          'the contract: ${sorted.join(', ')}.',
+      'the contract: ${sorted.join(', ')}.',
     );
   }
 
-  if (candidate.gamingWeeklyLimitMinutes >
-      signed.gamingWeeklyLimitMinutes) {
+  if (candidate.gamingWeeklyLimitMinutes > signed.gamingWeeklyLimitMinutes) {
     reject(
       RatchetViolationCode.gamingWeeklyLimitIncreased,
       'Weekly gaming limit can only decrease '
-          '(${signed.gamingWeeklyLimitMinutes} -> '
-          '${candidate.gamingWeeklyLimitMinutes} min is not allowed).',
+      '(${signed.gamingWeeklyLimitMinutes} -> '
+      '${candidate.gamingWeeklyLimitMinutes} min is not allowed).',
     );
   }
 
@@ -278,7 +282,7 @@ RatchetResult validateTightening(
     reject(
       RatchetViolationCode.notificationCoverageReduced,
       'Notification blocking cannot shrink; '
-          '${formatMinute(firstUncoveredMinute)} would become unblocked.',
+      '${formatMinute12(firstUncoveredMinute)} would become unblocked.',
     );
   }
 
@@ -294,7 +298,7 @@ RatchetResult validateTightening(
     reject(
       RatchetViolationCode.strictnessReduced,
       'Strictness can only increase '
-          '(${signed.strictness} -> ${candidate.strictness} is not allowed).',
+      '(${signed.strictness} -> ${candidate.strictness} is not allowed).',
     );
   }
 
@@ -303,7 +307,7 @@ RatchetResult validateTightening(
     reject(
       RatchetViolationCode.calculationMethodChanged,
       'Calculation method and Asr shadow factor are locked; prayer '
-          'anchors cannot be shifted after signing.',
+      'anchors cannot be shifted after signing.',
     );
   }
 
@@ -318,7 +322,7 @@ RatchetResult validateTightening(
     reject(
       RatchetViolationCode.versionNotMonotonic,
       'Contract version must increase by exactly one '
-          '(${signed.version} -> ${candidate.version} is not allowed).',
+      '(${signed.version} -> ${candidate.version} is not allowed).',
     );
   }
 

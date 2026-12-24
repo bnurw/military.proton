@@ -46,8 +46,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   }
 
   Future<void> _load() async {
-    final List<UsageEntry> entries =
-        await widget.platform.getUsageBreakdown();
+    final List<UsageEntry> entries = await widget.platform.getUsageBreakdown();
     if (!mounted) {
       return;
     }
@@ -60,8 +59,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     final List<UsageEntry>? entries = _entries;
     final List<UsageEntry> sorted = entries == null
         ? const <UsageEntry>[]
-        : (List<UsageEntry>.of(entries)
-          ..sort(
+        : (List<UsageEntry>.of(entries)..sort(
             (UsageEntry a, UsageEntry b) =>
                 b.minutesToday.compareTo(a.minutesToday),
           ));
@@ -83,8 +81,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               if (entries == null)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
-                  child:
-                      CircularProgressIndicator(color: AppColors.accent),
+                  child: CircularProgressIndicator(color: AppColors.accent),
                 )
               else ...<Widget>[
                 CapMeter(
@@ -122,8 +119,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               for (final UsageEntry entry in sorted)
                 RuleRow(
                   label: entry.packageName,
-                  value: '${entry.minutesToday} min today · '
-                      '${entry.minutesWeek} min week'
+                  value:
+                      '${formatDurationMinutes(entry.minutesToday)} today · '
+                      '${formatDurationMinutes(entry.minutesWeek)} week'
                       '${entry.isGaming ? ' · gaming' : ''}',
                 ),
             ],
@@ -140,10 +138,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   style: AppType.bodySecondary,
                 )
               else ...<Widget>[
-                RuleRow(
-                  label: 'Week',
-                  value: '${widget.scorecard.weekNumber}',
-                ),
+                RuleRow(label: 'Week', value: '${widget.scorecard.weekNumber}'),
                 RuleRow(
                   label: 'Consistency',
                   value:
@@ -155,8 +150,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 ),
                 RuleRow(
                   label: 'Weakest window',
-                  value: widget.scorecard.weakestWindowLabel ??
-                      'None recorded',
+                  value: widget.scorecard.weakestWindowLabel ?? 'None recorded',
                 ),
               ],
             ],

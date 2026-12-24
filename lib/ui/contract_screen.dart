@@ -158,9 +158,7 @@ class _ContractScreenState extends State<ContractScreen> {
         return;
       }
       await _submit(
-        _candidate(
-          gamingApps: <String>{..._contract.gamingApps, normalised},
-        ),
+        _candidate(gamingApps: <String>{..._contract.gamingApps, normalised}),
       );
       return;
     }
@@ -171,15 +169,14 @@ class _ContractScreenState extends State<ContractScreen> {
       return;
     }
     await _submit(
-      _candidate(
-        blockedApps: <String>{..._contract.blockedApps, normalised},
-      ),
+      _candidate(blockedApps: <String>{..._contract.blockedApps, normalised}),
     );
   }
 
   Future<void> _extendWindow(int index, {required bool extendStart}) async {
-    final List<BlockWindow> windows =
-        List<BlockWindow>.of(_contract.notificationBlockWindows);
+    final List<BlockWindow> windows = List<BlockWindow>.of(
+      _contract.notificationBlockWindows,
+    );
     final BlockWindow window = windows[index];
     final BlockWindow extended;
     if (extendStart) {
@@ -226,8 +223,8 @@ class _ContractScreenState extends State<ContractScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   Text(
-                    '$selected min/week (now '
-                    '${_contract.gamingWeeklyLimitMinutes}). '
+                    '${formatDurationMinutes(selected)}/week (now '
+                    '${formatDurationMinutes(_contract.gamingWeeklyLimitMinutes)}). '
                     'It can never go back up.',
                     style: AppType.bodySecondary,
                   ),
@@ -235,7 +232,7 @@ class _ContractScreenState extends State<ContractScreen> {
                     value: selected.toDouble(),
                     max: _contract.gamingWeeklyLimitMinutes.toDouble(),
                     divisions: _contract.gamingWeeklyLimitMinutes,
-                    label: '$selected min',
+                    label: formatDurationMinutes(selected),
                     onChanged: (double value) {
                       setDialogState(() => selected = value.round());
                     },
@@ -260,7 +257,14 @@ class _ContractScreenState extends State<ContractScreen> {
     if (chosen == null || chosen == _contract.gamingWeeklyLimitMinutes) {
       return;
     }
-    await _submit(_candidate(gamingWeeklyLimitMinutes: chosen));
+    await _submit(
+      _candidate(
+        gamingWeeklyLimitMinutes: chosen,
+        gamingLimitMinutes: chosen < _contract.gamingLimitMinutes
+            ? chosen
+            : null,
+      ),
+    );
   }
 
   Future<void> _lowerGamingLimit() async {
@@ -280,18 +284,18 @@ class _ContractScreenState extends State<ContractScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   Text(
-                    '$selected min/day (now '
-                    '${_contract.gamingLimitMinutes}). '
+                    '${formatDurationMinutes(selected)}/day (now '
+                    '${formatDurationMinutes(_contract.gamingLimitMinutes)}). '
                     'It can never go back up.',
                     style: AppType.bodySecondary,
                   ),
                   Slider(
                     value: selected.toDouble(),
-                            max: _contract.gamingLimitMinutes.toDouble(),
+                    max: _contract.gamingLimitMinutes.toDouble(),
                     divisions: _contract.gamingLimitMinutes == 0
                         ? 1
                         : _contract.gamingLimitMinutes,
-                    label: '$selected min',
+                    label: formatDurationMinutes(selected),
                     onChanged: (double value) {
                       setDialogState(() => selected = value.round());
                     },
@@ -363,16 +367,14 @@ class _ContractScreenState extends State<ContractScreen> {
                 label: 'Seasonal observance',
                 value: contract.seasonalObservance ? 'On' : 'Off',
               ),
-              RuleRow(
-                label: 'Policy version',
-                value: '${contract.version}',
-              ),
+              RuleRow(label: 'Policy version', value: '${contract.version}'),
               for (final DeepWorkBlock block in contract.deepWorkBlocks)
                 RuleRow(
                   label: block.label,
                   value:
-                      '${formatMinute(block.startMinute)}–'
-                      '${formatMinute(block.endMinute)}',
+                      '${formatMinute12(block.startMinute)} – '
+                      '${formatMinute12(block.endMinute)}'
+                      ' · ${formatDurationMinutes(block.durationMinutes)}',
                 ),
               for (final String contact in contract.emergencyContacts)
                 RuleRow(label: 'Emergency contact', value: contact),
@@ -408,16 +410,16 @@ class _ContractScreenState extends State<ContractScreen> {
                   'No notification windows.',
                   style: AppType.bodySecondary,
                 ),
-              for (int i = 0;
-                  i < contract.notificationBlockWindows.length;
-                  i++) ...<Widget>[
+              for (
+                int i = 0;
+                i < contract.notificationBlockWindows.length;
+                i++
+              ) ...<Widget>[
                 RuleRow(
                   label: contract.notificationBlockWindows[i].label.isEmpty
                       ? 'Window ${i + 1}'
                       : contract.notificationBlockWindows[i].label,
-                  value: blockWindowLabel(
-                    contract.notificationBlockWindows[i],
-                  ),
+                  value: blockWindowLabel(contract.notificationBlockWindows[i]),
                 ),
                 Row(
                   children: <Widget>[
@@ -450,19 +452,18 @@ class _ContractScreenState extends State<ContractScreen> {
             children: <Widget>[
               RuleRow(
                 label: 'Daily limit',
-                value: '${contract.gamingLimitMinutes} min',
+                value: formatDurationMinutes(contract.gamingLimitMinutes),
               ),
               RuleRow(
                 label: 'Weekly limit',
-                value: '${contract.gamingWeeklyLimitMinutes} min',
+                value: formatDurationMinutes(contract.gamingWeeklyLimitMinutes),
               ),
               if (contract.gamingApps.isEmpty)
                 const Text(
                   'No gaming apps categorised.',
                   style: AppType.bodySecondary,
                 ),
-              for (final String app
-                  in (contract.gamingApps.toList()..sort()))
+              for (final String app in (contract.gamingApps.toList()..sort()))
                 RuleRow(label: app, value: 'Gaming'),
               const SizedBox(height: AppSpacing.md),
               SecondaryButton(

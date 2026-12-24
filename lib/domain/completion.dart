@@ -42,7 +42,7 @@ CompletionGate anchorCompletionGate({
   }
   final int elapsed =
       (normaliseMinute(nowMinute) - normaliseMinute(anchorMinute)) %
-          minutesPerDay;
+      minutesPerDay;
   if (elapsed < anchorCompletionWindowMinutes) {
     return const CompletionGate(allowed: true, reason: '');
   }
@@ -50,7 +50,7 @@ CompletionGate anchorCompletionGate({
   if (untilStart <= anchorCompletionWindowMinutes) {
     return CompletionGate(
       allowed: false,
-      reason: 'Opens at ${formatMinute(anchorMinute)}.',
+      reason: 'Opens at ${formatMinute12(anchorMinute)}.',
     );
   }
   return const CompletionGate(
@@ -75,22 +75,23 @@ CompletionGate deepWorkCompletionGate({
       reason: 'Time check failed — completion is locked.',
     );
   }
-  final BlockWindow block =
-      BlockWindow(startMinute: startMinute, endMinute: endMinute);
+  final BlockWindow block = BlockWindow(
+    startMinute: startMinute,
+    endMinute: endMinute,
+  );
   final int now = normaliseMinute(nowMinute);
-  final int sinceEnd =
-      (now - normaliseMinute(endMinute)) % minutesPerDay;
+  final int sinceEnd = (now - normaliseMinute(endMinute)) % minutesPerDay;
   if (sinceEnd < anchorCompletionWindowMinutes) {
     return const CompletionGate(allowed: true, reason: '');
   }
   if (block.containsMinute(now)) {
     return CompletionGate(
       allowed: false,
-      reason: 'Deep work runs until ${formatMinute(endMinute)}.',
+      reason: 'Deep work runs until ${formatMinute12(endMinute)}.',
     );
   }
   return CompletionGate(
     allowed: false,
-    reason: 'Opens after the block ends at ${formatMinute(endMinute)}.',
+    reason: 'Opens after the block ends at ${formatMinute12(endMinute)}.',
   );
 }

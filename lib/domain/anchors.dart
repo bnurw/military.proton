@@ -42,14 +42,7 @@ import 'contract.dart';
 import 'timezone.dart';
 
 /// Kind of anchor, used for iconography-free calm labelling in the UI.
-enum AnchorKind {
-  prayer,
-  meditation,
-  worship,
-  fast,
-  rest,
-  routine,
-}
+enum AnchorKind { prayer, meditation, worship, fast, rest, routine }
 
 /// One fixed point in the daily routine.
 class Anchor {
@@ -73,32 +66,33 @@ class Anchor {
     int dayOffset = 0,
     int? windowEndMinute,
     int windowDurationMinutes = 30,
-  })  : minuteOfDay = normaliseMinute(minuteOfDay),
-        dayOffset = dayOffset + _floorDiv(minuteOfDay, minutesPerDay),
-        windowEndMinute = normaliseMinute(
-          _windowEndAbsolute(
-            minuteOfDay,
-            dayOffset,
-            windowEndMinute,
-            windowDurationMinutes,
-          ),
-        ),
-        windowEndDayOffset = _floorDiv(
-          _windowEndAbsolute(
-            minuteOfDay,
-            dayOffset,
-            windowEndMinute,
-            windowDurationMinutes,
-          ),
-          minutesPerDay,
-        ),
-        windowDurationMinutes = _windowEndAbsolute(
-              minuteOfDay,
-              dayOffset,
-              windowEndMinute,
-              windowDurationMinutes,
-            ) -
-            (minuteOfDay + dayOffset * minutesPerDay);
+  }) : minuteOfDay = normaliseMinute(minuteOfDay),
+       dayOffset = dayOffset + _floorDiv(minuteOfDay, minutesPerDay),
+       windowEndMinute = normaliseMinute(
+         _windowEndAbsolute(
+           minuteOfDay,
+           dayOffset,
+           windowEndMinute,
+           windowDurationMinutes,
+         ),
+       ),
+       windowEndDayOffset = _floorDiv(
+         _windowEndAbsolute(
+           minuteOfDay,
+           dayOffset,
+           windowEndMinute,
+           windowDurationMinutes,
+         ),
+         minutesPerDay,
+       ),
+       windowDurationMinutes =
+           _windowEndAbsolute(
+             minuteOfDay,
+             dayOffset,
+             windowEndMinute,
+             windowDurationMinutes,
+           ) -
+           (minuteOfDay + dayOffset * minutesPerDay);
 
   /// Stable identifier, e.g. `fajr`, `brahma_muhurta`, `sabbath`.
   /// Per-anchor contract offsets are keyed by this id.
@@ -147,10 +141,10 @@ class Anchor {
       windowEndDayOffset * minutesPerDay + windowEndMinute;
 
   /// `HH:MM` rendering of [minuteOfDay].
-  String get timeLabel => formatMinute(minuteOfDay);
+  String get timeLabel => formatMinute12(minuteOfDay);
 
   /// `HH:MM` rendering of [windowEndMinute].
-  String get windowEndLabel => formatMinute(windowEndMinute);
+  String get windowEndLabel => formatMinute12(windowEndMinute);
 
   @override
   bool operator ==(Object other) {
@@ -169,17 +163,17 @@ class Anchor {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        name,
-        minuteOfDay,
-        dayOffset,
-        windowEndMinute,
-        windowEndDayOffset,
-        windowDurationMinutes,
-        kind,
-        note,
-        isRequired,
-      );
+    id,
+    name,
+    minuteOfDay,
+    dayOffset,
+    windowEndMinute,
+    windowEndDayOffset,
+    windowDurationMinutes,
+    kind,
+    note,
+    isRequired,
+  );
 
   @override
   String toString() => 'Anchor($id $timeLabel "$name")';
@@ -221,19 +215,19 @@ class AnchorSchedule {
     this.sunriseDayOffset = 0,
     this.sunsetDayOffset = 0,
     this.solarNoonDayOffset = 0,
-  })  : date = DateTime.utc(date.year, date.month, date.day),
-        anchors = List<Anchor>.unmodifiable(
-          List<Anchor>.of(anchors)
-            ..sort((Anchor a, Anchor b) {
-              // FA-06: sort by absolute minute so an Isha past
-              // midnight (dayOffset 1) stays after Maghrib instead
-              // of wrapping to the front of the day.
-              final int byTime =
-                  a.absoluteStartMinute.compareTo(b.absoluteStartMinute);
-              return byTime != 0 ? byTime : a.id.compareTo(b.id);
-            }),
-        ),
-        flags = Set<String>.unmodifiable(flags);
+  }) : date = DateTime.utc(date.year, date.month, date.day),
+       anchors = List<Anchor>.unmodifiable(
+         List<Anchor>.of(anchors)..sort((Anchor a, Anchor b) {
+           // FA-06: sort by absolute minute so an Isha past
+           // midnight (dayOffset 1) stays after Maghrib instead
+           // of wrapping to the front of the day.
+           final int byTime = a.absoluteStartMinute.compareTo(
+             b.absoluteStartMinute,
+           );
+           return byTime != 0 ? byTime : a.id.compareTo(b.id);
+         }),
+       ),
+       flags = Set<String>.unmodifiable(flags);
 
   /// Contract-timezone calendar date (UTC date-only value).
   final DateTime date;
@@ -268,8 +262,8 @@ class AnchorSchedule {
   /// Required anchors only, in schedule order. Their
   /// start..window-end spans are the adapter lock windows (FA-07).
   List<Anchor> get requiredAnchors => List<Anchor>.unmodifiable(
-        anchors.where((Anchor anchor) => anchor.isRequired),
-      );
+    anchors.where((Anchor anchor) => anchor.isRequired),
+  );
 
   /// Finds an anchor by [id], or `null` if absent that day.
   Anchor? byId(String id) {
@@ -370,7 +364,6 @@ class IslamicParameters {
 
   /// Asr shadow factor: 1 (majority) or 2 (Hanafi).
   final int asrShadowFactor;
-
 }
 
 double _degToRad(double degrees) => degrees * math.pi / 180;
@@ -435,8 +428,7 @@ double? _solarEventRawMinute({
 }) {
   final int dayOfYear = _dayOfYear(date);
   final double lngHour = longitude / 15;
-  final double approxTime =
-      dayOfYear + (((isSunrise ? 6 : 18) - lngHour) / 24);
+  final double approxTime = dayOfYear + (((isSunrise ? 6 : 18) - lngHour) / 24);
 
   final double meanAnomaly = (0.9856 * approxTime) - 3.289;
   final double trueLongitude = _normaliseDegrees(
@@ -460,8 +452,8 @@ double? _solarEventRawMinute({
 
   final double cosHourAngle =
       (math.cos(_degToRad(zenithDegrees)) -
-              (sinDeclination * math.sin(_degToRad(latitude)))) /
-          (cosDeclination * math.cos(_degToRad(latitude)));
+          (sinDeclination * math.sin(_degToRad(latitude)))) /
+      (cosDeclination * math.cos(_degToRad(latitude)));
   if (cosHourAngle > 1 || cosHourAngle < -1) {
     return null; // Sun never reaches this zenith today.
   }
@@ -584,9 +576,7 @@ double? asrMinute({
   final double declination = solarDeclinationDegrees(date);
   final double altitude = _radToDeg(
     math.atan(
-      1 /
-          (shadowFactor +
-              math.tan(_degToRad((latitude - declination).abs()))),
+      1 / (shadowFactor + math.tan(_degToRad((latitude - declination).abs()))),
     ),
   );
   final double? raw = _solarEventRawMinute(
@@ -618,9 +608,7 @@ double? _asrRawMinute({
   final double declination = solarDeclinationDegrees(date);
   final double altitude = _radToDeg(
     math.atan(
-      1 /
-          (shadowFactor +
-              math.tan(_degToRad((latitude - declination).abs()))),
+      1 / (shadowFactor + math.tan(_degToRad((latitude - declination).abs()))),
     ),
   );
   return _solarEventRawMinute(
@@ -640,14 +628,7 @@ double? _asrRawMinute({
 /// is only a declarative list of [AnchorDefinition]s over them. Adding
 /// or adjusting a faith mode means editing one table, never writing a
 /// new engine.
-enum AnchorSource {
-  fajr,
-  sunrise,
-  solarNoon,
-  asr,
-  sunset,
-  isha,
-}
+enum AnchorSource { fajr, sunrise, solarNoon, asr, sunset, isha }
 
 /// Condition under which an anchor definition applies on a given day.
 enum AnchorCondition {
@@ -762,204 +743,203 @@ class AnchorDefinition {
 /// nothing re-derives anchors anywhere else.
 const Map<FaithMode, List<AnchorDefinition>> anchorRegistry =
     <FaithMode, List<AnchorDefinition>>{
-  FaithMode.islam: <AnchorDefinition>[
-    AnchorDefinition(
-      id: 'suhoor',
-      name: 'Suhoor',
-      kind: AnchorKind.fast,
-      source: AnchorSource.fajr,
-      offsetMinutes: -60,
-      condition: AnchorCondition.ramadanOnly,
-      note: 'Pre-dawn meal ends at Fajr.',
-      windowEndSource: AnchorSource.fajr,
-      windowDurationMinutes: 60,
-      flagWhenPresent: 'ramadan',
-    ),
-    AnchorDefinition(
-      id: 'fajr',
-      name: 'Fajr',
-      kind: AnchorKind.prayer,
-      source: AnchorSource.fajr,
-      windowEndSource: AnchorSource.sunrise,
-      windowDurationMinutes: 60,
-    ),
-    AnchorDefinition(
-      id: 'sunrise',
-      isRequired: false,
-      name: 'Sunrise',
-      kind: AnchorKind.routine,
-      source: AnchorSource.sunrise,
-    ),
-    AnchorDefinition(
-      id: 'dhuhr',
-      name: 'Dhuhr',
-      kind: AnchorKind.prayer,
-      source: AnchorSource.solarNoon,
-      condition: AnchorCondition.notFriday,
-      windowDurationMinutes: 60,
-    ),
-    AnchorDefinition(
-      id: 'jumuah',
-      name: "Jumu'ah",
-      kind: AnchorKind.prayer,
-      source: AnchorSource.solarNoon,
-      condition: AnchorCondition.fridayOnly,
-      note: 'Friday congregational prayer replaces Dhuhr.',
-      flagWhenPresent: 'jumuah',
-      windowDurationMinutes: 90,
-    ),
-    AnchorDefinition(
-      id: 'asr',
-      name: 'Asr',
-      kind: AnchorKind.prayer,
-      source: AnchorSource.asr,
-      windowEndSource: AnchorSource.sunset,
-      windowDurationMinutes: 60,
-    ),
-    AnchorDefinition(
-      id: 'iftar',
-      name: 'Iftar',
-      kind: AnchorKind.fast,
-      source: AnchorSource.sunset,
-      condition: AnchorCondition.ramadanOnly,
-      note: 'Break the fast at Maghrib.',
-      flagWhenPresent: 'ramadan',
-    ),
-    AnchorDefinition(
-      id: 'maghrib',
-      name: 'Maghrib',
-      kind: AnchorKind.prayer,
-      source: AnchorSource.sunset,
-      windowDurationMinutes: 45,
-    ),
-    AnchorDefinition(
-      id: 'isha',
-      name: 'Isha',
-      kind: AnchorKind.prayer,
-      source: AnchorSource.isha,
-      windowDurationMinutes: 60,
-    ),
-  ],
-  FaithMode.hindu: <AnchorDefinition>[
-    AnchorDefinition(
-      id: 'brahma_muhurta',
-      name: 'Brahma Muhurta',
-      kind: AnchorKind.meditation,
-      source: AnchorSource.sunrise,
-      offsetMinutes: -96,
-      note: 'Wake, bathe, meditate before sunrise.',
-      windowDurationMinutes: 48,
-    ),
-    AnchorDefinition(
-      id: 'morning_aarti',
-      name: 'Morning Aarti / Puja',
-      kind: AnchorKind.worship,
-      source: AnchorSource.sunrise,
-    ),
-    AnchorDefinition(
-      id: 'midday_pause',
-      isRequired: false,
-      name: 'Midday Pause',
-      kind: AnchorKind.routine,
-      source: AnchorSource.solarNoon,
-    ),
-    AnchorDefinition(
-      id: 'evening_aarti',
-      name: 'Evening Aarti / Puja',
-      kind: AnchorKind.worship,
-      source: AnchorSource.sunset,
-      offsetMinutes: -15,
-    ),
-    AnchorDefinition(
-      id: 'fast_break',
-      isRequired: false,
-      name: 'Fast Break',
-      kind: AnchorKind.fast,
-      source: AnchorSource.sunset,
-      condition: AnchorCondition.seasonalOnly,
-      note: 'Fasting mode: first meal after evening aarti.',
-      flagWhenPresent: 'fasting',
-    ),
-  ],
-  FaithMode.christian: <AnchorDefinition>[
-    AnchorDefinition(
-      id: 'morning_prayer',
-      name: 'Morning Prayer',
-      kind: AnchorKind.prayer,
-      source: AnchorSource.sunrise,
-      fixedMinute: 6 * 60,
-    ),
-    AnchorDefinition(
-      id: 'sabbath',
-      isRequired: false,
-      name: 'Sabbath Rest',
-      kind: AnchorKind.rest,
-      source: AnchorSource.sunrise,
-      condition: AnchorCondition.sundayOnly,
-      note: 'Sunday: rest, worship, no deep-work pressure.',
-      flagWhenPresent: 'sabbath',
-      windowDurationMinutes: 60,
-    ),
-    AnchorDefinition(
-      id: 'midday_prayer',
-      isRequired: false,
-      name: 'Midday Prayer',
-      kind: AnchorKind.prayer,
-      source: AnchorSource.solarNoon,
-    ),
-    AnchorDefinition(
-      id: 'lent_fast',
-      isRequired: false,
-      name: 'Lent Fast',
-      kind: AnchorKind.fast,
-      source: AnchorSource.solarNoon,
-      condition: AnchorCondition.lentSeasonal,
-      note: 'Lent mode: fasting discipline at midday.',
-      flagWhenPresent: 'lent',
-    ),
-    AnchorDefinition(
-      id: 'evening_prayer',
-      name: 'Evening Prayer',
-      kind: AnchorKind.prayer,
-      source: AnchorSource.sunset,
-      fixedMinute: 18 * 60,
-    ),
-  ],
-  FaithMode.buddhistUniversal: <AnchorDefinition>[
-    AnchorDefinition(
-      id: 'sunrise_meditation',
-      name: 'Sunrise Meditation',
-      kind: AnchorKind.meditation,
-      source: AnchorSource.sunrise,
-    ),
-    AnchorDefinition(
-      id: 'midday_mindfulness',
-      isRequired: false,
-      name: 'Midday Mindfulness',
-      kind: AnchorKind.meditation,
-      source: AnchorSource.solarNoon,
-    ),
-    AnchorDefinition(
-      id: 'sunset_meditation',
-      name: 'Sunset Meditation',
-      kind: AnchorKind.meditation,
-      source: AnchorSource.sunset,
-      offsetMinutes: -30,
-    ),
-    AnchorDefinition(
-      id: 'digital_fast',
-      isRequired: false,
-      name: 'Digital Fast Begins',
-      kind: AnchorKind.fast,
-      source: AnchorSource.sunset,
-      condition: AnchorCondition.seasonalOnly,
-      note: 'No devices from sunset until sunrise.',
-      flagWhenPresent: 'digital_fast',
-      windowDurationMinutes: 60,
-    ),
-  ],
-};
-
+      FaithMode.islam: <AnchorDefinition>[
+        AnchorDefinition(
+          id: 'suhoor',
+          name: 'Suhoor',
+          kind: AnchorKind.fast,
+          source: AnchorSource.fajr,
+          offsetMinutes: -60,
+          condition: AnchorCondition.ramadanOnly,
+          note: 'Pre-dawn meal ends at Fajr.',
+          windowEndSource: AnchorSource.fajr,
+          windowDurationMinutes: 60,
+          flagWhenPresent: 'ramadan',
+        ),
+        AnchorDefinition(
+          id: 'fajr',
+          name: 'Fajr',
+          kind: AnchorKind.prayer,
+          source: AnchorSource.fajr,
+          windowEndSource: AnchorSource.sunrise,
+          windowDurationMinutes: 60,
+        ),
+        AnchorDefinition(
+          id: 'sunrise',
+          isRequired: false,
+          name: 'Sunrise',
+          kind: AnchorKind.routine,
+          source: AnchorSource.sunrise,
+        ),
+        AnchorDefinition(
+          id: 'dhuhr',
+          name: 'Dhuhr',
+          kind: AnchorKind.prayer,
+          source: AnchorSource.solarNoon,
+          condition: AnchorCondition.notFriday,
+          windowDurationMinutes: 60,
+        ),
+        AnchorDefinition(
+          id: 'jumuah',
+          name: "Jumu'ah",
+          kind: AnchorKind.prayer,
+          source: AnchorSource.solarNoon,
+          condition: AnchorCondition.fridayOnly,
+          note: 'Friday congregational prayer replaces Dhuhr.',
+          flagWhenPresent: 'jumuah',
+          windowDurationMinutes: 90,
+        ),
+        AnchorDefinition(
+          id: 'asr',
+          name: 'Asr',
+          kind: AnchorKind.prayer,
+          source: AnchorSource.asr,
+          windowEndSource: AnchorSource.sunset,
+          windowDurationMinutes: 60,
+        ),
+        AnchorDefinition(
+          id: 'iftar',
+          name: 'Iftar',
+          kind: AnchorKind.fast,
+          source: AnchorSource.sunset,
+          condition: AnchorCondition.ramadanOnly,
+          note: 'Break the fast at Maghrib.',
+          flagWhenPresent: 'ramadan',
+        ),
+        AnchorDefinition(
+          id: 'maghrib',
+          name: 'Maghrib',
+          kind: AnchorKind.prayer,
+          source: AnchorSource.sunset,
+          windowDurationMinutes: 45,
+        ),
+        AnchorDefinition(
+          id: 'isha',
+          name: 'Isha',
+          kind: AnchorKind.prayer,
+          source: AnchorSource.isha,
+          windowDurationMinutes: 60,
+        ),
+      ],
+      FaithMode.hindu: <AnchorDefinition>[
+        AnchorDefinition(
+          id: 'brahma_muhurta',
+          name: 'Brahma Muhurta',
+          kind: AnchorKind.meditation,
+          source: AnchorSource.sunrise,
+          offsetMinutes: -96,
+          note: 'Wake, bathe, meditate before sunrise.',
+          windowDurationMinutes: 48,
+        ),
+        AnchorDefinition(
+          id: 'morning_aarti',
+          name: 'Morning Aarti / Puja',
+          kind: AnchorKind.worship,
+          source: AnchorSource.sunrise,
+        ),
+        AnchorDefinition(
+          id: 'midday_pause',
+          isRequired: false,
+          name: 'Midday Pause',
+          kind: AnchorKind.routine,
+          source: AnchorSource.solarNoon,
+        ),
+        AnchorDefinition(
+          id: 'evening_aarti',
+          name: 'Evening Aarti / Puja',
+          kind: AnchorKind.worship,
+          source: AnchorSource.sunset,
+          offsetMinutes: -15,
+        ),
+        AnchorDefinition(
+          id: 'fast_break',
+          isRequired: false,
+          name: 'Fast Break',
+          kind: AnchorKind.fast,
+          source: AnchorSource.sunset,
+          condition: AnchorCondition.seasonalOnly,
+          note: 'Fasting mode: first meal after evening aarti.',
+          flagWhenPresent: 'fasting',
+        ),
+      ],
+      FaithMode.christian: <AnchorDefinition>[
+        AnchorDefinition(
+          id: 'morning_prayer',
+          name: 'Morning Prayer',
+          kind: AnchorKind.prayer,
+          source: AnchorSource.sunrise,
+          fixedMinute: 6 * 60,
+        ),
+        AnchorDefinition(
+          id: 'sabbath',
+          isRequired: false,
+          name: 'Sabbath Rest',
+          kind: AnchorKind.rest,
+          source: AnchorSource.sunrise,
+          condition: AnchorCondition.sundayOnly,
+          note: 'Sunday: rest, worship, no deep-work pressure.',
+          flagWhenPresent: 'sabbath',
+          windowDurationMinutes: 60,
+        ),
+        AnchorDefinition(
+          id: 'midday_prayer',
+          isRequired: false,
+          name: 'Midday Prayer',
+          kind: AnchorKind.prayer,
+          source: AnchorSource.solarNoon,
+        ),
+        AnchorDefinition(
+          id: 'lent_fast',
+          isRequired: false,
+          name: 'Lent Fast',
+          kind: AnchorKind.fast,
+          source: AnchorSource.solarNoon,
+          condition: AnchorCondition.lentSeasonal,
+          note: 'Lent mode: fasting discipline at midday.',
+          flagWhenPresent: 'lent',
+        ),
+        AnchorDefinition(
+          id: 'evening_prayer',
+          name: 'Evening Prayer',
+          kind: AnchorKind.prayer,
+          source: AnchorSource.sunset,
+          fixedMinute: 18 * 60,
+        ),
+      ],
+      FaithMode.buddhistUniversal: <AnchorDefinition>[
+        AnchorDefinition(
+          id: 'sunrise_meditation',
+          name: 'Sunrise Meditation',
+          kind: AnchorKind.meditation,
+          source: AnchorSource.sunrise,
+        ),
+        AnchorDefinition(
+          id: 'midday_mindfulness',
+          isRequired: false,
+          name: 'Midday Mindfulness',
+          kind: AnchorKind.meditation,
+          source: AnchorSource.solarNoon,
+        ),
+        AnchorDefinition(
+          id: 'sunset_meditation',
+          name: 'Sunset Meditation',
+          kind: AnchorKind.meditation,
+          source: AnchorSource.sunset,
+          offsetMinutes: -30,
+        ),
+        AnchorDefinition(
+          id: 'digital_fast',
+          isRequired: false,
+          name: 'Digital Fast Begins',
+          kind: AnchorKind.fast,
+          source: AnchorSource.sunset,
+          condition: AnchorCondition.seasonalOnly,
+          note: 'No devices from sunset until sunrise.',
+          flagWhenPresent: 'digital_fast',
+          windowDurationMinutes: 60,
+        ),
+      ],
+    };
 
 /// Hijri month (1..12) of a Gregorian [date] by the arithmetic (civil)
 /// Islamic calendar — the same deterministic rule the backend locks in
@@ -1117,17 +1097,17 @@ AnchorSchedule scheduleFor(
   while (asrAdjusted != null && asrAdjusted > noon + minutesPerDay ~/ 2) {
     asrAdjusted -= minutesPerDay;
   }
-  int fajr = fajrAdjusted?.round() ??
+  int fajr =
+      fajrAdjusted?.round() ??
       sunrise - (nightMinutes * parameters.fajrAngleDegrees / 60).round();
   if (solar.usedPolarFallback || fajr >= sunrise) {
-    fajr = sunrise -
-        (nightMinutes * parameters.fajrAngleDegrees / 60).round();
+    fajr = sunrise - (nightMinutes * parameters.fajrAngleDegrees / 60).round();
   }
-  int isha = ishaAdjusted?.round() ??
+  int isha =
+      ishaAdjusted?.round() ??
       sunset + (nightMinutes * parameters.ishaAngleDegrees / 60).round();
   if (solar.usedPolarFallback || isha <= sunset) {
-    isha = sunset +
-        (nightMinutes * parameters.ishaAngleDegrees / 60).round();
+    isha = sunset + (nightMinutes * parameters.ishaAngleDegrees / 60).round();
   }
   int asr = asrAdjusted?.round() ?? (noon + sunset) ~/ 2;
   if (solar.usedPolarFallback || asr <= noon || asr >= sunset) {
@@ -1191,8 +1171,8 @@ AnchorSchedule scheduleFor(
     }
     final int contractOffset =
         contract.anchorOffsetsMinutes[definition.id] ?? 0;
-    final int startAbsolute = (definition.fixedMinute ??
-            sourceMinutes[definition.source]!) +
+    final int startAbsolute =
+        (definition.fixedMinute ?? sourceMinutes[definition.source]!) +
         definition.offsetMinutes +
         contractOffset;
     final AnchorSource? endSource = definition.windowEndSource;

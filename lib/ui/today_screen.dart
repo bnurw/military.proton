@@ -116,8 +116,10 @@ class _TodayScreenState extends State<TodayScreen> {
     final int? dayNumber = contract.dayNumberOn(_now);
     final int nowMinute = _now.hour * 60 + _now.minute;
     final Anchor? next = schedule.nextAfter(nowMinute);
-    final List<PlacedDeepWork> placed =
-        generateAnchoredDeepWork(contract, _now);
+    final List<PlacedDeepWork> placed = generateAnchoredDeepWork(
+      contract,
+      _now,
+    );
     PlacedDeepWork? activeDeepWork;
     for (final PlacedDeepWork block in placed) {
       final BlockWindow window = BlockWindow(
@@ -132,11 +134,13 @@ class _TodayScreenState extends State<TodayScreen> {
     final List<Anchor> requiredAnchors = schedule.anchors
         .where((Anchor anchor) => anchor.isRequired)
         .toList();
-    final bool morningLock = requiredAnchors.isNotEmpty &&
+    final bool morningLock =
+        requiredAnchors.isNotEmpty &&
         !widget.completedAnchorIds.contains(requiredAnchors.first.id) &&
         nowMinute >= requiredAnchors.first.minuteOfDay;
     final bool lockedNow = activeDeepWork != null || morningLock;
-    final String lockLabel = activeDeepWork?.label ??
+    final String lockLabel =
+        activeDeepWork?.label ??
         (morningLock ? requiredAnchors.first.name : '');
     final Duration lockRemaining = activeDeepWork != null
         ? _untilMinute(activeDeepWork.endMinute)
@@ -174,7 +178,7 @@ class _TodayScreenState extends State<TodayScreen> {
                 Text(
                   morningLock && activeDeepWork == null
                       ? 'Morning lock: ${requiredAnchors.first.name} '
-                          'is not complete yet.'
+                            'is not complete yet.'
                       : 'Locked now: $lockLabel',
                   style: AppType.body.copyWith(color: AppColors.accent),
                 ),
@@ -250,7 +254,8 @@ class _TodayScreenState extends State<TodayScreen> {
                 const SizedBox(height: AppSpacing.sm),
                 CountdownText(
                   remaining: _untilMinute(activeDeepWork.endMinute),
-                  label: 'until ${formatMinute(activeDeepWork.endMinute)} · '
+                  label:
+                      'until ${formatMinute12(activeDeepWork.endMinute)} · '
                       'one task, nothing else',
                 ),
               ],
@@ -294,12 +299,14 @@ class _TodayScreenState extends State<TodayScreen> {
                 ),
               for (final PlacedDeepWork block in placed)
                 _ChecklistRow(
-                  timeLabel: formatMinute(block.startMinute),
+                  timeLabel: formatMinute12(block.startMinute),
                   label: block.label,
-                  note: 'Deep work · ${block.durationMinutes} min · '
+                  note:
+                      'Deep work · ${formatDurationMinutes(block.durationMinutes)} · '
                       'anchored, cannot move',
-                  completed: widget.completedAnchorIds
-                      .contains('deep_work:${block.label}'),
+                  completed: widget.completedAnchorIds.contains(
+                    'deep_work:${block.label}',
+                  ),
                   gate: deepWorkCompletionGate(
                     startMinute: block.startMinute,
                     endMinute: block.endMinute,
@@ -332,8 +339,9 @@ class _TodayScreenState extends State<TodayScreen> {
               ),
               RuleRow(
                 label: 'Gaming cap',
-                value: '${contract.gamingLimitMinutes} min/day · '
-                    '${contract.gamingWeeklyLimitMinutes} min/week',
+                value:
+                    '${formatDurationMinutes(contract.gamingLimitMinutes)}/day · '
+                    '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week',
               ),
               RuleRow(
                 label: 'Short-video block',
@@ -341,7 +349,8 @@ class _TodayScreenState extends State<TodayScreen> {
               ),
               RuleRow(
                 label: 'Notification blocking',
-                value: '${contract.notificationBlockedMinutes} min/day',
+                value:
+                    '${formatDurationMinutes(contract.notificationBlockedMinutes)}/day',
               ),
             ],
           ),
@@ -376,10 +385,7 @@ class _ChecklistRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          SizedBox(
-            width: 64,
-            child: Text(timeLabel, style: AppType.time),
-          ),
+          SizedBox(width: 64, child: Text(timeLabel, style: AppType.time)),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

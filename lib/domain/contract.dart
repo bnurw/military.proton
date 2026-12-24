@@ -57,7 +57,6 @@ enum FaithMode {
   }
 }
 
-
 /// Islamic prayer-time calculation method, chosen at onboarding and
 /// locked at signing. Angles are solar depression degrees below horizon.
 enum IslamicCalculationMethod {
@@ -316,7 +315,9 @@ class DeepWorkBlock {
     final int rawEnd = startMinute + durationMinutes;
     return BlockWindow(
       startMinute: startMinute,
-      endMinute: rawEnd == minutesPerDay ? minutesPerDay : rawEnd % minutesPerDay,
+      endMinute: rawEnd == minutesPerDay
+          ? minutesPerDay
+          : rawEnd % minutesPerDay,
       label: label,
     );
   }
@@ -371,13 +372,12 @@ String strictnessLabel(int strictness) {
 }
 
 /// Single source of truth for rendering a [BlockWindow] as text,
-/// e.g. `22:00–06:00 (8h)`.
+/// e.g. `Night: 10:00 PM – 6:00 AM (8h)`.
 String blockWindowLabel(BlockWindow window) {
-  final int hours = window.durationMinutes ~/ 60;
-  final int minutes = window.durationMinutes % 60;
-  final String duration = minutes == 0 ? '${hours}h' : '${hours}h ${minutes}m';
+  final String duration = formatDurationMinutes(window.durationMinutes);
   final String range =
-      '${formatMinute(window.startMinute)}–${formatMinute(window.endMinute)}';
+      '${formatMinute12(window.startMinute)} – '
+      '${formatMinute12(window.endMinute)}';
   return window.label.isEmpty
       ? '$range ($duration)'
       : '${window.label}: $range ($duration)';
@@ -399,8 +399,9 @@ String formatMinute(int minuteOfDay) {
 /// in UTC) maps back to the same local date it was derived from —
 /// Dhaka +6: Dec 23 18:00Z is Dec 24 local, not Dec 23 (FA-01).
 DateTime contractLocalDate(DateTime utcInstant, int timezoneOffsetMinutes) {
-  final DateTime shifted =
-      utcInstant.toUtc().add(Duration(minutes: timezoneOffsetMinutes));
+  final DateTime shifted = utcInstant.toUtc().add(
+    Duration(minutes: timezoneOffsetMinutes),
+  );
   return DateTime.utc(shifted.year, shifted.month, shifted.day);
 }
 
@@ -441,35 +442,37 @@ class DisciplineContract {
     this.islamicMethod = IslamicCalculationMethod.mwl,
     this.asrShadowFactor = 1,
     this.version = 1,
-  })  : goal = goal.trim(),
-        startDate = DateTime.utc(startDate.year, startDate.month, startDate.day),
-        blockedApps = Set<String>.unmodifiable(
-          blockedApps
-              .map((String app) => app.trim().toLowerCase())
-              .where((String app) => app.isNotEmpty),
-        ),
-        gamingApps = Set<String>.unmodifiable(
-          gamingApps
-              .map((String app) => app.trim().toLowerCase())
-              .where((String app) => app.isNotEmpty),
-        ),
-        whitelistApps = Set<String>.unmodifiable(
-          whitelistApps
-              .map((String app) => app.trim().toLowerCase())
-              .where((String app) => app.isNotEmpty),
-        ),
-        gamingWeeklyLimitMinutes =
-            gamingWeeklyLimitMinutes ?? gamingLimitMinutes * 7,
-        notificationBlockWindows =
-            List<BlockWindow>.unmodifiable(notificationBlockWindows),
-        deepWorkBlocks = List<DeepWorkBlock>.unmodifiable(deepWorkBlocks),
-        emergencyContacts = List<String>.unmodifiable(
-          emergencyContacts
-              .map((String contact) => contact.trim())
-              .where((String contact) => contact.isNotEmpty),
-        ),
-        anchorOffsetsMinutes =
-            Map<String, int>.unmodifiable(anchorOffsetsMinutes) {
+  }) : goal = goal.trim(),
+       startDate = DateTime.utc(startDate.year, startDate.month, startDate.day),
+       blockedApps = Set<String>.unmodifiable(
+         blockedApps
+             .map((String app) => app.trim().toLowerCase())
+             .where((String app) => app.isNotEmpty),
+       ),
+       gamingApps = Set<String>.unmodifiable(
+         gamingApps
+             .map((String app) => app.trim().toLowerCase())
+             .where((String app) => app.isNotEmpty),
+       ),
+       whitelistApps = Set<String>.unmodifiable(
+         whitelistApps
+             .map((String app) => app.trim().toLowerCase())
+             .where((String app) => app.isNotEmpty),
+       ),
+       gamingWeeklyLimitMinutes =
+           gamingWeeklyLimitMinutes ?? gamingLimitMinutes * 7,
+       notificationBlockWindows = List<BlockWindow>.unmodifiable(
+         notificationBlockWindows,
+       ),
+       deepWorkBlocks = List<DeepWorkBlock>.unmodifiable(deepWorkBlocks),
+       emergencyContacts = List<String>.unmodifiable(
+         emergencyContacts
+             .map((String contact) => contact.trim())
+             .where((String contact) => contact.isNotEmpty),
+       ),
+       anchorOffsetsMinutes = Map<String, int>.unmodifiable(
+         anchorOffsetsMinutes,
+       ) {
     if (id.trim().isEmpty) {
       throw ArgumentError.value(id, 'id', 'must not be empty');
     }
@@ -527,11 +530,7 @@ class DisciplineContract {
       );
     }
     if (longitude < -180 || longitude > 180) {
-      throw ArgumentError.value(
-        longitude,
-        'longitude',
-        'must be in -180..180',
-      );
+      throw ArgumentError.value(longitude, 'longitude', 'must be in -180..180');
     }
     if (asrShadowFactor != 1 && asrShadowFactor != 2) {
       throw ArgumentError.value(
@@ -543,7 +542,8 @@ class DisciplineContract {
     if (version < 1) {
       throw ArgumentError.value(version, 'version', 'must be >= 1');
     }
-    for (final MapEntry<String, int> entry in this.anchorOffsetsMinutes.entries) {
+    for (final MapEntry<String, int> entry
+        in this.anchorOffsetsMinutes.entries) {
       if (entry.value < -180 || entry.value > 180) {
         throw ArgumentError.value(
           entry.value,
@@ -565,8 +565,7 @@ class DisciplineContract {
       gamingLimitMinutes: _requireInt(json, 'gamingLimitMinutes'),
       gamingApps: _optionalStringList(json, 'gamingApps').toSet(),
       whitelistApps: _optionalStringList(json, 'whitelistApps').toSet(),
-      gamingWeeklyLimitMinutes:
-          _optionalInt(json, 'gamingWeeklyLimitMinutes'),
+      gamingWeeklyLimitMinutes: _optionalInt(json, 'gamingWeeklyLimitMinutes'),
       blockShortVideo: _optionalBool(json, 'blockShortVideo') ?? false,
       notificationBlockWindows: _requireMapList(
         json,
@@ -702,8 +701,7 @@ class DisciplineContract {
   /// UTC instant of contract-local midnight on day 91: enforcement
   /// stops exactly here, in every timezone (FA-01).
   DateTime get endInstantUtc {
-    return endDateExclusive
-        .subtract(Duration(minutes: timezoneOffsetMinutes));
+    return endDateExclusive.subtract(Duration(minutes: timezoneOffsetMinutes));
   }
 
   /// Epoch milliseconds of [startInstantUtc] for the native layer.
@@ -885,10 +883,7 @@ class DisciplineContract {
         _setEquals(other.whitelistApps, whitelistApps) &&
         other.gamingWeeklyLimitMinutes == gamingWeeklyLimitMinutes &&
         other.blockShortVideo == blockShortVideo &&
-        _listEquals(
-          other.notificationBlockWindows,
-          notificationBlockWindows,
-        ) &&
+        _listEquals(other.notificationBlockWindows, notificationBlockWindows) &&
         _listEquals(other.deepWorkBlocks, deepWorkBlocks) &&
         other.strictness == strictness &&
         _listEquals(other.emergencyContacts, emergencyContacts) &&
@@ -1074,12 +1069,29 @@ Map<String, int> _requireIntMap(Map<String, Object?> json, String key) {
       } else if (v is double && v == v.truncateToDouble()) {
         result['${entry.key}'] = v.toInt();
       } else {
-        throw FormatException(
-          'Expected integer value in "$key", got: $v',
-        );
+        throw FormatException('Expected integer value in "$key", got: $v');
       }
     }
     return result;
   }
   throw FormatException('Expected object field "$key", got: $value');
+}
+
+/// Formats a minute-of-day as 12-hour `9:05 PM` (user-facing).
+String formatMinute12(int minuteOfDay) {
+  final int minute = normaliseMinute(minuteOfDay);
+  final int hour24 = minute ~/ 60;
+  final int hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
+  final String mm = (minute % 60).toString().padLeft(2, '0');
+  return '$hour12:$mm ${hour24 < 12 ? 'AM' : 'PM'}';
+}
+
+/// Human duration: `45m`, `2h`, `2h 30m`, `0m`.
+String formatDurationMinutes(int minutes) {
+  if (minutes < 60) {
+    return '${minutes}m';
+  }
+  final int hours = minutes ~/ 60;
+  final int rest = minutes % 60;
+  return rest == 0 ? '${hours}h' : '${hours}h ${rest}m';
 }

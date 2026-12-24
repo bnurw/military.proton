@@ -116,8 +116,9 @@ WeeklyScorecard deriveWeeklyScorecard({
   final DateTime todayDate = dateOnly(today);
   final int? dayNumber = contract.dayNumberOn(todayDate);
   final int week = dayNumber == null ? 1 : ((dayNumber - 1) ~/ 7) + 1;
-  final DateTime weekStart =
-      contract.startDate.add(Duration(days: (week - 1) * 7));
+  final DateTime weekStart = contract.startDate.add(
+    Duration(days: (week - 1) * 7),
+  );
   final DateTime weekEnd = weekStart.add(const Duration(days: 7));
 
   int elapsed = 0;
@@ -178,8 +179,8 @@ WeeklyScorecard deriveWeeklyScorecard({
     bypassAttempts: weekBypass,
     weakestWindowLabel: weakestBucket < 0
         ? null
-        : '${formatMinute(weakestBucket * 120)}–'
-            '${formatMinute((weakestBucket + 1) * 120)}',
+        : '${formatMinute12(weakestBucket * 120)}–'
+              '${formatMinute12((weakestBucket + 1) * 120)}',
     hasData: elapsed > 0 || weekBypass > 0 || missedAnchorMinutes.isNotEmpty,
   );
 }

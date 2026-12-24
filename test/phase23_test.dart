@@ -17,8 +17,9 @@ void main() {
         gamingWeeklyLimitMinutes: 150,
         blockShortVideo: true,
       );
-      final DisciplineContract restored =
-          DisciplineContract.fromJson(contract.toJson());
+      final DisciplineContract restored = DisciplineContract.fromJson(
+        contract.toJson(),
+      );
       expect(restored, contract);
       expect(restored.gamingApps, contract.gamingApps);
       expect(restored.gamingWeeklyLimitMinutes, 150);
@@ -109,8 +110,9 @@ void main() {
             monotonicMillis: 0,
             event: TamperEvent(
               kind: BypassKind.permissionRevoked,
-              detectedAtEpochMs:
-                  contract.startDate.add(const Duration(days: 2)).millisecondsSinceEpoch,
+              detectedAtEpochMs: contract.startDate
+                  .add(const Duration(days: 2))
+                  .millisecondsSinceEpoch,
             ),
           ),
         ],
@@ -124,7 +126,7 @@ void main() {
       // the missed-anchor data still yields a weakest window.
       expect(card.consistencyPct, 0);
       expect(card.bypassAttempts, 0);
-      expect(card.weakestWindowLabel, '04:00–06:00');
+      expect(card.weakestWindowLabel, '4:00 AM–6:00 AM');
     });
 
     test('no data is honest, nothing invented', () {
@@ -203,10 +205,7 @@ void main() {
 
     test('crash record carries no message/PII', () async {
       final AuditLog log = AuditLog();
-      await log.reportCrash(
-        StateError('user secret text'),
-        StackTrace.current,
-      );
+      await log.reportCrash(StateError('user secret text'), StackTrace.current);
       expect(log.exportJson(), isNot(contains('user secret text')));
       expect(log.exportJson(), contains('StateError'));
     });

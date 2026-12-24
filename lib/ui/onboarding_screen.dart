@@ -1560,7 +1560,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         icon: CustomIconName.gamepad,
         title: 'Gaming caps',
         subtitle:
-            '$_gamingLimitMinutes min/day'
+            '${formatDurationMinutes(_gamingLimitMinutes)}/day'
             '${gamingCount == 0 ? '' : ' · $gamingCount gaming ${gamingCount == 1 ? 'app' : 'apps'}'}',
         onTap: () => _openSection(
           icon: CustomIconName.gamepad,
@@ -1993,28 +1993,40 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ValueSliderRow(
         label: 'Maximum gaming per day',
         subtitle: 'All gaming apps together, every day.',
-        valueText: '$_gamingLimitMinutes min',
+        valueText: formatDurationMinutes(_gamingLimitMinutes),
         value: _gamingLimitMinutes.toDouble(),
         min: 0,
         max: 240,
         divisions: 48,
         step: 5,
         onChanged: (double value) {
-          _mutate(() => _gamingLimitMinutes = value.round());
+          _mutate(() {
+            _gamingLimitMinutes = value.round();
+            if (_gamingWeeklyLimitMinutes < _gamingLimitMinutes) {
+              _gamingWeeklyLimitMinutes = _gamingLimitMinutes;
+            }
+          });
         },
       ),
       const SizedBox(height: AppSpacing.lg),
       ValueSliderRow(
         label: 'Maximum gaming per week',
-        subtitle: 'All gaming apps together, every week.',
-        valueText: '$_gamingWeeklyLimitMinutes min',
+        subtitle:
+            'All gaming apps together, every week. '
+            'Never less than the daily limit.',
+        valueText: formatDurationMinutes(_gamingWeeklyLimitMinutes),
         value: _gamingWeeklyLimitMinutes.toDouble(),
         min: 0,
         max: 1680,
         divisions: 56,
         step: 30,
         onChanged: (double value) {
-          _mutate(() => _gamingWeeklyLimitMinutes = value.round());
+          _mutate(() {
+            final int picked = value.round();
+            _gamingWeeklyLimitMinutes = picked < _gamingLimitMinutes
+                ? _gamingLimitMinutes
+                : picked;
+          });
         },
       ),
     ];
@@ -2042,12 +2054,48 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     ];
   }
 
+  /// Notification windows: total silent time max 16h/day, no
+  /// overlap (Nur: little-by-little must not reach 24h).
+  bool _windowFits(BlockWindow candidate, {int? replaceIndex}) {
+    final List<BlockWindow> others = <BlockWindow>[
+      for (int i = 0; i < _notificationWindows.length; i++)
+        if (i != replaceIndex) _notificationWindows[i],
+    ];
+    final int total =
+        others.fold<int>(
+          0,
+          (int sum, BlockWindow w) => sum + w.durationMinutes,
+        ) +
+        candidate.durationMinutes;
+    if (total > 16 * 60) {
+      _showError('Silent time max 16 hours in one day.');
+      return false;
+    }
+    bool overlaps(BlockWindow a, BlockWindow b) {
+      // Minute-of-day membership, handles windows past midnight.
+      for (int m = 0; m < a.durationMinutes; m++) {
+        if (b.containsMinute((a.startMinute + m) % minutesPerDay)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    if (others.any((BlockWindow w) => overlaps(candidate, w))) {
+      _showError('This time overlaps another window.');
+      return false;
+    }
+    return true;
+  }
+
   List<Widget> _notificationSection() {
     return <Widget>[
       const Text(
         'In these times notifications stay silent. Emergency, '
         'alarm and bank codes always come through. After signing '
-        'you can only make silent time longer.',
+        'you can only make silent time longer. '
+        'Total silent: ${formatDurationMinutes(_notificationWindows.fold<int>(0, (int sum, BlockWindow w) => sum + w.durationMinutes))} '
+        'of max 16h a day.',
         style: AppType.bodySecondary,
       ),
       const SizedBox(height: AppSpacing.lg),
@@ -2072,7 +2120,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     child: WindowPickerRow(
                       window: _notificationWindows[i],
                       onChanged: (BlockWindow window) {
-                        _mutate(() => _notificationWindows[i] = window);
+                        if (_windowFits(window, replaceIndex: i)) {
+                          _mutate(() => _notificationWindows[i] = window);
+                        }
                       },
                     ),
                   ),
@@ -2118,15 +2168,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   );
                   return;
                 }
-                _mutate(() {
-                  _notificationWindows.add(
-                    BlockWindow(
-                      startMinute: 13 * 60,
-                      endMinute: 15 * 60,
-                      label: 'Focus',
-                    ),
-                  );
-                });
+                const BlockWindow candidate = BlockWindow(
+                  startMinute: 13 * 60,
+                  endMinute: 15 * 60,
+                  label: 'Focus',
+                );
+                if (_windowFits(candidate)) {
+                  _mutate(() => _notificationWindows.add(candidate));
+                }
               },
             ),
           ],
@@ -2162,7 +2211,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   '${formatMinute12(_deepWorkStartMinute)} – '
                   '${formatMinute12(_deepWorkStartMinute + _deepWorkDurationMinutes)}'
                   ' · blocked apps stay blocked this whole time.',
-              valueText: '$_deepWorkDurationMinutes min',
+              valueText: formatDurationMinutes(_deepWorkDurationMinutes),
               value: _deepWorkDurationMinutes.toDouble(),
               min: 30,
               max: 480,
@@ -2422,8 +2471,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               RuleRow(
                 label: 'Gaming caps',
                 value:
-                    '${contract.gamingLimitMinutes} min/day · '
-                    '${contract.gamingWeeklyLimitMinutes} min/week',
+                    '${formatDurationMinutes(contract.gamingLimitMinutes)}/day · '
+                    '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week',
               ),
               RuleRow(
                 label: 'Short-video block',
@@ -2438,8 +2487,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 RuleRow(
                   label: block.label,
                   value:
-                      '${formatMinute12(block.startMinute)} · '
-                      '${block.durationMinutes} min',
+                      '${formatMinute12(block.startMinute)} – '
+                      '${formatMinute12(block.startMinute + block.durationMinutes)}'
+                      ' · ${formatDurationMinutes(block.durationMinutes)}',
                 ),
               RuleRow(
                 label: 'Strictness',

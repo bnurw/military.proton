@@ -589,14 +589,8 @@ class TimePickerRow extends StatelessWidget {
   }
 }
 
-/// "3:00 PM" style label for a minute of day (users read 12-hour).
-String formatMinute12(int minuteOfDay) {
-  final int minute = normaliseMinute(minuteOfDay);
-  final int hour24 = minute ~/ 60;
-  final int hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
-  final String mm = (minute % 60).toString().padLeft(2, '0');
-  return '$hour12:$mm ${hour24 < 12 ? 'AM' : 'PM'}';
-}
+// formatMinute12 / formatDurationMinutes live in domain/contract.dart
+// (single source of truth for user-facing time text).
 
 /// Small time picker (Nur): no giant dial, no "Select time" header,
 /// no huge numbers. Three short wheels — hour, minute, AM/PM — with

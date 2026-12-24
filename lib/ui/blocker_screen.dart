@@ -184,8 +184,9 @@ class _BlockerScreenState extends State<BlockerScreen>
               ),
               RuleRow(
                 label: 'Gaming caps',
-                value: '${contract.gamingLimitMinutes} min/day · '
-                    '${contract.gamingWeeklyLimitMinutes} min/week',
+                value:
+                    '${formatDurationMinutes(contract.gamingLimitMinutes)}/day · '
+                    '${formatDurationMinutes(contract.gamingWeeklyLimitMinutes)}/week',
               ),
               RuleRow(
                 label: 'Short-video block',
