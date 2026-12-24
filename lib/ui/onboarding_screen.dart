@@ -875,6 +875,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         errors.add(
           'Detect your location or enter real city coordinates first.',
         );
+      } else if (lat < -90 || lat > 90) {
+        errors.add(
+          'Latitude is wrong. It must be between -90 and 90. '
+          'Tap Detect my location to fill the real number.',
+        );
+      } else if (lng < -180 || lng > 180) {
+        errors.add(
+          'Longitude is wrong. It must be between -180 and 180. '
+          'Tap Detect my location to fill the real number.',
+        );
       }
       if (_timezoneController.text.trim().isEmpty ||
           !_timezoneConfirmed) {
@@ -917,8 +927,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text(appName)),
-      body: Stack(
+      body: SafeArea(
+        child: Stack(
         children: <Widget>[
           ListView(
         // Keep every section built so error scrolling can always
@@ -987,7 +997,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
             ),
           ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1103,22 +1114,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               hint: 'Asia/Dhaka (Bangladesh)',
               helperText: 'Format: Region/City. Detect fills this for you.',
             ),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              title: const Text(
-                'This is my timezone and location',
-                style: AppType.body,
-              ),
-              subtitle: const Text(
-                'Anchor times derive from these and lock at signing.',
-                style: AppType.caption,
-              ),
-              value: _timezoneConfirmed,
-              onChanged: (bool? value) {
-                setState(() => _timezoneConfirmed = value ?? false);
-              },
-            ),
             const SizedBox(height: AppSpacing.sm),
             AppTextField(
               controller: _offsetController,
@@ -1156,6 +1151,30 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ],
             ),
           ],
+        ),
+      ),
+      const SectionHeader(
+        'Confirm this is really yours',
+        icon: CustomIconName.shieldCheck,
+        subtitle: 'Your prayer and lock times come from this place.',
+      ),
+      AppCard(
+        child: CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          title: const Text(
+            'Yes, this is my real location and timezone',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          subtitle: const Text(
+            'I checked it. After signing, this place and time '
+            'cannot be changed for 90 days.',
+            style: AppType.bodySecondary,
+          ),
+          value: _timezoneConfirmed,
+          onChanged: (bool? value) {
+            setState(() => _timezoneConfirmed = value ?? false);
+          },
         ),
       ),
       if (previewSchedule != null) ...<Widget>[
