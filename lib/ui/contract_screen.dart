@@ -7,6 +7,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../domain/contract.dart';
 import '../domain/ratchet.dart';
@@ -27,6 +28,7 @@ class ContractScreen extends StatefulWidget {
     required this.contract,
     required this.onTighten,
     super.key,
+    this.auditExport,
   });
 
   /// The current signed contract.
@@ -34,6 +36,9 @@ class ContractScreen extends StatefulWidget {
 
   /// Tightening handler owned by the app root.
   final TightenCallback onTighten;
+
+  /// Structured audit log JSON for export, when provided.
+  final String Function()? auditExport;
 
   @override
   State<ContractScreen> createState() => _ContractScreenState();
@@ -67,6 +72,9 @@ class _ContractScreenState extends State<ContractScreen> {
   DisciplineContract _candidate({
     Set<String>? blockedApps,
     int? gamingLimitMinutes,
+    Set<String>? gamingApps,
+    int? gamingWeeklyLimitMinutes,
+    bool? blockShortVideo,
     List<BlockWindow>? notificationBlockWindows,
     int? strictness,
     bool? seasonalObservance,
@@ -74,6 +82,9 @@ class _ContractScreenState extends State<ContractScreen> {
     return _contract.copyWith(
       blockedApps: blockedApps,
       gamingLimitMinutes: gamingLimitMinutes,
+      gamingApps: gamingApps,
+      gamingWeeklyLimitMinutes: gamingWeeklyLimitMinutes,
+      blockShortVideo: blockShortVideo,
       notificationBlockWindows: notificationBlockWindows,
       strictness: strictness,
       seasonalObservance: seasonalObservance,
@@ -81,13 +92,17 @@ class _ContractScreenState extends State<ContractScreen> {
     );
   }
 
-  Future<void> _addBlockedApp() async {
+  Future<void> _addBlockedApp() => _addApp(gaming: false);
+
+  Future<void> _addGamingApp() => _addApp(gaming: true);
+
+  Future<void> _addApp({required bool gaming}) async {
     final TextEditingController controller = TextEditingController();
     final String? packageName = await showDialog<String>(
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          title: const Text('Block another app'),
+          title: Text(gaming ? 'Add gaming app' : 'Block another app'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -113,7 +128,7 @@ class _ContractScreenState extends State<ContractScreen> {
               onPressed: () {
                 Navigator.of(context).pop(controller.text.trim());
               },
-              child: const Text('Block it'),
+              child: Text(gaming ? 'Add it' : 'Block it'),
             ),
           ],
         );
@@ -124,6 +139,20 @@ class _ContractScreenState extends State<ContractScreen> {
       return;
     }
     final String normalised = packageName.toLowerCase();
+    if (gaming) {
+      if (_contract.isGamingApp(normalised)) {
+        if (mounted) {
+          showAppMessage(context, '$normalised is already a gaming app.');
+        }
+        return;
+      }
+      await _submit(
+        _candidate(
+          gamingApps: <String>{..._contract.gamingApps, normalised},
+        ),
+      );
+      return;
+    }
     if (_contract.isAppBlocked(normalised)) {
       if (mounted) {
         showAppMessage(context, '$normalised is already blocked.');
@@ -167,6 +196,60 @@ class _ContractScreenState extends State<ContractScreen> {
     }
     windows[index] = extended;
     await _submit(_candidate(notificationBlockWindows: windows));
+  }
+
+  Future<void> _lowerWeeklyGamingLimit() async {
+    if (_contract.gamingWeeklyLimitMinutes == 0) {
+      showAppMessage(context, 'Weekly gaming is already fully blocked.');
+      return;
+    }
+    int selected = _contract.gamingWeeklyLimitMinutes;
+    final int? chosen = await showDialog<int>(
+      context: context,
+      builder: (BuildContext context) {
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setDialogState) {
+            return AlertDialog(
+              title: const Text('Lower weekly gaming limit'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    '$selected min/week (now '
+                    '${_contract.gamingWeeklyLimitMinutes}). '
+                    'It can never go back up.',
+                    style: AppType.bodySecondary,
+                  ),
+                  Slider(
+                    value: selected.toDouble(),
+                    max: _contract.gamingWeeklyLimitMinutes.toDouble(),
+                    divisions: _contract.gamingWeeklyLimitMinutes,
+                    label: '$selected min',
+                    onChanged: (double value) {
+                      setDialogState(() => selected = value.round());
+                    },
+                  ),
+                ],
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cancel'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(selected),
+                  child: const Text('Lower it'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (chosen == null || chosen == _contract.gamingWeeklyLimitMinutes) {
+      return;
+    }
+    await _submit(_candidate(gamingWeeklyLimitMinutes: chosen));
   }
 
   Future<void> _lowerGamingLimit() async {
@@ -232,7 +315,7 @@ class _ContractScreenState extends State<ContractScreen> {
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       children: <Widget>[
-        const Text('Signed contract', style: AppType.title),
+        const Text('Locked settings', style: AppType.title),
         const SizedBox(height: AppSpacing.sm),
         const Text(
           'These rules can only become stricter until day '
@@ -298,7 +381,7 @@ class _ContractScreenState extends State<ContractScreen> {
                 RuleRow(label: app, value: 'Blocked'),
               const SizedBox(height: AppSpacing.md),
               SecondaryButton(
-                label: 'Block another app',
+                label: '+ Add blocked app',
                 onPressed: _busy ? null : _addBlockedApp,
               ),
             ],
@@ -352,16 +435,60 @@ class _ContractScreenState extends State<ContractScreen> {
         const SectionHeader('Gaming'),
         AppCard(
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               RuleRow(
                 label: 'Daily limit',
                 value: '${contract.gamingLimitMinutes} min',
               ),
+              RuleRow(
+                label: 'Weekly limit',
+                value: '${contract.gamingWeeklyLimitMinutes} min',
+              ),
+              if (contract.gamingApps.isEmpty)
+                const Text(
+                  'No gaming apps categorised.',
+                  style: AppType.bodySecondary,
+                ),
+              for (final String app
+                  in (contract.gamingApps.toList()..sort()))
+                RuleRow(label: app, value: 'Gaming'),
               const SizedBox(height: AppSpacing.md),
               SecondaryButton(
-                label: 'Lower gaming limit',
+                label: '+ Add gaming app',
+                onPressed: _busy ? null : _addGamingApp,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              SecondaryButton(
+                label: 'Lower daily gaming limit',
                 onPressed: _busy ? null : _lowerGamingLimit,
               ),
+              const SizedBox(height: AppSpacing.md),
+              SecondaryButton(
+                label: 'Lower weekly gaming limit',
+                onPressed: _busy ? null : _lowerWeeklyGamingLimit,
+              ),
+            ],
+          ),
+        ),
+        const SectionHeader('Short video'),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              RuleRow(
+                label: 'Reels / Shorts block',
+                value: contract.blockShortVideo ? 'On' : 'Off',
+              ),
+              if (!contract.blockShortVideo) ...<Widget>[
+                const SizedBox(height: AppSpacing.md),
+                SecondaryButton(
+                  label: 'Enable short-video block',
+                  onPressed: _busy
+                      ? null
+                      : () => _submit(_candidate(blockShortVideo: true)),
+                ),
+              ],
             ],
           ),
         ),
@@ -393,6 +520,20 @@ class _ContractScreenState extends State<ContractScreen> {
             onPressed: _busy
                 ? null
                 : () => _submit(_candidate(seasonalObservance: true)),
+          ),
+        ],
+        if (widget.auditExport != null) ...<Widget>[
+          const SectionHeader('Audit log'),
+          SecondaryButton(
+            label: 'Copy audit log JSON',
+            onPressed: () async {
+              await Clipboard.setData(
+                ClipboardData(text: widget.auditExport!()),
+              );
+              if (mounted) {
+                showAppMessage(context, 'Audit log copied.');
+              }
+            },
           ),
         ],
         const SizedBox(height: AppSpacing.huge),

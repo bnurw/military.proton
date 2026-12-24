@@ -28,7 +28,10 @@ void main() {
       final Map<String, Object?> policy =
           body['policy']! as Map<String, Object?>;
       expect(policy['blocked_apps'], <String>['com.example.game']);
+      expect(policy['gaming_apps'], <String>['com.example.racer']);
       expect(policy['gaming_limit_minutes'], 30);
+      expect(policy['gaming_weekly_limit_minutes'], 210);
+      expect(policy['block_short_video'], isFalse);
       expect(policy['strictness'], 3);
       final List<Object?> windows =
           policy['notification_windows']! as List<Object?>;
@@ -103,7 +106,10 @@ void main() {
       expect(bypassAttemptRequestBody(attempt), <String, Object?>{
         'contract_id': 'backend-uuid',
         'reason': 'clock_drift',
+        'kind': 'clock_tamper',
+        'detail': '',
         'client_drift_seconds': 3600,
+        'detected_at_utc': '2026-12-24T12:00:00.000Z',
       });
     });
 
@@ -134,6 +140,32 @@ void main() {
       expect(projection['anchorName'], isNotEmpty);
       expect(projection['blockedPackages'], <String>['com.example.game']);
       expect(projection['gamingDailyLimitMinutes'], 30);
+      expect(projection['projectionVersion'], 2);
+      expect(projection['timezoneId'], 'Asia/Dhaka');
+      expect(projection['gamingPackages'], <String>['com.example.racer']);
+      expect(projection['gamingWeeklyLimitMinutes'], 210);
+      expect(projection['blockShortVideo'], isFalse);
+      expect(projection['whitelistPackages'], isEmpty);
+      expect(projection['emergencyContacts'], <Map<String, Object?>>[
+        <String, Object?>{
+          'name': 'Emergency contact 1',
+          'phone': '+8801000000000',
+        },
+      ]);
+      final List<Object?> lockedWindows =
+          projection['lockedWindows']! as List<Object?>;
+      expect(lockedWindows, isNotEmpty);
+      final Set<String> kinds = <String>{
+        for (final Object? raw in lockedWindows)
+          (raw! as Map<String, Object?>)['kind']! as String,
+      };
+      expect(kinds, containsAll(<String>['anchor', 'deep_work']));
+      for (final Object? raw in lockedWindows) {
+        final Map<String, Object?> window = raw! as Map<String, Object?>;
+        expect(window['startMinute'], isA<int>());
+        expect(window['endMinute'], isA<int>());
+        expect(window['label'], isNotEmpty);
+      }
       expect(
         projection['contractEndEpochMs'],
         contract.endDateExclusive.millisecondsSinceEpoch,
@@ -162,6 +194,69 @@ void main() {
       );
       expect(projection['signed'], isFalse);
       expect(projection['blockWindows'], isEmpty);
+    });
+  });
+
+  group('restore mapping', () {
+    test('backend payload round-trips into a contract', () {
+      final DisciplineContract original = buildContract(
+        blockShortVideo: true,
+        gamingWeeklyLimitMinutes: 150,
+      );
+      final Map<String, Object?> signBody =
+          signContractRequestBody(original);
+      final Map<String, Object?> payload = <String, Object?>{
+        'contract': <String, Object?>{
+          'id': 'backend-uuid',
+          'start_date_utc': '2026-12-24T00:00:00.000Z',
+          'status': 'ACTIVE',
+          'faith_mode': signBody['faith_mode'],
+          'goal': signBody['goal'],
+          'timezone': signBody['timezone'],
+          'lat': signBody['lat'],
+          'lng': signBody['lng'],
+          'policy': signBody['policy'],
+          'locked_config': signBody['locked_config'],
+        },
+        'locked_rules': <Object?>[
+          <String, Object?>{
+            'rule_type': 'APP_BLOCK',
+            'target_identifier': 'com.example.extra',
+          },
+          <String, Object?>{
+            'rule_type': 'GAMING_CAP',
+            'target_identifier': 'com.example.racer',
+            'daily_limit_minutes': 30,
+          },
+        ],
+      };
+      final DisciplineContract restored =
+          contractFromBackendPayload(payload);
+      expect(restored.id, 'backend-uuid');
+      expect(restored.goal, original.goal);
+      expect(restored.faithMode, original.faithMode);
+      expect(
+        restored.blockedApps,
+        containsAll(<String>['com.example.game', 'com.example.extra']),
+      );
+      expect(restored.gamingApps, original.gamingApps);
+      expect(restored.gamingLimitMinutes, 30);
+      expect(restored.gamingWeeklyLimitMinutes, 150);
+      expect(restored.blockShortVideo, isTrue);
+      expect(restored.strictness, original.strictness);
+      expect(restored.timezoneId, 'Asia/Dhaka');
+      expect(restored.emergencyContacts, original.emergencyContacts);
+      expect(restored.deepWorkBlocks.length, 1);
+      expect(restored.notificationBlockWindows.length, 1);
+    });
+
+    test('payload without a start date is rejected', () {
+      expect(
+        () => contractFromBackendPayload(<String, Object?>{
+          'contract': <String, Object?>{'id': 'x'},
+        }),
+        throwsFormatException,
+      );
     });
   });
 }

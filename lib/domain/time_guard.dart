@@ -15,6 +15,7 @@
 /// attestation is obtained.
 library;
 
+import '../foundation/constants.dart';
 import 'contract.dart';
 
 /// Source of monotonic milliseconds (never moves backwards, unaffected
@@ -192,20 +193,72 @@ class TimeGuard {
   }
 }
 
-/// A recorded clock-tamper / bypass attempt.
+/// A tamper event detected by the native layer (clock/timezone change,
+/// permission revocation, suspected force-stop).
+///
+/// The native layer queues these while the Flutter engine is dead; the
+/// app drains them on launch/resume, reports each into
+/// `daily_logs.bypass_attempts`, and only then asks native to clear.
+class TamperEvent {
+  /// Creates a tamper event.
+  const TamperEvent({
+    required this.kind,
+    required this.detectedAtEpochMs,
+    this.detail = '',
+  });
+
+  /// Decodes one entry of the native `getTamperEvents` payload.
+  /// Unknown kinds are preserved verbatim — never silently dropped.
+  factory TamperEvent.fromMap(Map<Object?, Object?> map) {
+    final Object? kind = map['kind'];
+    final Object? detected = map['detectedAtEpochMs'];
+    final Object? detail = map['detail'];
+    return TamperEvent(
+      kind: kind is String && kind.isNotEmpty ? kind : 'unknown',
+      detectedAtEpochMs: detected is num ? detected.toInt() : 0,
+      detail: detail is String ? detail : '',
+    );
+  }
+
+  /// One of [BypassKind] (or a future native kind, preserved as-is).
+  final String kind;
+
+  /// Device epoch milliseconds at detection (display/audit only; the
+  /// server dates the log row itself).
+  final int detectedAtEpochMs;
+
+  /// Short native detail string, e.g. which permission was revoked.
+  final String detail;
+
+  /// Detection instant as UTC.
+  DateTime get detectedAtUtc {
+    return DateTime.fromMillisecondsSinceEpoch(
+      detectedAtEpochMs,
+      isUtc: true,
+    );
+  }
+
+  @override
+  String toString() => 'TamperEvent($kind, $detail)';
+}
+
+/// A recorded bypass / tamper attempt of any [BypassKind].
 ///
 /// Created when the device wall clock disagrees with signed server time
-/// beyond tolerance. The attempt is queued and reported to the server
-/// (`daily_logs.bypass_attempts`); it never unlocks anything — the
-/// guard fails closed and restrictions remain in force.
+/// beyond tolerance, when the native layer reports tampering, or when a
+/// contract is restored after reinstall. The attempt is queued and
+/// reported to the server (`daily_logs.bypass_attempts`); it never
+/// unlocks anything — restrictions remain in force.
 class BypassAttempt {
-  /// Creates a bypass-attempt record from a failed [TimeEvaluation].
+  /// Creates a bypass-attempt record.
   BypassAttempt({
     required this.contractId,
     required this.deviceUtc,
     required this.authoritativeUtc,
     required this.drift,
     required this.detectedAtMonotonicMillis,
+    this.kind = BypassKind.clockTamper,
+    this.detail = '',
   });
 
   /// Builds an attempt from a fail-closed [evaluation].
@@ -223,22 +276,52 @@ class BypassAttempt {
     );
   }
 
+  /// Builds an attempt from a native [TamperEvent]. There is no trusted
+  /// drift measurement for native events, so drift is zero and the
+  /// server dates the row; [authoritativeUtc] is the best local
+  /// estimate (server-anchored when available, else detection time).
+  factory BypassAttempt.fromTamperEvent({
+    required String contractId,
+    required TamperEvent event,
+    required int monotonicMillis,
+    DateTime? authoritativeUtc,
+  }) {
+    final DateTime detected = event.detectedAtUtc;
+    return BypassAttempt(
+      contractId: contractId,
+      deviceUtc: detected,
+      authoritativeUtc: authoritativeUtc ?? detected,
+      drift: Duration.zero,
+      detectedAtMonotonicMillis: monotonicMillis,
+      kind: event.kind,
+      detail: event.detail,
+    );
+  }
+
   /// Contract the attempt was made against.
   final String contractId;
 
-  /// Device wall-clock UTC at detection (the manipulated value).
+  /// Device wall-clock UTC at detection (the manipulated value, when
+  /// the kind is clock tampering).
   final DateTime deviceUtc;
 
   /// Authoritative server-anchored UTC at detection.
   final DateTime authoritativeUtc;
 
   /// device − authoritative; positive = clock set ahead to escape.
+  /// Zero for native tamper events without a drift measurement.
   final Duration drift;
 
   /// Monotonic reading at detection (tamper-proof ordering).
   final int detectedAtMonotonicMillis;
 
-  /// JSON for the `log_bypass_attempt` RPC / daily_logs.bypass_attempts.
+  /// One of [BypassKind].
+  final String kind;
+
+  /// Short detail, e.g. the revoked permission name.
+  final String detail;
+
+  /// JSON for the bypass-attempt API / daily_logs.bypass_attempts.
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'contractId': contractId,
@@ -246,12 +329,14 @@ class BypassAttempt {
       'authoritativeUtc': authoritativeUtc.toUtc().toIso8601String(),
       'driftSeconds': drift.inSeconds,
       'detectedAtMonotonicMillis': detectedAtMonotonicMillis,
-      'kind': 'clock_tamper',
+      'kind': kind,
+      'detail': detail,
     };
   }
 
   @override
   String toString() {
-    return 'BypassAttempt(contract $contractId, drift ${drift.inSeconds}s)';
+    return 'BypassAttempt($kind, contract $contractId, '
+        'drift ${drift.inSeconds}s)';
   }
 }

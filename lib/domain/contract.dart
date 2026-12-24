@@ -411,6 +411,9 @@ class DisciplineContract {
     required DateTime startDate,
     required Set<String> blockedApps,
     required this.gamingLimitMinutes,
+    Set<String> gamingApps = const <String>{},
+    int? gamingWeeklyLimitMinutes,
+    this.blockShortVideo = false,
     required List<BlockWindow> notificationBlockWindows,
     required List<DeepWorkBlock> deepWorkBlocks,
     required this.strictness,
@@ -431,6 +434,13 @@ class DisciplineContract {
               .map((String app) => app.trim().toLowerCase())
               .where((String app) => app.isNotEmpty),
         ),
+        gamingApps = Set<String>.unmodifiable(
+          gamingApps
+              .map((String app) => app.trim().toLowerCase())
+              .where((String app) => app.isNotEmpty),
+        ),
+        gamingWeeklyLimitMinutes =
+            gamingWeeklyLimitMinutes ?? gamingLimitMinutes * 7,
         notificationBlockWindows =
             List<BlockWindow>.unmodifiable(notificationBlockWindows),
         deepWorkBlocks = List<DeepWorkBlock>.unmodifiable(deepWorkBlocks),
@@ -452,6 +462,14 @@ class DisciplineContract {
         gamingLimitMinutes,
         'gamingLimitMinutes',
         'must be in 0..1440',
+      );
+    }
+    if (this.gamingWeeklyLimitMinutes < 0 ||
+        this.gamingWeeklyLimitMinutes > minutesPerDay * 7) {
+      throw ArgumentError.value(
+        gamingWeeklyLimitMinutes,
+        'gamingWeeklyLimitMinutes',
+        'must be in 0..10080',
       );
     }
     if (strictness < 1 || strictness > 5) {
@@ -514,6 +532,10 @@ class DisciplineContract {
       startDate: DateTime.parse(_requireString(json, 'startDate')),
       blockedApps: _requireStringList(json, 'blockedApps').toSet(),
       gamingLimitMinutes: _requireInt(json, 'gamingLimitMinutes'),
+      gamingApps: _optionalStringList(json, 'gamingApps').toSet(),
+      gamingWeeklyLimitMinutes:
+          _optionalInt(json, 'gamingWeeklyLimitMinutes'),
+      blockShortVideo: _optionalBool(json, 'blockShortVideo') ?? false,
       notificationBlockWindows: _requireMapList(
         json,
         'notificationBlockWindows',
@@ -557,6 +579,18 @@ class DisciplineContract {
 
   /// Maximum gaming minutes allowed per day. May only decrease.
   final int gamingLimitMinutes;
+
+  /// Package names categorised as gaming. The ratchet only allows this
+  /// set to grow; the daily/weekly caps apply to their combined usage.
+  final Set<String> gamingApps;
+
+  /// Maximum gaming minutes allowed per week. May only decrease.
+  /// Defaults to seven times the daily cap for pre-Phase-2 contracts.
+  final int gamingWeeklyLimitMinutes;
+
+  /// Whether short-video surfaces (Reels/Shorts) inside hybrid apps are
+  /// intercepted. May switch on, never off.
+  final bool blockShortVideo;
 
   /// Windows during which notifications are blocked.
   ///
@@ -658,6 +692,11 @@ class DisciplineContract {
     return blockedApps.contains(packageName.trim().toLowerCase());
   }
 
+  /// Whether [packageName] is categorised as gaming.
+  bool isGamingApp(String packageName) {
+    return gamingApps.contains(packageName.trim().toLowerCase());
+  }
+
   /// Derives a candidate contract with tightened rules.
   ///
   /// Only fields the ratchet permits to change are exposed here; identity
@@ -667,6 +706,9 @@ class DisciplineContract {
   DisciplineContract copyWith({
     Set<String>? blockedApps,
     int? gamingLimitMinutes,
+    Set<String>? gamingApps,
+    int? gamingWeeklyLimitMinutes,
+    bool? blockShortVideo,
     List<BlockWindow>? notificationBlockWindows,
     int? strictness,
     bool? seasonalObservance,
@@ -679,6 +721,10 @@ class DisciplineContract {
       startDate: startDate,
       blockedApps: blockedApps ?? this.blockedApps,
       gamingLimitMinutes: gamingLimitMinutes ?? this.gamingLimitMinutes,
+      gamingApps: gamingApps ?? this.gamingApps,
+      gamingWeeklyLimitMinutes:
+          gamingWeeklyLimitMinutes ?? this.gamingWeeklyLimitMinutes,
+      blockShortVideo: blockShortVideo ?? this.blockShortVideo,
       notificationBlockWindows:
           notificationBlockWindows ?? this.notificationBlockWindows,
       deepWorkBlocks: deepWorkBlocks,
@@ -699,6 +745,7 @@ class DisciplineContract {
   /// Encodes this contract as JSON-compatible values.
   Map<String, Object?> toJson() {
     final List<String> sortedApps = blockedApps.toList()..sort();
+    final List<String> sortedGamingApps = gamingApps.toList()..sort();
     return <String, Object?>{
       'id': id,
       'faithMode': faithMode.name,
@@ -707,6 +754,9 @@ class DisciplineContract {
       'endDateExclusive': endDateExclusive.toIso8601String(),
       'blockedApps': sortedApps,
       'gamingLimitMinutes': gamingLimitMinutes,
+      'gamingApps': sortedGamingApps,
+      'gamingWeeklyLimitMinutes': gamingWeeklyLimitMinutes,
+      'blockShortVideo': blockShortVideo,
       'notificationBlockWindows': notificationBlockWindows
           .map((BlockWindow window) => window.toJson())
           .toList(),
@@ -738,6 +788,9 @@ class DisciplineContract {
         other.startDate == startDate &&
         _setEquals(other.blockedApps, blockedApps) &&
         other.gamingLimitMinutes == gamingLimitMinutes &&
+        _setEquals(other.gamingApps, gamingApps) &&
+        other.gamingWeeklyLimitMinutes == gamingWeeklyLimitMinutes &&
+        other.blockShortVideo == blockShortVideo &&
         _listEquals(
           other.notificationBlockWindows,
           notificationBlockWindows,
@@ -765,6 +818,9 @@ class DisciplineContract {
       startDate,
       Object.hashAllUnordered(blockedApps),
       gamingLimitMinutes,
+      Object.hashAllUnordered(gamingApps),
+      gamingWeeklyLimitMinutes,
+      blockShortVideo,
       Object.hashAll(notificationBlockWindows),
       Object.hashAll(deepWorkBlocks),
       strictness,
@@ -879,6 +935,13 @@ List<String> _requireStringList(Map<String, Object?> json, String key) {
     }).toList();
   }
   throw FormatException('Expected list field "$key", got: $value');
+}
+
+List<String> _optionalStringList(Map<String, Object?> json, String key) {
+  if (json[key] == null) {
+    return const <String>[];
+  }
+  return _requireStringList(json, key);
 }
 
 List<Map<String, Object?>> _requireMapList(

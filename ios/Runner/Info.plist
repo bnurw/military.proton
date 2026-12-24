@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Military Proton</string>
+	<key>CFBundleName</key>
+	<string>Military Proton</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(FLUTTER_BUILD_NAME)</string>
+	<key>CFBundleVersion</key>
+	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<!-- Screen Time / FamilyControls purpose strings shown by iOS.
+	     Military Proton uses them only to shield the apps the user
+	     selected for their own signed 90-day contract; selection tokens
+	     are opaque and never leave the device. -->
+	<key>NSFamilyControlsUsageDescription</key>
+	<string>Military Proton uses Screen Time to block the apps you choose during your signed 90-day discipline contract. Your selections stay on this device as opaque tokens.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Your location is used once at setup to calculate prayer and sunrise/sunset anchor times for your contract.</string>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
+	<key>UIMainStoryboardFile</key>
+	<string>Main</string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+</dict>
+</plist>

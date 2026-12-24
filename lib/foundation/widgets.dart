@@ -9,6 +9,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../domain/contract.dart';
+import '../domain/progress.dart';
 import 'tokens.dart';
 
 /// Uppercase section header with consistent spacing.
@@ -208,6 +209,7 @@ class AppTextField extends StatelessWidget {
     this.maxLines = 1,
     this.keyboardType,
     this.onChanged,
+    this.obscureText = false,
   });
 
   /// Text controller owned by the caller.
@@ -231,6 +233,9 @@ class AppTextField extends StatelessWidget {
   /// Change callback.
   final ValueChanged<String>? onChanged;
 
+  /// Whether to obscure input (passwords).
+  final bool obscureText;
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -239,6 +244,7 @@ class AppTextField extends StatelessWidget {
         controller: controller,
         maxLines: maxLines,
         keyboardType: keyboardType,
+        obscureText: obscureText,
         onChanged: onChanged,
         style: AppType.body,
         decoration: InputDecoration(
@@ -452,4 +458,189 @@ void showAppMessage(BuildContext context, String message) {
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(content: Text(message)),
   );
+}
+
+/// A calm cap meter: label, used/cap text, and a thin progress bar.
+/// Over-cap renders in danger color; there is no animation.
+class CapMeter extends StatelessWidget {
+  /// Creates a cap meter.
+  const CapMeter({
+    required this.label,
+    required this.usedMinutes,
+    required this.capMinutes,
+    super.key,
+  });
+
+  /// Meter label, e.g. "Gaming today".
+  final String label;
+
+  /// Minutes used.
+  final int usedMinutes;
+
+  /// Cap in minutes; 0 means fully blocked.
+  final int capMinutes;
+
+  @override
+  Widget build(BuildContext context) {
+    final double fraction = capMinutes <= 0
+        ? (usedMinutes > 0 ? 1 : 0)
+        : (usedMinutes / capMinutes).clamp(0, 1).toDouble();
+    final bool overCap =
+        capMinutes <= 0 ? usedMinutes > 0 : usedMinutes >= capMinutes;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(child: Text(label, style: AppType.bodySecondary)),
+              Text(
+                capMinutes <= 0
+                    ? '$usedMinutes min · blocked'
+                    : '$usedMinutes / $capMinutes min',
+                style: AppType.body.copyWith(
+                  color: overCap ? AppColors.danger : AppColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          LinearProgressIndicator(
+            value: fraction,
+            minHeight: 4,
+            backgroundColor: AppColors.surfaceRaised,
+            color: overCap ? AppColors.danger : AppColors.accent,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One cell of the 90-day progress matrix. Completed is solid success,
+/// missed is danger outline, today is accent, future is muted border.
+/// No icons, no confetti — the record speaks plainly.
+class ProgressGridCell extends StatelessWidget {
+  /// Creates a progress cell for [cell].
+  const ProgressGridCell({required this.cell, super.key});
+
+  /// The day this cell represents.
+  final ProgressCell cell;
+
+  @override
+  Widget build(BuildContext context) {
+    final (Color background, Color foreground, Color border) =
+        switch (cell.state) {
+      ProgressCellState.completed => (
+          AppColors.success,
+          AppColors.onAccent,
+          AppColors.success,
+        ),
+      ProgressCellState.missed => (
+          AppColors.surface,
+          AppColors.danger,
+          AppColors.danger,
+        ),
+      ProgressCellState.today => (
+          AppColors.accent,
+          AppColors.onAccent,
+          AppColors.accent,
+        ),
+      ProgressCellState.lockedFuture => (
+          AppColors.surface,
+          AppColors.textMuted,
+          AppColors.border,
+        ),
+    };
+    return Container(
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+        border: Border.all(color: border),
+      ),
+      child: Text(
+        '${cell.dayNumber}',
+        style: AppType.caption.copyWith(
+          color: foreground,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+/// Phase progress bar (Phase 1–3, 30 days each) with honest counts.
+class PhaseProgressBar extends StatelessWidget {
+  /// Creates a phase progress bar.
+  const PhaseProgressBar({required this.progress, super.key});
+
+  /// Phase progress to render.
+  final PhaseProgress progress;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  'Phase ${progress.phase} '
+                  '(days ${(progress.phase - 1) * 30 + 1}–'
+                  '${progress.phase * 30})',
+                  style: AppType.bodySecondary,
+                ),
+              ),
+              Text(
+                '${progress.completedDays} / 30 completed',
+                style: AppType.body,
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          LinearProgressIndicator(
+            value: progress.fraction.clamp(0, 1).toDouble(),
+            minHeight: 4,
+            backgroundColor: AppColors.surfaceRaised,
+            color: AppColors.accent,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Large calm countdown text (`HH:MM:SS`) for the next anchor / active
+/// deep-work block. The caller ticks; this only formats.
+class CountdownText extends StatelessWidget {
+  /// Creates a countdown for [remaining].
+  const CountdownText({required this.remaining, super.key, this.label});
+
+  /// Time remaining (negative clamps to zero).
+  final Duration remaining;
+
+  /// Optional caption under the numerals.
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) {
+    final Duration value = remaining.isNegative ? Duration.zero : remaining;
+    final String hours = value.inHours.toString().padLeft(2, '0');
+    final String minutes =
+        (value.inMinutes % 60).toString().padLeft(2, '0');
+    final String seconds =
+        (value.inSeconds % 60).toString().padLeft(2, '0');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text('$hours:$minutes:$seconds', style: AppType.numeral),
+        if (label != null) Text(label!, style: AppType.bodySecondary),
+      ],
+    );
+  }
 }

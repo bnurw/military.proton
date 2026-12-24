@@ -2,8 +2,12 @@ import ManagedSettings
 import ManagedSettingsUI
 import UIKit
 
-/// Calm, low-dopamine shield shown instead of a blocked app.
-/// No countdown, no unlock button — one line of contract context.
+/// Calm, low-dopamine shield shown instead of a blocked app: which
+/// anchor/deep-work window is active, remaining time, and the emergency
+/// note. iOS shields cannot place calls or open the dialer (the only
+/// actions are close/defer, and defer does not exist here by design) —
+/// emergency calls always remain available from the Lock Screen / Phone
+/// app, which is never shielded. No unlock button, ever.
 class ShieldConfigurationExtension: ShieldConfigurationDataSource {
 
     override func configuration(
@@ -37,8 +41,13 @@ class ShieldConfigurationExtension: ShieldConfigurationDataSource {
         let day = policy?.contractDay ?? 0
         let title = (1...90).contains(day) ? "Day \(day) of 90" : "Military Proton"
         var subtitle = "This is inside a locked block window."
-        if let anchor = policy?.anchorName, !anchor.isEmpty {
-            subtitle = "Next anchor: \(anchor). This is inside a locked block window."
+        if let policy, let window = policy.activeLockedWindow() {
+            let remaining = policy.minutesRemainingInActiveWindow()
+            let kind = window.kind == "deep_work" ? "Deep work" : "Anchor"
+            subtitle = "\(kind): \(window.label). \(remaining) min remaining. "
+                + "Emergency calls stay available from the Lock Screen."
+        } else if let anchor = policy?.anchorName, !anchor.isEmpty {
+            subtitle = "Next anchor: \(anchor). " + subtitle
         }
         return ShieldConfiguration(
             backgroundBlurStyle: .systemMaterialDark,

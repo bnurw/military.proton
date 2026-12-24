@@ -76,7 +76,10 @@ pause, skip, reset, delete-contract or streak-repair RPC.
 | `locked_rules` APP_BLOCK `target_identifier` → `policy.blocked_apps` | `blockedApps` | `blockedPackages` | Superset only |
 | NOTIF_BLOCK rows → `policy.notification_windows[]` (`target`, `start_minute`, `end_minute`) | `notificationBlockWindows` | `notificationBlockWindows` | Each old window contained in new union (per target) |
 | DEEP_WORK rows → `policy.deep_work_blocks[]` (`label`, `window_start_anchor`, `window_end_anchor`, `daily_limit_minutes`) | `deepWorkBlocks` (`startMinute`, `durationMinutes`, `label`) | derived `blockWindows` | Locked at signing |
-| GAMING_CAP `daily_limit_minutes` → `policy.gaming_limit_minutes` | `gamingLimitMinutes` | `gamingDailyLimitMinutes` | May only fall |
+| GAMING_CAP `gaming:daily` → `policy.gaming_limit_minutes` | `gamingLimitMinutes` | `gamingDailyLimitMinutes` | May only fall |
+| GAMING_CAP `gaming:weekly` → `policy.gaming_weekly_limit_minutes` (0..10080) | `gamingWeeklyLimitMinutes` | `gamingWeeklyLimitMinutes` | May only fall |
+| GAMING_APP rows → `policy.gaming_apps` | `gamingApps` | `gamingPackages` | Superset only |
+| SHORT_VIDEO_BLOCK row → `policy.block_short_video` | `blockShortVideo` | `blockShortVideo` | false → true only |
 | `contracts.strictness` → `policy.strictness` | `strictness` | `strictness` | 1–5, may only rise |
 | `locked_config.anchor_offsets` | `anchorOffsetsMinutes` | — | Locked |
 | `locked_config.emergency_contacts[]` (`name`, `phone`, max 2) | `emergencyContacts` | whitelist projection | Locked |
@@ -88,28 +91,41 @@ pause, skip, reset, delete-contract or streak-repair RPC.
 
 Emergency contacts: DB stores `{name, phone}`; the Dart model carries
 phone-number strings — the one adapter synthesises the display name at
-the boundary. The native projection (`blockedPackages`, `blockWindows`,
-`notificationBlockWindows`, `gamingDailyLimitMinutes`, shield display
-fields) is derived by the same adapter, never authored independently:
-blocked apps are all-day (one full-day block window, `start == end`),
-matching the windowless backend `APP_BLOCK` rows. Two honest gaps in the
-projection: `gamingPackages` is empty because the contract model has no
-per-package gaming list (the gaming cap is a global daily limit,
-accounted server-side; native per-package gaming enforcement needs that
-list added to the one contract model first), and `whitelistPackages` is
-empty because emergency contacts are phone numbers — calls go through
-the always-whitelisted dialer, and the fixed safety categories live in
-the native `Whitelist`.
+the boundary. `whitelistPackages` stays empty because emergency contacts
+are phone numbers — calls go through the always-whitelisted dialer, and
+the fixed safety categories live in the native whitelist.
 
-On-device persistence is two files written together by the channel:
-`contract.json` (full Dart contract JSON, restart restore) and
-`policy.json` (native projection, enforcement). An unsigned document can
-never overwrite a signed one, and a signed contract cannot be cleared
+### Native projection v2
+
+`nativePolicyProjection()` in the one Dart adapter derives the exact JSON
+both native layers parse (`projectionVersion: 2`): `blockedPackages`
+(all-day, matching windowless `APP_BLOCK` rows), `gamingPackages` +
+`gamingDailyLimitMinutes` + `gamingWeeklyLimitMinutes`,
+`blockShortVideo`, `notificationBlockWindows`, `lockedWindows`
+(today's required-anchor windows, 15 min each, + placed deep-work
+blocks; `{startMinute, endMinute, label, kind: anchor|deep_work}` —
+re-synced on every launch/resume so they never go stale by more than a
+day), `emergencyContacts`, and shield display state (`contractDay`,
+`anchorName`, `contractStartEpochMs`, `contractEndEpochMs` — native
+stops enforcing after day 90 even if the app never opens again).
+Android enforces locked windows + Reels/Shorts interception +
+daily/weekly gaming caps natively; iOS registers one DeviceActivity
+schedule per locked window plus daily/weekly gaming threshold events
+(weekly measurement semantics are Apple's), and has no short-video
+interception equivalent (whole selected app shields instead).
+
+On-device persistence is encrypted at rest: Android stores
+`contract.json` / `policy.json` / session / day-records AES-GCM
+encrypted with a non-exportable Android Keystore key; iOS stores the
+projection + selections in the App Group (system data-protection) and
+session/day-records in the Keychain. An unsigned document can never
+overwrite a signed one, and a signed contract cannot be cleared
 on-device. The `getStatus` map keys are the Dart `BlockerStatus` keys
 (`accessibilityEnabled`, `notificationAccessEnabled`,
 `usageAccessEnabled`, `policySynced`, `blockingActive`) plus
-`overlay`/`exactAlarm`/`notifications` extras; `blockingActive` is
-defined once in Kotlin `Policy.blockingActive`.
+platform extras (`overlay`/`exactAlarm`/`notifications` on Android,
+`authorizationStatus`/`shieldsActive` on iOS); `blockingActive` is
+defined once per native layer from the same projection semantics.
 
 ## The ratchet invariant (formal)
 
@@ -181,17 +197,39 @@ Golden fixtures shared with Dart: `spec/anchor-fixtures.json`.
   are trigger-protected; MISSED never flips; metrics/bypass counters
   only increase.
 - **Reinstall restores, never resets.** One ACTIVE contract per user
-  (partial unique index); signing in returns the same locked contract.
+  (partial unique index). After reinstall + login the client fetches
+  `GET /contracts/contract` (active contract: identity, `locked_config`,
+  `locked_rules`, v2 `policy` projection, `restore` block with
+  projection version / server time / contract day), rebuilds the one
+  `DisciplineContract` in the adapter, persists it encrypted, re-syncs
+  the native projection and re-arms every blocker, and logs a
+  `reinstall_restore` bypass event. Signing a second contract while one
+  is ACTIVE is a unique-violation, never a reset.
+- **Tamper kinds (closed enum).** `clock_tamper`, `timezone_change`,
+  `permission_revoked`, `force_stop_suspected`, `reinstall_restore`
+  (`clock_drift` is the legacy alias of the first). Native layers queue
+  tamper events locally (clock/timezone change broadcasts, permission
+  state diffs on launch/worker, alive-timestamp gaps for force-stop);
+  Dart drains the queue to `POST /contracts/bypass-attempt` on
+  reconnect and clears it only after the server accepts. The server
+  validates the kind, dates the event itself, and
+  `daily_logs.bypass_attempts` only increases. Tamper logging never
+  unlocks anything; it is evidence on the scorecard.
 - **Offline is fail-closed.** Cached signed policy keeps blocking; only
-  tightening may queue.
+  tightening may queue. Server sync is conflict-free by construction:
+  the server projection is authoritative, the client only ever sends
+  tightenings with optimistic `expected_version`, and a 403
+  `CONTRACT_LOCKED_NO_WEAKENING` / 409 `VERSION_CONFLICT` response means
+  re-fetch and re-apply locally — never force-push.
 
 ## API
 
-Edge Functions (OpenAPI: `docs/openapi.yaml`): `contracts` (sign, tighten,
-rules, contract, anchors/generate, anchors/complete, bypass-attempt,
+Edge Functions (OpenAPI: `docs/openapi.yaml`, API v2): `contracts` (sign,
+tighten, rules, contract incl. reinstall-restore payload,
+anchors/generate, anchors/complete, bypass-attempt with tamper kinds,
 metrics, streak/evaluate, scorecard) with Supabase JWT verification and
 error mapping — weakening → **403 `CONTRACT_LOCKED_NO_WEAKENING`**,
-version conflict → 409, invalid policy → 422, not found → 404.
+version conflict → 409, invalid policy/kind → 422, not found → 404.
 `server-time` is the signed attestation endpoint.
 
 ## Android vs iOS capability matrix (honest)

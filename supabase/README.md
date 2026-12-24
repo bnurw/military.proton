@@ -1,4 +1,4 @@
-# Military Proton — Backend (Supabase), Phase 1
+# Military Proton — Backend (Supabase), Phase 1 + Phase 2
 
 Postgres is the authority for the one-way ratchet contract. Canonical rules
 live in `locked_rules` rows; the client `policy` JSON is a derived projection
@@ -51,7 +51,8 @@ deno test supabase/functions/_shared/anchors.test.ts
 lng) · `contracts` (start/end_date_utc = 90 days exclusive, status
 ACTIVE|COMPLETED, signed_at_utc, agreement_hash, strictness, version,
 immutable `locked_config`) · `locked_rules` (APP_BLOCK / NOTIF_BLOCK /
-DEEP_WORK / GAMING_CAP, target, daily_limit_minutes, window anchor refs,
+DEEP_WORK / GAMING_CAP `gaming:daily`+`gaming:weekly` / GAMING_APP /
+SHORT_VIDEO_BLOCK, target, daily_limit_minutes, window anchor refs,
 is_locked) · `daily_anchors` (immutable generated windows, seasonal_mode) ·
 `daily_logs` (COMPLETED|MISSED, deep-work/gaming minutes, bypass_attempts) ·
 `weekly_scorecards` (VIEW over daily_logs — one derivation, no refresh) ·
@@ -65,12 +66,12 @@ Window anchor encoding, one everywhere: `minute:1320`, `clock:22:00`,
 | RPC | Purpose | Key failures |
 | --- | --- | --- |
 | `sign_contract(faith, goal, timezone, lat, lng, policy, locked_config)` | Sign; day 1 server-derived; rules → `locked_rules` | `INVALID_POLICY`, `INVALID_TIMEZONE`, unique violation (active contract exists) |
-| `get_contract(id)` / `get_active_contract()` | Contract + locked_rules + policy projection | `CONTRACT_NOT_FOUND` |
+| `get_contract(id)` / `get_active_contract()` | Contract + locked_rules + v2 policy projection + `restore` block (reinstall restore) | `CONTRACT_NOT_FOUND` |
 | `tighten_contract(id, new_policy, expected_version)` | Increase-only policy change | `CONTRACT_LOCKED_NO_WEAKENING` (→ HTTP 403), `VERSION_CONFLICT` |
 | `add_locked_rule(id, type, target, limit, start_ref, end_ref, version?)` | Add one stricter rule / lower gaming cap | `CONTRACT_LOCKED_NO_WEAKENING` |
 | `persist_daily_anchors(id, anchors)` | Idempotent anchor persistence; never moves | `ANCHOR_CONFLICT` |
 | `complete_anchor(id, anchor_name)` | Server-stamped completion for today | `INVALID_ANCHOR`, `CONTRACT_LOCKED_NO_WEAKENING` (already MISSED) |
-| `log_bypass_attempt(id, reason, drift_seconds)` | Anti-cheat drift report; counter only rises | `CONTRACT_NOT_FOUND` |
+| `log_bypass_attempt(id, kind, drift_seconds)` | Tamper log; kind ∈ clock_tamper/timezone_change/permission_revoked/force_stop_suspected/reinstall_restore; counter only rises | `INVALID_BYPASS_KIND`, `CONTRACT_NOT_FOUND` |
 | `record_daily_metrics(id, deep_work_mins, gaming_mins)` | Monotonic daily minutes | `INVALID_METRICS` |
 | `evaluate_streak(id)` | Judge elapsed days permanently; completes after day 90 | `CONTRACT_NOT_FOUND` |
 | `get_weekly_scorecards(id)` | Scorecards from the view | `CONTRACT_NOT_FOUND` |
@@ -92,7 +93,10 @@ conflict → 409; invalid policy → 422; unauthenticated → 401.
     "window_start_anchor": "fajr+90", "window_end_anchor": "dhuhr-30",
     "daily_limit_minutes": 120 }],
   "strictness": 3,                                    // 1–5, may only rise
-  "gaming_limit_minutes": 30                          // may only fall
+  "gaming_limit_minutes": 30,                         // daily cap, may only fall
+  "gaming_apps": ["com.example.game"],                // may only grow
+  "gaming_weekly_limit_minutes": 210,                 // weekly cap, may only fall
+  "block_short_video": true                           // false -> true only
 }
 // locked_config (immutable after signing; defaults filled at signing)
 {
@@ -122,7 +126,7 @@ same file (single foundation).
 UTC time. The client advances from the attested instant with the
 monotonic clock, and on
 wall-clock drift reports `POST /functions/v1/contracts/bypass-attempt`,
-incrementing `daily_logs.bypass_attempts`. Every state-changing RPC
+incrementing `daily_logs.bypass_attempts`.with its validated kind. Every state-changing RPC
 re-derives time from the server clock regardless.
 
 Client dart-defines: `SUPABASE_URL`, `SUPABASE_ANON_KEY`,

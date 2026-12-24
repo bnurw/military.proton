@@ -20,7 +20,9 @@ library;
 
 import '../domain/anchors.dart';
 import '../domain/contract.dart';
+import '../domain/deep_work.dart';
 import '../domain/time_guard.dart';
+import '../foundation/constants.dart';
 
 /// Backend `faith_mode` value for the contract's [FaithMode].
 ///
@@ -70,6 +72,7 @@ List<Map<String, Object?>> _backendNotificationWindows(BlockWindow window) {
 /// tighten-time comparison of locked deep-work blocks always matches.
 Map<String, Object?> backendPolicy(DisciplineContract contract) {
   final List<String> sortedApps = contract.blockedApps.toList()..sort();
+  final List<String> sortedGamingApps = contract.gamingApps.toList()..sort();
   return <String, Object?>{
     'blocked_apps': sortedApps,
     'notification_windows': <Map<String, Object?>>[
@@ -87,6 +90,9 @@ Map<String, Object?> backendPolicy(DisciplineContract contract) {
     ],
     'strictness': contract.strictness,
     'gaming_limit_minutes': contract.gamingLimitMinutes,
+    'gaming_apps': sortedGamingApps,
+    'gaming_weekly_limit_minutes': contract.gamingWeeklyLimitMinutes,
+    'block_short_video': contract.blockShortVideo,
   };
 }
 
@@ -155,8 +161,11 @@ Map<String, Object?> tightenContractRequestBody(
 Map<String, Object?> bypassAttemptRequestBody(BypassAttempt attempt) {
   return <String, Object?>{
     'contract_id': attempt.contractId,
-    'reason': 'clock_drift',
+    'reason': attempt.kind == BypassKind.clockTamper ? 'clock_drift' : attempt.kind,
+    'kind': attempt.kind,
+    'detail': attempt.detail,
     'client_drift_seconds': attempt.drift.inSeconds,
+    'detected_at_utc': attempt.deviceUtc.toUtc().toIso8601String(),
   };
 }
 
@@ -178,6 +187,9 @@ DisciplineContract contractWithBackendId(
     startDate: contract.startDate,
     blockedApps: contract.blockedApps,
     gamingLimitMinutes: contract.gamingLimitMinutes,
+    gamingApps: contract.gamingApps,
+    gamingWeeklyLimitMinutes: contract.gamingWeeklyLimitMinutes,
+    blockShortVideo: contract.blockShortVideo,
     notificationBlockWindows: contract.notificationBlockWindows,
     deepWorkBlocks: contract.deepWorkBlocks,
     strictness: contract.strictness,
@@ -208,27 +220,61 @@ Map<String, Object?> _nativeWindow(BlockWindow window) {
   };
 }
 
-/// The native enforcement projection of [contract] — the exact JSON the
-/// Android blocker (`Policy.kt`) and the iOS extensions parse.
+/// Minutes each required anchor locks the device around its instant.
+/// The anchor itself is a point; enforcement needs a window, and 15
+/// minutes is the one shared definition (native never invents its own).
+const int anchorLockMinutes = 15;
+
+/// Today's locked windows for the native projection: required anchors
+/// (kind `anchor`, [anchorLockMinutes] each) plus placed deep-work
+/// blocks (kind `deep_work`), all derived from the one anchor engine.
+List<Map<String, Object?>> lockedWindowsFor(
+  DisciplineContract contract,
+  DateTime contractLocalDate,
+) {
+  final AnchorSchedule schedule = scheduleFor(contract, contractLocalDate);
+  return <Map<String, Object?>>[
+    for (final Anchor anchor in schedule.anchors)
+      if (anchor.isRequired)
+        <String, Object?>{
+          'startMinute': anchor.minuteOfDay,
+          'endMinute': normaliseMinute(
+            anchor.minuteOfDay + anchorLockMinutes,
+          ),
+          'label': anchor.name,
+          'kind': 'anchor',
+        },
+    for (final PlacedDeepWork block
+        in generateAnchoredDeepWork(contract, contractLocalDate))
+      <String, Object?>{
+        'startMinute': block.startMinute,
+        'endMinute': block.endMinute,
+        'label': block.label,
+        'kind': 'deep_work',
+      },
+  ];
+}
+
+/// The native enforcement projection v2 of [contract] — the exact JSON
+/// the Android blocker (`Policy.kt`) and the iOS extensions parse.
 ///
 /// Semantics, matching the backend's canonical rules:
 /// * Blocked apps are blocked **all day** (backend `APP_BLOCK` rows have
-///   no window; an all-day block can never gain one). The projection
-///   therefore carries one full-day block window when any app is blocked.
-/// * Notification windows are the contract's windows, verbatim.
-/// * The gaming cap is a global daily minute limit. The contract has no
-///   per-package gaming list, so `gamingPackages` is empty and the cap is
-///   reported/accounted server-side; native per-package gaming
-///   enforcement activates only if a gaming package list is ever added to
-///   the one contract model (documented in `docs/architecture.md`).
-/// * `whitelistPackages` is empty: emergency contacts are phone numbers,
-///   not packages. The native safety whitelist (dialer, emergency, alarms,
-///   default SMS for OTPs) is fixed in the native layer and always wins.
-/// * `contractDay` / `anchorName` are display state for the shield,
-///   computed at sync time from the one anchor engine; the app re-syncs
-///   on every launch so they never go stale by more than a day.
-/// * `contractEndEpochMs` lets the native layer stop enforcing after
-///   day 90 even if the app is never opened again.
+///   no window; an all-day block can never gain one).
+/// * `lockedWindows` carries today's anchor + deep-work windows so the
+///   native layer can shield during prayer/deep-work even for apps that
+///   are not on the blocklist. The app re-syncs on every launch/resume,
+///   so windows never go stale by more than a day.
+/// * `gamingPackages` is the contract's gaming-app set; the daily and
+///   weekly caps apply to their combined foreground usage.
+/// * `blockShortVideo` tells native to intercept Reels/Shorts surfaces
+///   inside hybrid apps that are not fully blocked.
+/// * `emergencyContacts` are `{name, phone}` objects; the native safety
+///   whitelist (dialer, emergency, alarms, default SMS for OTPs) is
+///   fixed in the native layer and always wins.
+/// * `contractDay` / `anchorName` are shield display state;
+///   `contractEndEpochMs` lets native stop enforcing after day 90 even
+///   if the app is never opened again.
 Map<String, Object?> nativePolicyProjection(
   DisciplineContract contract, {
   required bool signed,
@@ -242,26 +288,41 @@ Map<String, Object?> nativePolicyProjection(
       ? 0
       : contractLengthDays);
   String anchorName = '';
+  List<Map<String, Object?>> lockedWindows =
+      const <Map<String, Object?>>[];
   if (day != null) {
     final AnchorSchedule schedule = scheduleFor(contract, contractLocal);
     final int minuteOfDay = contractLocal.hour * 60 + contractLocal.minute;
     anchorName = schedule.nextAfter(minuteOfDay)?.name ?? '';
+    lockedWindows = lockedWindowsFor(contract, contractLocal);
   }
   final List<String> sortedApps = contract.blockedApps.toList()..sort();
+  final List<String> sortedGamingApps = contract.gamingApps.toList()..sort();
   return <String, Object?>{
+    'projectionVersion': 2,
     'version': contract.version,
     'signed': signed,
     'contractId': contract.id,
     'contractDay': contractDay,
     'anchorName': anchorName,
+    'timezoneId': contract.timezoneId,
     'contractStartEpochMs': contract.startDate.millisecondsSinceEpoch,
     'contractEndEpochMs':
         contract.endDateExclusive.millisecondsSinceEpoch,
     'strictness': contract.strictness,
     'blockedPackages': sortedApps,
-    'gamingPackages': const <String>[],
+    'gamingPackages': sortedGamingApps,
     'gamingDailyLimitMinutes': contract.gamingLimitMinutes,
+    'gamingWeeklyLimitMinutes': contract.gamingWeeklyLimitMinutes,
+    'blockShortVideo': contract.blockShortVideo,
     'whitelistPackages': const <String>[],
+    'emergencyContacts': <Map<String, Object?>>[
+      for (int i = 0; i < contract.emergencyContacts.length; i++)
+        <String, Object?>{
+          'name': 'Emergency contact ${i + 1}',
+          'phone': contract.emergencyContacts[i],
+        },
+    ],
     'blockWindows': sortedApps.isEmpty
         ? const <Map<String, Object?>>[]
         : <Map<String, Object?>>[
@@ -275,5 +336,256 @@ Map<String, Object?> nativePolicyProjection(
       for (final BlockWindow window in contract.notificationBlockWindows)
         _nativeWindow(window),
     ],
+    'lockedWindows': lockedWindows,
+  };
+}
+
+/// Reverse mapping for reinstall restore: rebuilds the one
+/// [DisciplineContract] from the backend's active-contract payload.
+///
+/// Accepted shapes (the contracts API owns the wire; this is the one
+/// place that knows it):
+/// * `{contract: {...}, locked_rules: [...]}` or the contract object
+///   itself, with `policy` / `locked_config` documents as sent at
+///   signing, and/or normalised `locked_rules` rows
+///   (`rule_type`, `target_identifier`, `daily_limit_minutes`,
+///   `window_start_anchor`, `window_end_anchor`).
+///
+/// Locked rules win over the policy document when both are present —
+/// they are the canonical store. Throws [FormatException] on a payload
+/// that cannot produce a valid contract; callers must not guess.
+DisciplineContract contractFromBackendPayload(Map<String, Object?> payload) {
+  final Map<String, Object?> contract = _asMap(payload['contract']) ?? payload;
+  final Map<String, Object?> policy =
+      _asMap(contract['policy']) ?? _asMap(payload['policy']) ?? const {};
+  final Map<String, Object?> lockedConfig =
+      _asMap(contract['locked_config']) ??
+          _asMap(payload['locked_config']) ??
+          const {};
+  final List<Map<String, Object?>> rules = <Map<String, Object?>>[
+    for (final Object? raw in _asList(payload['locked_rules']))
+      if (_asMap(raw) != null) _asMap(raw)!,
+    for (final Object? raw in _asList(contract['locked_rules']))
+      if (_asMap(raw) != null) _asMap(raw)!,
+  ];
+
+  final Set<String> blockedApps = <String>{
+    ..._stringSet(policy['blocked_apps']),
+  };
+  final Set<String> gamingApps = <String>{
+    ..._stringSet(policy['gaming_apps']),
+  };
+  int gamingDaily = _asInt(policy['gaming_limit_minutes']) ?? 0;
+  int? gamingWeekly = _asInt(policy['gaming_weekly_limit_minutes']);
+  final List<BlockWindow> notificationWindows = <BlockWindow>[];
+  final List<DeepWorkBlock> deepWorkBlocks = <DeepWorkBlock>[];
+
+  for (final Object? raw in _asList(policy['notification_windows'])) {
+    final Map<String, Object?>? window = _asMap(raw);
+    if (window != null) {
+      notificationWindows.add(
+        BlockWindow(
+          startMinute: _asInt(window['start_minute']) ?? 0,
+          endMinute: _asInt(window['end_minute']) ?? 0,
+          label: _asString(window['label']) ?? 'Notifications',
+        ),
+      );
+    }
+  }
+  for (final Object? raw in _asList(policy['deep_work_blocks'])) {
+    final Map<String, Object?>? block = _asMap(raw);
+    if (block != null) {
+      deepWorkBlocks.add(
+        DeepWorkBlock(
+          startMinute: _asInt(block['start_minute']) ?? 0,
+          durationMinutes: _asInt(block['daily_limit_minutes']) ?? 60,
+          label: _asString(block['label']) ?? 'Deep work',
+        ),
+      );
+    }
+  }
+
+  // Canonical locked_rules override/extend the policy document.
+  for (final Map<String, Object?> rule in rules) {
+    final String type = (_asString(rule['rule_type']) ?? '').toUpperCase();
+    final String target = _asString(rule['target_identifier']) ?? '';
+    switch (type) {
+      case 'APP_BLOCK':
+        if (target.isNotEmpty) {
+          blockedApps.add(target);
+        }
+      case 'GAMING_CAP':
+        if (target.isNotEmpty && target != 'gaming:all') {
+          gamingApps.add(target);
+        }
+        final int? cap = _asInt(rule['daily_limit_minutes']);
+        if (cap != null) {
+          gamingDaily = cap;
+        }
+        gamingWeekly ??= _asInt(rule['weekly_limit_minutes']);
+      case 'NOTIF_BLOCK':
+        final int? start = _anchorRefMinute(rule['window_start_anchor']);
+        final int? end = _anchorRefMinute(rule['window_end_anchor']);
+        if (start != null && end != null) {
+          final BlockWindow window = BlockWindow(
+            startMinute: start,
+            endMinute: end,
+            label: 'Notifications',
+          );
+          if (!notificationWindows.contains(window)) {
+            notificationWindows.add(window);
+          }
+        }
+      case 'DEEP_WORK':
+        final int? start = _anchorRefMinute(rule['window_start_anchor']);
+        final int? duration = _asInt(rule['daily_limit_minutes']);
+        if (start != null && duration != null && duration > 0) {
+          final DeepWorkBlock block = DeepWorkBlock(
+            startMinute: start,
+            durationMinutes: duration,
+            label: target.isEmpty ? 'Deep work' : target,
+          );
+          if (!deepWorkBlocks.contains(block)) {
+            deepWorkBlocks.add(block);
+          }
+        }
+      default:
+        break;
+    }
+  }
+
+  final List<String> contacts = <String>[
+    for (final Object? raw in _asList(lockedConfig['emergency_contacts']))
+      if (_asMap(raw) != null)
+        _asString(_asMap(raw)!['phone']) ?? ''
+      else if (raw is String)
+        raw,
+  ].where((String phone) => phone.isNotEmpty).toList();
+
+  final String startRaw = _asString(contract['start_date_utc']) ??
+      _asString(contract['start_date']) ??
+      _asString(contract['starts_on']) ??
+      '';
+  final DateTime? startDate = DateTime.tryParse(startRaw);
+  if (startDate == null) {
+    throw FormatException('Restore payload has no contract start: $payload');
+  }
+
+  return DisciplineContract(
+    id: _asString(contract['id']) ?? '',
+    faithMode: _faithModeFromBackend(
+      _asString(contract['faith_mode']) ?? 'universal',
+    ),
+    goal: _asString(contract['goal']) ?? 'Restored contract',
+    startDate: startDate,
+    blockedApps: blockedApps,
+    gamingLimitMinutes: gamingDaily,
+    gamingApps: gamingApps,
+    gamingWeeklyLimitMinutes: gamingWeekly,
+    blockShortVideo: policy['block_short_video'] == true,
+    notificationBlockWindows: notificationWindows,
+    deepWorkBlocks: deepWorkBlocks,
+    strictness: _asInt(policy['strictness']) ??
+        _asInt(contract['strictness']) ??
+        3,
+    emergencyContacts: contacts.take(2).toList(),
+    timezoneId: _asString(contract['timezone']) ??
+        _asString(contract['timezone_id']) ??
+        'UTC',
+    timezoneOffsetMinutes: _asInt(contract['timezone_offset_minutes']) ??
+        _asInt(lockedConfig['timezone_offset_minutes']) ??
+        0,
+    latitude: _asDouble(contract['lat']) ??
+        _asDouble(contract['latitude']) ??
+        0,
+    longitude: _asDouble(contract['lng']) ??
+        _asDouble(contract['longitude']) ??
+        0,
+    anchorOffsetsMinutes: _intMap(lockedConfig['anchor_offsets']),
+    seasonalObservance: lockedConfig['fasting'] == true ||
+        lockedConfig['digital_fast'] == true,
+    islamicMethod: IslamicCalculationMethod.fromWireName(
+      _asString(lockedConfig['islam_method']) ?? 'mwl',
+    ),
+    asrShadowFactor: _asInt(lockedConfig['asr_factor']) ?? 1,
+    version: _asInt(contract['version']) ?? 1,
+  );
+}
+
+FaithMode _faithModeFromBackend(String value) {
+  switch (value.toLowerCase()) {
+    case 'islam':
+      return FaithMode.islam;
+    case 'hinduism':
+    case 'hindu':
+      return FaithMode.hindu;
+    case 'christianity':
+    case 'christian':
+      return FaithMode.christian;
+    default:
+      return FaithMode.buddhistUniversal;
+  }
+}
+
+/// Parses a backend anchor ref (`minute:1320`, `fajr+45`) to a minute.
+/// Only `minute:` refs are clock windows; named anchors return null.
+int? _anchorRefMinute(Object? value) {
+  if (value is num) {
+    return normaliseMinute(value.toInt());
+  }
+  if (value is String && value.startsWith('minute:')) {
+    final int? minute = int.tryParse(value.substring('minute:'.length));
+    return minute == null ? null : normaliseMinute(minute);
+  }
+  return null;
+}
+
+Map<String, Object?>? _asMap(Object? value) {
+  if (value is Map<String, Object?>) {
+    return value;
+  }
+  if (value is Map<Object?, Object?>) {
+    return value.map(
+      (Object? key, Object? item) => MapEntry<String, Object?>('$key', item),
+    );
+  }
+  return null;
+}
+
+List<Object?> _asList(Object? value) {
+  return value is List<Object?> ? value : const <Object?>[];
+}
+
+String? _asString(Object? value) => value is String ? value : null;
+
+int? _asInt(Object? value) {
+  if (value is int) {
+    return value;
+  }
+  if (value is double && value == value.truncateToDouble()) {
+    return value.toInt();
+  }
+  return null;
+}
+
+double? _asDouble(Object? value) {
+  return value is num ? value.toDouble() : null;
+}
+
+Set<String> _stringSet(Object? value) {
+  return <String>{
+    for (final Object? item in _asList(value))
+      if (item is String && item.trim().isNotEmpty) item.trim().toLowerCase(),
+  };
+}
+
+Map<String, int> _intMap(Object? value) {
+  final Map<String, Object?>? map = _asMap(value);
+  if (map == null) {
+    return const <String, int>{};
+  }
+  return <String, int>{
+    for (final MapEntry<String, Object?> entry in map.entries)
+      if (_asInt(entry.value) != null) entry.key: _asInt(entry.value)!,
   };
 }

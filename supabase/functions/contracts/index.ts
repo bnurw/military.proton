@@ -10,10 +10,12 @@
 //   POST /contracts/sign              sign the 90-day contract
 //   POST /contracts/tighten           increase-only policy tightening
 //   POST /contracts/rules             add one stricter locked rule
-//   GET  /contracts/contract          ?contract_id=... (omit = active)
+//   GET  /contracts/contract          ?contract_id=... (omit = active;
+//                                     reinstall-restore payload, projection v2)
 //   POST /contracts/anchors/generate  compute + persist daily anchors
 //   POST /contracts/anchors/complete  complete today's anchor (server time)
-//   POST /contracts/bypass-attempt    report detected clock drift/tampering
+//   POST /contracts/bypass-attempt    report tamper kind (clock/timezone/
+//                                     permission/force-stop/reinstall)
 //   POST /contracts/metrics           record today's deep-work/gaming mins
 //   POST /contracts/streak/evaluate   judge elapsed days, return streak
 //   GET  /contracts/scorecard         ?contract_id=... weekly scorecards
@@ -261,7 +263,7 @@ async function handler(req: Request): Promise<Response> {
   if (isResponse(caller)) return caller;
 
   try {
-    if (req.method === "GET" && route === "/contract") {
+    if (req.method === "GET" && (route === "/contract" || route === "/active")) {
       const contractId = url.searchParams.get("contract_id");
       const result = contractId
         ? await rpc(caller, "get_contract", { p_contract_id: contractId })
@@ -335,9 +337,22 @@ async function handler(req: Request): Promise<Response> {
       case "/bypass-attempt": {
         const contractId = requireString(body, "contract_id");
         if (isResponse(contractId)) return contractId;
+        // Closed tamper-kind enum; 'clock_drift' is the legacy alias.
+        const rawKind = body.kind ?? body.reason ?? "clock_tamper";
+        const kind = rawKind === "clock_drift" ? "clock_tamper" : rawKind;
+        const kinds = [
+          "clock_tamper",
+          "timezone_change",
+          "permission_revoked",
+          "force_stop_suspected",
+          "reinstall_restore",
+        ];
+        if (typeof kind !== "string" || !kinds.includes(kind)) {
+          return fail(422, "INVALID_BYPASS_KIND", `kind must be one of ${kinds.join(", ")}`);
+        }
         const result = await rpc(caller, "log_bypass_attempt", {
           p_contract_id: contractId,
-          p_reason: body.reason ?? "clock_drift",
+          p_reason: kind,
           p_client_drift_seconds: body.client_drift_seconds ?? null,
         });
         return isResponse(result) ? result : json(result);

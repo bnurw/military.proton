@@ -49,6 +49,15 @@ enum RatchetViolationCode {
   /// Daily gaming limit increased.
   gamingLimitIncreased,
 
+  /// A previously categorised gaming app is missing from the candidate.
+  gamingAppRemoved,
+
+  /// Weekly gaming limit increased.
+  gamingWeeklyLimitIncreased,
+
+  /// Short-video blocking was switched off.
+  shortVideoBlockDisabled,
+
   /// Notification-block coverage shrank somewhere in the day.
   notificationCoverageReduced,
 
@@ -128,7 +137,9 @@ class RatchetResult {
 ///   timezone offset, location, anchor offsets, deep-work blocks, and
 ///   emergency contacts must be identical.
 /// * Blocked apps: candidate set must be a superset of the signed set.
-/// * Gaming limit: candidate must be less than or equal to signed.
+/// * Gaming limits (daily and weekly): candidate must be less than or
+///   equal to signed; the gaming-app set may only grow; short-video
+///   blocking may switch on, never off.
 /// * Notification blocking: every minute blocked under the signed
 ///   contract must still be blocked under the candidate (union coverage,
 ///   so windows may be merged or extended but never shrunk).
@@ -228,6 +239,34 @@ RatchetResult validateTightening(
       'Gaming limit can only decrease '
           '(${signed.gamingLimitMinutes} -> '
           '${candidate.gamingLimitMinutes} min is not allowed).',
+    );
+  }
+
+  final Set<String> removedGamingApps =
+      signed.gamingApps.difference(candidate.gamingApps);
+  if (removedGamingApps.isNotEmpty) {
+    final List<String> sorted = removedGamingApps.toList()..sort();
+    reject(
+      RatchetViolationCode.gamingAppRemoved,
+      'Gaming apps can never be removed from the gaming cap during '
+          'the contract: ${sorted.join(', ')}.',
+    );
+  }
+
+  if (candidate.gamingWeeklyLimitMinutes >
+      signed.gamingWeeklyLimitMinutes) {
+    reject(
+      RatchetViolationCode.gamingWeeklyLimitIncreased,
+      'Weekly gaming limit can only decrease '
+          '(${signed.gamingWeeklyLimitMinutes} -> '
+          '${candidate.gamingWeeklyLimitMinutes} min is not allowed).',
+    );
+  }
+
+  if (signed.blockShortVideo && !candidate.blockShortVideo) {
+    reject(
+      RatchetViolationCode.shortVideoBlockDisabled,
+      'Short-video blocking cannot be switched off once enabled.',
     );
   }
 

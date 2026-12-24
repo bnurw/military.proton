@@ -12,6 +12,10 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Anchor calculation location (coarse, last-known only). -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Keep enforcement alive under OEM battery killers (user grants). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- We deliberately do NOT request QUERY_ALL_PACKAGES. The picker only needs
          launcher-visible apps, declared here; Play policy restricts the broad
@@ -94,6 +98,30 @@
         <receiver
             android:name=".WindowAlarmReceiver"
             android:exported="false" />
+
+        <!-- Clock/timezone tamper logging. -->
+        <receiver
+            android:name=".TamperReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Uninstall deterrent (see DeviceAdmin.kt for honest limits). -->
+        <receiver
+            android:name=".MilitaryProtonDeviceAdmin"
+            android:exported="true"
+            android:label="Military Proton contract guard"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
 
         <meta-data
             android:name="flutterEmbedding"

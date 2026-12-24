@@ -1,8 +1,14 @@
-/// Today: contract day, streak, anchor timeline, deep-work blocks.
+/// Today Command Center: live countdown to the next anchor, active
+/// deep-work single-task view, daily non-negotiable checklist, and the
+/// morning lock indicator.
 ///
 /// Calm by design — no confetti, no badges, no streak flames. A broken
-/// streak is stated plainly and permanently.
+/// streak is stated plainly and permanently. Layout is zero-scroll by
+/// goal: everything essential fits one screen; the list only scrolls
+/// on short displays.
 library;
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
@@ -13,8 +19,8 @@ import '../domain/streak.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 
-/// The daily routine screen.
-class TodayScreen extends StatelessWidget {
+/// The daily command center.
+class TodayScreen extends StatefulWidget {
   /// Creates the Today screen.
   const TodayScreen({
     required this.contract,
@@ -24,6 +30,8 @@ class TodayScreen extends StatelessWidget {
     super.key,
     this.timeWarning,
     this.today,
+    this.serverVerified = false,
+    this.onOpenLockOverlay,
   });
 
   /// The signed contract.
@@ -32,27 +40,101 @@ class TodayScreen extends StatelessWidget {
   /// Evaluated streak state (server-date based).
   final StreakState streak;
 
-  /// Anchor ids already completed today. Completion is one-way:
-  /// a completed anchor cannot be un-completed.
+  /// Anchor / deep-work ids completed today. Completion is one-way.
   final Set<String> completedAnchorIds;
 
-  /// Called when the user marks an anchor complete.
+  /// Called when the user marks an item complete.
   final ValueChanged<String> onCompleteAnchor;
 
   /// Shown when device time disagrees with server time (fail closed).
   final String? timeWarning;
 
-  /// Overrides "today" (contract-timezone date); defaults to device date
-  /// for display when no server attestation is available yet.
+  /// Contract-local now (authoritative UTC + locked offset). Ticks
+  /// forward locally each second from this anchor point.
   final DateTime? today;
+
+  /// Whether [today] derives from server-verified time.
+  final bool serverVerified;
+
+  /// Opens the lock overlay info screen. Null hides the action.
+  final void Function(String label, Duration remaining)? onOpenLockOverlay;
+
+  @override
+  State<TodayScreen> createState() => _TodayScreenState();
+}
+
+class _TodayScreenState extends State<TodayScreen> {
+  late DateTime _now;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _now = widget.today ?? DateTime.now();
+    _timer = Timer.periodic(const Duration(seconds: 1), (Timer timer) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _now = _now.add(const Duration(seconds: 1)));
+    });
+  }
+
+  @override
+  void didUpdateWidget(TodayScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final DateTime? today = widget.today;
+    if (today != null && today != oldWidget.today) {
+      _now = today;
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Duration _untilMinute(int minuteOfDay) {
+    final int nowSeconds = _now.hour * 3600 + _now.minute * 60 + _now.second;
+    int targetSeconds = minuteOfDay * 60;
+    if (targetSeconds <= nowSeconds) {
+      targetSeconds += minutesPerDay * 60;
+    }
+    return Duration(seconds: targetSeconds - nowSeconds);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final DateTime day = today ?? DateTime.now();
-    final AnchorSchedule schedule = scheduleFor(contract, day);
-    final int? dayNumber = contract.dayNumberOn(day);
-    final int nowMinute = day.hour * 60 + day.minute;
+    final DisciplineContract contract = widget.contract;
+    final AnchorSchedule schedule = scheduleFor(contract, _now);
+    final int? dayNumber = contract.dayNumberOn(_now);
+    final int nowMinute = _now.hour * 60 + _now.minute;
     final Anchor? next = schedule.nextAfter(nowMinute);
+    final List<PlacedDeepWork> placed =
+        generateAnchoredDeepWork(contract, _now);
+    PlacedDeepWork? activeDeepWork;
+    for (final PlacedDeepWork block in placed) {
+      final BlockWindow window = BlockWindow(
+        startMinute: block.startMinute,
+        endMinute: block.endMinute,
+      );
+      if (window.containsMinute(nowMinute)) {
+        activeDeepWork = block;
+        break;
+      }
+    }
+    final List<Anchor> requiredAnchors = schedule.anchors
+        .where((Anchor anchor) => anchor.isRequired)
+        .toList();
+    final bool morningLock = requiredAnchors.isNotEmpty &&
+        !widget.completedAnchorIds.contains(requiredAnchors.first.id) &&
+        nowMinute >= requiredAnchors.first.minuteOfDay;
+    final bool lockedNow = activeDeepWork != null || morningLock;
+    final String lockLabel = activeDeepWork?.label ??
+        (morningLock ? requiredAnchors.first.name : '');
+    final Duration lockRemaining = activeDeepWork != null
+        ? _untilMinute(activeDeepWork.endMinute)
+        : const Duration(minutes: 15);
 
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -62,12 +144,44 @@ class TodayScreen extends StatelessWidget {
         Text(
           '${contract.faithMode.label} · '
           'Strictness ${contract.strictness} '
-          '(${strictnessLabel(contract.strictness)})',
+          '(${strictnessLabel(contract.strictness)})'
+          '${widget.serverVerified ? ' · server time' : ''}',
           style: AppType.bodySecondary,
         ),
-        if (timeWarning != null) ...<Widget>[
+        if (widget.timeWarning != null) ...<Widget>[
           const SizedBox(height: AppSpacing.lg),
-          ErrorBanner(timeWarning!),
+          ErrorBanner(widget.timeWarning!),
+        ],
+        if (lockedNow) ...<Widget>[
+          const SizedBox(height: AppSpacing.lg),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  morningLock && activeDeepWork == null
+                      ? 'Morning lock: ${requiredAnchors.first.name} '
+                          'is not complete yet.'
+                      : 'Locked now: $lockLabel',
+                  style: AppType.body.copyWith(color: AppColors.accent),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                CountdownText(
+                  remaining: lockRemaining,
+                  label: 'remaining in this lock',
+                ),
+                if (widget.onOpenLockOverlay != null) ...<Widget>[
+                  const SizedBox(height: AppSpacing.md),
+                  SecondaryButton(
+                    label: 'Lock screen',
+                    onPressed: () {
+                      widget.onOpenLockOverlay!(lockLabel, lockRemaining);
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
         ],
         const SectionHeader('Contract'),
         AppCard(
@@ -93,45 +207,84 @@ class TodayScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text('${streak.currentStreak}', style: AppType.numeral),
-                    const Text(
-                      'day streak',
-                      style: AppType.bodySecondary,
+                    Text(
+                      '${widget.streak.currentStreak}',
+                      style: AppType.numeral,
                     ),
+                    const Text('day streak', style: AppType.bodySecondary),
                   ],
                 ),
               ),
             ],
           ),
         ),
-        if (streak.hasBroken) ...<Widget>[
+        if (widget.streak.hasBroken) ...<Widget>[
           const SizedBox(height: AppSpacing.md),
           Text(
-            'Streak broken ${streak.brokenStreaks.length} '
-            '${streak.brokenStreaks.length == 1 ? 'time' : 'times'}. '
+            'Streak broken ${widget.streak.brokenStreaks.length} '
+            '${widget.streak.brokenStreaks.length == 1 ? 'time' : 'times'}. '
             'That record is permanent. Today still counts.',
             style: AppType.body.copyWith(color: AppColors.danger),
           ),
         ],
-        if (next != null) ...<Widget>[
+        if (activeDeepWork != null) ...<Widget>[
+          const SectionHeader('Deep work — single task'),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(activeDeepWork.label, style: AppType.title),
+                const SizedBox(height: AppSpacing.sm),
+                CountdownText(
+                  remaining: _untilMinute(activeDeepWork.endMinute),
+                  label: 'until ${formatMinute(activeDeepWork.endMinute)} · '
+                      'one task, nothing else',
+                ),
+              ],
+            ),
+          ),
+        ] else if (next != null) ...<Widget>[
           const SectionHeader('Next anchor'),
           AppCard(
-            child: RuleRow(
-              label: next.name,
-              value: next.timeLabel,
-              valueColor: AppColors.accent,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                RuleRow(
+                  label: next.name,
+                  value: next.timeLabel,
+                  valueColor: AppColors.accent,
+                ),
+                CountdownText(
+                  remaining: _untilMinute(next.minuteOfDay),
+                  label: 'until ${next.name}',
+                ),
+              ],
             ),
           ),
         ],
-        const SectionHeader("Today's anchors"),
+        const SectionHeader('Non-negotiables today'),
         AppCard(
           child: Column(
             children: <Widget>[
               for (final Anchor anchor in schedule.anchors)
-                _AnchorRow(
-                  anchor: anchor,
-                  completed: completedAnchorIds.contains(anchor.id),
-                  onComplete: () => onCompleteAnchor(anchor.id),
+                _ChecklistRow(
+                  timeLabel: anchor.timeLabel,
+                  label: anchor.name,
+                  note: anchor.note,
+                  completed: widget.completedAnchorIds.contains(anchor.id),
+                  onComplete: () => widget.onCompleteAnchor(anchor.id),
+                ),
+              for (final PlacedDeepWork block in placed)
+                _ChecklistRow(
+                  timeLabel: formatMinute(block.startMinute),
+                  label: block.label,
+                  note: 'Deep work · ${block.durationMinutes} min · '
+                      'anchored, cannot move',
+                  completed: widget.completedAnchorIds
+                      .contains('deep_work:${block.label}'),
+                  onComplete: () {
+                    widget.onCompleteAnchor('deep_work:${block.label}');
+                  },
                 ),
             ],
           ),
@@ -145,30 +298,6 @@ class TodayScreen extends StatelessWidget {
             style: AppType.caption,
           ),
         ],
-        const SectionHeader('Deep work (anchored)'),
-        AppCard(
-          child: Column(
-            children: <Widget>[
-              for (final PlacedDeepWork block
-                  in generateAnchoredDeepWork(contract, day))
-                RuleRow(
-                  label: block.label,
-                  value:
-                      '${formatMinute(block.startMinute)}–'
-                      '${formatMinute(block.endMinute)} · '
-                      '${block.durationMinutes} min',
-                ),
-              const Padding(
-                padding: EdgeInsets.only(top: AppSpacing.sm),
-                child: Text(
-                  'Placed between your anchors by the locked rules. '
-                  'It moves with the anchors, never by hand.',
-                  style: AppType.caption,
-                ),
-              ),
-            ],
-          ),
-        ),
         const SectionHeader('Restrictions in force'),
         AppCard(
           child: Column(
@@ -178,13 +307,17 @@ class TodayScreen extends StatelessWidget {
                 value: '${contract.blockedApps.length}',
               ),
               RuleRow(
-                label: 'Gaming limit',
-                value: '${contract.gamingLimitMinutes} min/day',
+                label: 'Gaming cap',
+                value: '${contract.gamingLimitMinutes} min/day · '
+                    '${contract.gamingWeeklyLimitMinutes} min/week',
+              ),
+              RuleRow(
+                label: 'Short-video block',
+                value: contract.blockShortVideo ? 'On' : 'Off',
               ),
               RuleRow(
                 label: 'Notification blocking',
-                value:
-                    '${contract.notificationBlockedMinutes} min/day',
+                value: '${contract.notificationBlockedMinutes} min/day',
               ),
             ],
           ),
@@ -195,14 +328,18 @@ class TodayScreen extends StatelessWidget {
   }
 }
 
-class _AnchorRow extends StatelessWidget {
-  const _AnchorRow({
-    required this.anchor,
+class _ChecklistRow extends StatelessWidget {
+  const _ChecklistRow({
+    required this.timeLabel,
+    required this.label,
+    required this.note,
     required this.completed,
     required this.onComplete,
   });
 
-  final Anchor anchor;
+  final String timeLabel;
+  final String label;
+  final String note;
   final bool completed;
   final VoidCallback onComplete;
 
@@ -215,20 +352,19 @@ class _AnchorRow extends StatelessWidget {
         children: <Widget>[
           SizedBox(
             width: 64,
-            child: Text(anchor.timeLabel, style: AppType.time),
+            child: Text(timeLabel, style: AppType.time),
           ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  anchor.name,
+                  label,
                   style: completed
                       ? AppType.body.copyWith(color: AppColors.success)
                       : AppType.body,
                 ),
-                if (anchor.note.isNotEmpty)
-                  Text(anchor.note, style: AppType.caption),
+                if (note.isNotEmpty) Text(note, style: AppType.caption),
               ],
             ),
           ),
@@ -239,10 +375,7 @@ class _AnchorRow extends StatelessWidget {
               size: AppSpacing.xl,
             )
           else
-            TextButton(
-              onPressed: onComplete,
-              child: const Text('Done'),
-            ),
+            TextButton(onPressed: onComplete, child: const Text('Done')),
         ],
       ),
     );

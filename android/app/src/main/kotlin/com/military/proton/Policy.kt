@@ -5,91 +5,90 @@ import android.content.Intent
 import android.provider.Telephony
 import org.json.JSONObject
 import java.io.File
-import java.util.Calendar
 
 /**
- * Native enforcement projection of the signed contract.
+ * Native enforcement projection of the signed contract, v2.
  *
- * This shape is DERIVED in exactly one place — `nativePolicyProjection`
- * in Dart `lib/data/policy_adapter.dart` — and parsed here. The native
- * layer never authors policy; it only enforces the projection it is
- * given. Field mapping: docs/architecture.md.
+ * Derived in exactly one place — `nativePolicyProjection` in Dart
+ * `lib/data/policy_adapter.dart` — and parsed here. The native layer
+ * never authors policy; it only enforces the projection it is given.
  *
  * {
- *   "version": 3, "signed": true, "contractId": "...", "contractDay": 12,
- *   "anchorName": "Fajr", "contractStartEpochMs": 0, "contractEndEpochMs": 0,
- *   "strictness": 2,
- *   "blockedPackages": ["com.example.social"],
- *   "gamingPackages": [],
- *   "gamingDailyLimitMinutes": 30,
- *   "whitelistPackages": [],
- *   "blockWindows": [{"startMinute": 0, "endMinute": 0, "label": "All day"}],
- *   "notificationBlockWindows": [{"startMinute": 1320, "endMinute": 360}]
+ *   "signed": true, "contractId": "...", "contractDay": 12,
+ *   "anchorName": "Fajr", "contractEndEpochMs": 0,
+ *   "timezoneId": "Asia/Dhaka", "strictness": 2,
+ *   "blockedPackages": [], "gamingPackages": [], "whitelistPackages": [],
+ *   "blockWindows": [{"startMinute":0,"endMinute":0,"label":"All day"}],
+ *   "notificationBlockWindows": [{"startMinute":1320,"endMinute":360}],
+ *   "lockedWindows": [{"startMinute":300,"endMinute":360,
+ *                      "label":"Fajr","kind":"anchor"}],
+ *   "gamingDailyLimitMinutes": 30, "gamingWeeklyLimitMinutes": 150,
+ *   "blockShortVideo": true,
+ *   "emergencyContacts": [{"name":"...","phone":"+880..."}]
  * }
  *
- * Minutes are local minutes-of-day (0..1439), end exclusive. A window
- * whose start == end covers the full day (same convention as Dart
- * BlockWindow); end < start wraps past midnight. Blocked apps are
- * blocked all day, matching the backend APP_BLOCK rules, so blockWindows
- * is the single full-day window whenever any app is blocked.
- * notificationBlockWindows falls back to blockWindows when absent.
+ * lockedWindows are TODAY's anchor/deep-work windows; Dart recomputes
+ * and re-syncs daily (and on every launch). Minutes are minutes-of-day
+ * in the contract timezone. Missing v2 fields default safely so a v1
+ * projection still enforces its original rules.
  */
-data class BlockWindow(val startMinute: Int, val endMinute: Int, val label: String) {
-    fun contains(minuteOfDay: Int): Boolean =
-        if (startMinute == endMinute) true // full-day window
-        else if (startMinute < endMinute) minuteOfDay in startMinute until endMinute
-        else minuteOfDay >= startMinute || minuteOfDay < endMinute
-}
+data class EmergencyContact(val name: String, val phone: String)
 
 data class Policy(
-    val version: Int,
     val signed: Boolean,
     val contractId: String,
     val contractDay: Int,
     val anchorName: String,
     val contractEndEpochMs: Long,
+    val timezoneId: String,
     val strictness: Int,
     val blockedPackages: Set<String>,
     val gamingPackages: Set<String>,
-    val gamingDailyLimitMinutes: Int,
     val whitelistPackages: Set<String>,
     val blockWindows: List<BlockWindow>,
     val notificationBlockWindows: List<BlockWindow>,
+    val lockedWindows: List<LockedWindow>,
+    val gamingDailyLimitMinutes: Int,
+    val gamingWeeklyLimitMinutes: Int,
+    val blockShortVideo: Boolean,
+    val emergencyContacts: List<EmergencyContact>,
 ) {
-    /** True once day 90 has ended; enforcement stops even if the app is
-     *  never opened again. A missing end (0) never expires (fail closed
-     *  for legacy projections). */
     fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean =
         contractEndEpochMs > 0 && nowMs >= contractEndEpochMs
 
-    fun inBlockWindow(now: Calendar = Calendar.getInstance()): BlockWindow? =
-        blockWindows.firstOrNull { it.contains(minuteOfDay(now)) }
+    private fun nowMinute(): Int = minuteOfDay(contractCalendar(timezoneId))
 
-    fun inNotificationBlockWindow(now: Calendar = Calendar.getInstance()): Boolean =
-        notificationBlockWindows.any { it.contains(minuteOfDay(now)) }
+    fun inBlockWindow(): BlockWindow? =
+        blockWindows.firstOrNull { it.contains(nowMinute()) }
+
+    fun inNotificationBlockWindow(): Boolean =
+        notificationBlockWindows.any { it.contains(nowMinute()) }
+
+    /** Active anchor/deep-work locked window right now, if any. */
+    fun activeLockedWindow(): LockedWindow? =
+        lockedWindows.firstOrNull { it.contains(nowMinute()) }
 
     /**
-     * Whether blocking is actively enforced right now: a signed, unexpired
-     * policy AND (inside an app block window with apps to block, OR inside
-     * a notification block window, OR today's gaming cap is used up).
-     * This is the one definition behind the Dart `blockingActive` status.
+     * The one definition behind Dart `blockingActive`: signed, unexpired,
+     * and (locked window now, OR blocked apps in a block window, OR
+     * notification window, OR gaming cap used up).
      */
     fun blockingActive(context: Context): Boolean {
         if (!signed || isExpired()) return false
+        if (activeLockedWindow() != null) return true
         if (blockedPackages.isNotEmpty() && inBlockWindow() != null) return true
         if (inNotificationBlockWindow()) return true
-        return UsageStatsHelper.gamingLimitExceeded(context, this)
+        return UsageStatsHelper.gamingCaps(context, this).exceeded
     }
 
     companion object {
-        fun minuteOfDay(now: Calendar): Int =
-            now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-
         fun parse(json: String): Policy? = try {
             val root = JSONObject(json)
             fun strings(key: String): Set<String> {
                 val arr = root.optJSONArray(key) ?: return emptySet()
-                return (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }.toSet()
+                return (0 until arr.length())
+                    .mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
+                    .toSet()
             }
             fun windows(key: String): List<BlockWindow> {
                 val arr = root.optJSONArray(key) ?: return emptyList()
@@ -101,22 +100,52 @@ data class Policy(
                     else BlockWindow(start, end, o.optString("label"))
                 }
             }
+            fun locked(key: String): List<LockedWindow> {
+                val arr = root.optJSONArray(key) ?: return emptyList()
+                return (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val start = o.optInt("startMinute", -1)
+                    val end = o.optInt("endMinute", -1)
+                    if (start !in 0..1439 || end !in 0..1439) null
+                    else LockedWindow(
+                        start, end, o.optString("label"),
+                        o.optString("kind", "anchor"),
+                    )
+                }
+            }
+            fun contacts(key: String): List<EmergencyContact> {
+                val arr = root.optJSONArray(key) ?: return emptyList()
+                return (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val phone = o.optString("phone")
+                    if (phone.isBlank()) null
+                    else EmergencyContact(o.optString("name"), phone)
+                }.take(2)
+            }
             val block = windows("blockWindows")
             val notif = windows("notificationBlockWindows")
+            val daily = root.optInt("gamingDailyLimitMinutes", 0)
             Policy(
-                version = root.optInt("version", 0),
                 signed = root.optBoolean("signed", false),
                 contractId = root.optString("contractId"),
                 contractDay = root.optInt("contractDay", 0),
                 anchorName = root.optString("anchorName"),
                 contractEndEpochMs = root.optLong("contractEndEpochMs", 0L),
+                timezoneId = root.optString("timezoneId"),
                 strictness = root.optInt("strictness", 0),
                 blockedPackages = strings("blockedPackages"),
                 gamingPackages = strings("gamingPackages"),
-                gamingDailyLimitMinutes = root.optInt("gamingDailyLimitMinutes", 0),
                 whitelistPackages = strings("whitelistPackages"),
                 blockWindows = block,
                 notificationBlockWindows = if (notif.isEmpty()) block else notif,
+                lockedWindows = locked("lockedWindows"),
+                gamingDailyLimitMinutes = daily,
+                // v1 projections have no weekly cap: default to 7x daily
+                // so the weekly rule never loosens the daily one.
+                gamingWeeklyLimitMinutes =
+                    root.optInt("gamingWeeklyLimitMinutes", daily * 7),
+                blockShortVideo = root.optBoolean("blockShortVideo", false),
+                emergencyContacts = contacts("emergencyContacts"),
             )
         } catch (_: Exception) {
             null
@@ -125,88 +154,120 @@ data class Policy(
 }
 
 /**
- * Policy persistence: two app-private files, one writer (the platform
- * channel in MainActivity), shapes owned by the Dart adapter.
- *
- *  - `contract.json` — the full Dart contract JSON, returned by
- *    loadPolicy so the app restores the exact signed contract.
- *  - `policy.json` — the native enforcement projection the blocker
- *    services read directly, with no Flutter engine running.
- *
- * Plain files in filesDir (MODE_PRIVATE equivalent; no extra dependency
- * for EncryptedSharedPreferences). The native layer treats both as
- * read-only enforcement input: an unsigned document can never overwrite
- * a signed one, and a signed contract can never be cleared here.
+ * Policy persistence: two app-private files, AES-256-GCM encrypted with
+ * an Android Keystore key (see PolicyCrypto), atomic writes.
+ *  - `contract.json` — full Dart contract JSON (restart restore).
+ *  - `policy.json` — native enforcement projection services read with
+ *    no Flutter engine running.
+ * Legacy plaintext files are read as-is and migrated on next save.
+ * An unsigned document can never overwrite a signed one; a signed
+ * contract can never be cleared here. On decrypt failure the last
+ * good policy stays in memory for this process (fail closed).
  */
 object PolicyStore {
+    @Volatile
+    private var lastGood: Policy? = null
+
     private fun contractFile(context: Context) = File(context.filesDir, "contract.json")
     private fun policyFile(context: Context) = File(context.filesDir, "policy.json")
 
     private fun writeAtomically(target: File, content: String): Boolean {
         val tmp = File(target.parentFile, target.name + ".tmp")
-        tmp.writeText(content)
-        if (tmp.renameTo(target)) return true
-        // Some filesystems refuse rename-over; fall back to copy+delete.
         return try {
-            target.writeText(content)
-            tmp.delete()
-            true
+            tmp.writeText(content)
+            if (tmp.renameTo(target)) true
+            else {
+                target.writeText(content)
+                tmp.delete()
+                true
+            }
         } catch (_: Exception) {
             false
         }
     }
 
-    /**
-     * Stores the full contract + its native projection together.
-     * Refuses an unparseable projection (fail closed, keep the old one)
-     * and refuses to replace a signed policy with an unsigned draft.
-     */
-    fun save(context: Context, contractJson: String, nativeJson: String, signed: Boolean): Boolean {
+    private fun writeEncrypted(target: File, plaintext: String): Boolean {
+        val encrypted = PolicyCrypto.encrypt(plaintext) ?: return false
+        return writeAtomically(target, encrypted)
+    }
+
+    private fun readDecrypted(file: File): String? {
+        if (!file.exists()) return null
+        val raw = try {
+            file.readText()
+        } catch (_: Exception) {
+            return null
+        }
+        return PolicyCrypto.decrypt(raw)
+    }
+
+    fun save(
+        context: Context, contractJson: String, nativeJson: String, signed: Boolean,
+    ): Boolean {
         val parsed = Policy.parse(nativeJson) ?: return false
         if (parsed.signed != signed) return false
         val current = load(context)
         if (current != null && current.signed && !signed) return false
-        if (!writeAtomically(policyFile(context), nativeJson)) return false
-        return writeAtomically(contractFile(context), contractJson)
+        if (!writeEncrypted(policyFile(context), nativeJson)) return false
+        if (!writeEncrypted(contractFile(context), contractJson)) return false
+        lastGood = parsed
+        return true
     }
 
-    /** Stores only the native projection (blocker re-sync). Same guards. */
     fun saveNative(context: Context, nativeJson: String): Boolean {
         val parsed = Policy.parse(nativeJson) ?: return false
         val current = load(context)
         if (current != null && current.signed && !parsed.signed) return false
-        return writeAtomically(policyFile(context), nativeJson)
+        if (!writeEncrypted(policyFile(context), nativeJson)) return false
+        lastGood = parsed
+        return true
     }
 
-    /** Full Dart contract JSON for app restart restore, or null. */
-    fun loadJson(context: Context): String? =
-        contractFile(context).takeIf { it.exists() }?.readText()
+    fun loadJson(context: Context): String? = readDecrypted(contractFile(context))
 
-    /** Native enforcement projection, or null when none is stored. */
-    fun load(context: Context): Policy? =
-        policyFile(context).takeIf { it.exists() }?.readText()
-            ?.let { Policy.parse(it) }
+    fun load(context: Context): Policy? {
+        val parsed = readDecrypted(policyFile(context))?.let { Policy.parse(it) }
+        if (parsed != null) {
+            lastGood = parsed
+            return parsed
+        }
+        // Decrypt/parse failure with a file present: keep enforcing the
+        // last good policy in this process instead of dropping rules.
+        if (policyFile(context).exists()) return lastGood
+        return null
+    }
 
-    /** True when a signed policy is stored (Dart `policySynced`). */
     fun isSignedPolicyStored(context: Context): Boolean =
         load(context)?.signed == true
 
-    /** Only an unsigned draft may be cleared. A signed contract is never cleared here. */
     fun clearDraftOnly(context: Context): Boolean {
         val current = load(context)
         if (current != null && current.signed) return false
+        lastGood = null
         val contractDeleted = contractFile(context).delete() || !contractFile(context).exists()
         val policyDeleted = policyFile(context).delete() || !policyFile(context).exists()
         return contractDeleted && policyDeleted
     }
+    /** Encrypted named blob (session, day records) — same Keystore
+     *  AES-GCM store as the policy; one encryption path only. */
+    fun saveBlob(context: Context, name: String, json: String): Boolean =
+        writeEncrypted(File(context.filesDir, "$name.json"), json)
+
+    fun loadBlob(context: Context, name: String): String? =
+        readDecrypted(File(context.filesDir, "$name.json"))
+
+    fun deleteBlob(context: Context, name: String): Boolean {
+        val f = File(context.filesDir, "$name.json")
+        return f.delete() || !f.exists()
+    }
 }
 
 /**
- * Safety whitelist. Always wins over every block rule:
- * own app, the system dialer, emergency, system alarms/clock, default SMS app
- * (bank OTPs arrive there), plus any user whitelistPackages.
- * Emergency contacts are phone numbers, not packages, so they need no
- * package entry: calls to them go through the always-allowed dialer.
+ * Safety whitelist — always wins over every block rule:
+ * own app, system dialer, emergency, system alarms/clock, default SMS
+ * app (bank OTPs), system UI, user whitelistPackages. Emergency
+ * contacts are reached through the always-allowed dialer/messaging;
+ * there is no package to whitelist for a phone number.
  */
 object Whitelist {
     private val ALWAYS = setOf(

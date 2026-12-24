@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- canRetrieveWindowContent=true is required on some OEM builds to
+     receive window class/description signals used to detect short-video
+     surfaces (Reels/Shorts) inside hybrid apps. The service reads ONLY
+     package name, window class name and content description from events;
+     it never reads screen text or traverses node trees. This disclosure
+     is mirrored in the store compliance texts. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault"
-    android:canRetrieveWindowContent="false"
+    android:canRetrieveWindowContent="true"
     android:description="@string/accessibility_description"
-    android:notificationTimeout="100" />
+    android:notificationTimeout="250" />

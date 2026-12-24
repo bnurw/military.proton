@@ -11,7 +11,8 @@ import android.widget.TextView
 
 /**
  * Calm, low-dopamine block screen. Plain Android views, no Compose.
- * One action only: return home. No countdown games, no "unlock early".
+ * Actions: return home, or emergency call (dialer always whitelisted).
+ * No countdown games, no "unlock early".
  */
 class ShieldActivity : Activity() {
 
@@ -64,6 +65,19 @@ class ShieldActivity : Activity() {
             text = "Return"
             textSize = 16f
             setOnClickListener { goHome() }
+        })
+        // Emergency shortcut: dialer is always whitelisted.
+        root.addView(Button(this).apply {
+            text = "Emergency call"
+            textSize = 16f
+            setOnClickListener {
+                startActivity(
+                    Intent(Intent.ACTION_DIAL).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    }
+                )
+                finish()
+            }
         })
         setContentView(root)
     }

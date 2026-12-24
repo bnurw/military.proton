@@ -45,6 +45,77 @@ abstract final class PolicyMethod {
   /// Arguments: `{json: String}` where `json` is the native projection
   /// from `data/policy_adapter.dart`, not the full contract JSON.
   static const String syncPolicy = 'syncPolicy';
+
+  /// Open the system device-admin activation screen (uninstall guard).
+  static const String requestDeviceAdmin = 'requestDeviceAdmin';
+
+  /// Open battery-optimisation exemption settings.
+  static const String requestBatteryExemption = 'requestBatteryExemption';
+
+  /// One-shot device location: `{latitude: double, longitude: double}`
+  /// or null when unavailable / not permitted.
+  static const String getLocation = 'getLocation';
+
+  /// Per-app foreground usage:
+  /// `[{packageName, minutesToday, minutesWeek, isGaming}]`.
+  static const String getUsageBreakdown = 'getUsageBreakdown';
+
+  /// Native tamper events since last clear:
+  /// `[{kind, detectedAtEpochMs, detail}]`.
+  static const String getTamperEvents = 'getTamperEvents';
+
+  /// Clear native tamper events. Only called after the server accepted
+  /// them into `daily_logs.bypass_attempts`.
+  static const String clearTamperEvents = 'clearTamperEvents';
+
+  /// Open the phone dialer (emergency shortcut). Arguments:
+  /// `{phone: String?}`; null opens the dialer empty.
+  static const String openDialer = 'openDialer';
+
+  /// Persist the auth session JSON in native secure storage
+  /// (Keystore/Keychain-backed on the native side).
+  static const String saveSession = 'saveSession';
+
+  /// Load the persisted auth session JSON, or null.
+  static const String loadSession = 'loadSession';
+
+  /// Clear the persisted auth session (sign-out of the account only;
+  /// never touches the signed contract).
+  static const String clearSession = 'clearSession';
+
+  /// Persist day-record history JSON (encrypted native cache).
+  static const String saveDayRecords = 'saveDayRecords';
+
+  /// Load day-record history JSON, or null.
+  static const String loadDayRecords = 'loadDayRecords';
+}
+
+/// Bypass / tamper kinds, shared verbatim with the native layer and the
+/// backend `daily_logs.bypass_attempts` log. One list, one meaning.
+abstract final class BypassKind {
+  /// Device wall clock moved against server time.
+  static const String clockTamper = 'clock_tamper';
+
+  /// Device timezone changed against the locked contract timezone.
+  static const String timezoneChange = 'timezone_change';
+
+  /// A blocker permission/service was revoked.
+  static const String permissionRevoked = 'permission_revoked';
+
+  /// The app appears to have been force-stopped.
+  static const String forceStopSuspected = 'force_stop_suspected';
+
+  /// Contract restored after reinstall + login.
+  static const String reinstallRestore = 'reinstall_restore';
+
+  /// Every known kind, for validation of native payloads.
+  static const Set<String> all = <String>{
+    clockTamper,
+    timezoneChange,
+    permissionRevoked,
+    forceStopSuspected,
+    reinstallRestore,
+  };
 }
 
 /// Contracts API routes (Supabase Edge Functions), relative to
@@ -64,6 +135,9 @@ abstract final class ApiRoute {
 
   /// Signed server-time attestation (separate Edge Function).
   static const String serverTime = '/server-time';
+
+  /// Active contract + locked rules for reinstall restore (GET).
+  static const String activeContract = '/contracts/active';
 }
 
 /// Stable backend error code for a ratchet weakening rejection (HTTP 403).
@@ -94,6 +168,11 @@ abstract final class BuildConfig {
   /// time for every state-changing call regardless.
   static const String timeAttestationSecret =
       String.fromEnvironment('RATCHET90_TIME_ATTESTATION_SECRET');
+
+  /// Optional crash-report endpoint. Empty disables crash POSTs; the
+  /// structured audit log still records locally.
+  static const String crashReportUrl =
+      String.fromEnvironment('CRASH_REPORT_URL');
 
   /// Whether a backend is configured for this build.
   static bool get hasBackend => supabaseUrl.isNotEmpty;

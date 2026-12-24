@@ -69,3 +69,10 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Periodic re-arm / tamper sweep safety net (RearmWorker).
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
+    // Pure-JVM unit tests for enforcement logic (src/test).
+    testImplementation("junit:junit:4.13.2")
+}

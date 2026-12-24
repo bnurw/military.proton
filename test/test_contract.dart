@@ -16,6 +16,9 @@ DisciplineContract buildContract({
   DateTime? startDate,
   Set<String> blockedApps = const <String>{'com.example.game'},
   int gamingLimitMinutes = 30,
+  Set<String> gamingApps = const <String>{'com.example.racer'},
+  int? gamingWeeklyLimitMinutes,
+  bool blockShortVideo = false,
   List<BlockWindow>? notificationBlockWindows,
   List<DeepWorkBlock>? deepWorkBlocks,
   int strictness = 3,
@@ -37,6 +40,9 @@ DisciplineContract buildContract({
     startDate: startDate ?? DateTime.utc(2026, 12, 24),
     blockedApps: blockedApps,
     gamingLimitMinutes: gamingLimitMinutes,
+    gamingApps: gamingApps,
+    gamingWeeklyLimitMinutes: gamingWeeklyLimitMinutes,
+    blockShortVideo: blockShortVideo,
     notificationBlockWindows: notificationBlockWindows ??
         <BlockWindow>[
           BlockWindow(startMinute: 22 * 60, endMinute: 6 * 60, label: 'Night'),

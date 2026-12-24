@@ -45,7 +45,7 @@ snake_case (DB) ↔ Dart ↔ Kotlin field-name mapping.
   Android blocker (AccessibilityService, UsageStats, NotificationListener)
   and native Swift for iOS Screen Time (FamilyControls, ManagedSettings,
   DeviceActivity).
-- **Backend (Phase 1):** Supabase — Postgres schema (`users`, `contracts`,
+- **Backend (Phase 1 + 2):** Supabase — Postgres schema (`users`, `contracts`,
   canonical `locked_rules`, `daily_anchors`, `daily_logs`,
   `weekly_scorecards` view, hash-chained `contract_events`) with RLS
   deny-by-default and trigger-enforced one-way ratchet
@@ -57,7 +57,9 @@ snake_case (DB) ↔ Dart ↔ Kotlin field-name mapping.
   [supabase/README.md](supabase/README.md).
 - **Docs:** [architecture](docs/architecture.md) ·
   [threat model](docs/threat-model.md) ·
-  [store compliance](docs/store-compliance.md)
+  [store compliance](docs/store-compliance.md) ·
+  [privacy policy](docs/privacy-policy.md) · [terms](docs/terms.md) ·
+  [QA checklist](docs/qa-checklist.md) · [release](docs/release.md)
 
 ## Folder structure
 
@@ -72,7 +74,8 @@ ratchet-90/
     functions/          # contracts API, server-time attestation, anchor engine
     tests/              # SQL tests: every weakening attempt must fail
   spec/                 # anchor golden fixtures shared server + Dart client
-  docs/                 # architecture, OpenAPI, threat model, store compliance
+  docs/                 # architecture, OpenAPI, threat model, store compliance,
+                        # privacy/terms, QA checklist, release instructions
   .github/workflows/    # CI + release APK build
 ```
 
@@ -134,6 +137,24 @@ deno test supabase/functions/_shared/anchors.test.ts
 The SQL tests create a throwaway user and leave append-only rows behind by
 design — run them only against a disposable database, never production.
 
+## Phase 2 / 3 status
+
+Phase 2 (native enforcement): Android Accessibility/UsageStats/
+NotificationListener blocker with locked anchor+deep-work windows,
+Reels/Shorts interception, daily+weekly gaming caps, Device Admin
+uninstall guard, reboot recovery, tamper detection synced to
+`bypass_attempts`, reinstall restore from server. iOS FamilyControls
+bridge + extensions (entitlement-gated, see `ios/README.md`). Backend
+policy v2: `gaming_apps`, `gaming_weekly_limit_minutes`,
+`block_short_video`, five tamper kinds, restore payload — ratchet
+enforced in Postgres for all of them.
+
+Phase 3 (UI + release hardening): onboarding/contract-signing flow,
+Today command center, 90-day grid, gaming/scorecard analytics,
+increase-only locked settings, lock overlay, encrypted offline cache,
+privacy/terms texts, store declarations, QA checklist and release
+instructions (`docs/`).
+
 ## Status and honest limitations
 
 - **Android is the lead platform.** The full blocking promise (apps, gaming
@@ -150,7 +171,10 @@ design — run them only against a disposable database, never production.
   reinstall, and a broken streak stays broken.
 - **Device verification is pending** for the native blocker layers; code and
   SQL tests are not a substitute for testing on real phones across OEM
-  Android variants.
+  Android variants. Run `docs/qa-checklist.md` before store submission.
+- **Backend is not yet deployed** to a hosted Supabase project, and no
+  APK has been built yet — release builds happen only on the owner's
+  word (`docs/release.md`).
 - Anchor clock times (Fajr, sunrise, …) are recalculated daily from the
   locked rule — faith mode, method, location, offsets. The rule is frozen;
   the sun is not.

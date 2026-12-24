@@ -105,9 +105,10 @@ create table public.locked_rules (
   id                  uuid primary key default gen_random_uuid(),
   contract_id         uuid not null references public.contracts (id) on delete cascade,
   rule_type           text not null check (rule_type in
-                        ('APP_BLOCK','NOTIF_BLOCK','DEEP_WORK','GAMING_CAP')),
+                        ('APP_BLOCK','NOTIF_BLOCK','DEEP_WORK','GAMING_CAP',
+                         'GAMING_APP','SHORT_VIDEO_BLOCK')),
   target_identifier   text not null check (char_length(btrim(target_identifier)) between 1 and 200),
-  daily_limit_minutes int check (daily_limit_minutes between 0 and 1440),
+  daily_limit_minutes int check (daily_limit_minutes between 0 and 10080), -- weekly GAMING_CAP row holds minutes/week
   window_start_anchor text check (window_start_anchor ~
                         '^(minute:[0-9]{1,4}|clock:[0-9]{2}:[0-9]{2}|[a-z][a-z0-9_]*([+-][0-9]{1,3})?)$'),
   window_end_anchor   text check (window_end_anchor ~
@@ -120,7 +121,7 @@ create table public.locked_rules (
   check (rule_type <> 'DEEP_WORK' or window_start_anchor is not null)
 );
 comment on table public.locked_rules is
-  'CANONICAL rules. One row per blocked app / notification window / deep-work block / gaming cap. Tighten-only while the contract is ACTIVE.';
+  'CANONICAL rules. One row per blocked app / notification window / deep-work block / gaming cap (gaming:daily + gaming:weekly rows) / gaming app (GAMING_APP) / short-video block (SHORT_VIDEO_BLOCK, presence = on). Tighten-only while the contract is ACTIVE.';
 create unique index locked_rules_identity_idx on public.locked_rules
   (contract_id, rule_type, target_identifier,
    coalesce(window_start_anchor, ''), coalesce(window_end_anchor, ''));
@@ -374,6 +375,31 @@ begin
   if (p_policy ->> 'gaming_limit_minutes')::int not between 0 and 1440 then
     raise exception 'INVALID_POLICY: gaming_limit_minutes must be 0..1440' using errcode = '22023';
   end if;
+  -- Phase 2 policy additions (v2 projection). Optional on the wire for
+  -- older clients; canonical defaults are [] / 10080 / false.
+  if p_policy ? 'gaming_apps' then
+    if jsonb_typeof(p_policy -> 'gaming_apps') is distinct from 'array' then
+      raise exception 'INVALID_POLICY: gaming_apps must be an array' using errcode = '22023';
+    end if;
+    select array_agg(value) into v_apps
+      from jsonb_array_elements_text(p_policy -> 'gaming_apps');
+    if exists (select 1 from unnest(coalesce(v_apps, '{}')) a where btrim(a) = '') then
+      raise exception 'INVALID_POLICY: gaming_apps entries must be non-empty' using errcode = '22023';
+    end if;
+    if (select count(*) from (select distinct unnest(coalesce(v_apps, '{}'))) d)
+         <> coalesce(array_length(v_apps, 1), 0) then
+      raise exception 'INVALID_POLICY: gaming_apps must not contain duplicates' using errcode = '22023';
+    end if;
+  end if;
+  if p_policy ? 'gaming_weekly_limit_minutes'
+     and (p_policy ->> 'gaming_weekly_limit_minutes')::int not between 0 and 10080 then
+    raise exception 'INVALID_POLICY: gaming_weekly_limit_minutes must be 0..10080'
+      using errcode = '22023';
+  end if;
+  if p_policy ? 'block_short_video'
+     and jsonb_typeof(p_policy -> 'block_short_video') is distinct from 'boolean' then
+    raise exception 'INVALID_POLICY: block_short_video must be a boolean' using errcode = '22023';
+  end if;
 exception when invalid_text_representation or null_value_not_allowed then
   raise exception 'INVALID_POLICY: numeric policy fields must be integers' using errcode = '22023';
 end;
@@ -414,6 +440,14 @@ as $$
              order by b ->> 'label')
         from jsonb_array_elements(p_policy -> 'deep_work_blocks') b), '[]'::jsonb),
     'gaming_limit_minutes', (p_policy ->> 'gaming_limit_minutes')::int,
+    'gaming_apps', coalesce((
+      select jsonb_agg(app order by app)
+        from jsonb_array_elements_text(
+          coalesce(p_policy -> 'gaming_apps', '[]'::jsonb)) app), '[]'::jsonb),
+    'gaming_weekly_limit_minutes',
+      coalesce((p_policy ->> 'gaming_weekly_limit_minutes')::int, 10080),
+    'block_short_video',
+      coalesce((p_policy ->> 'block_short_video')::boolean, false),
     'strictness', (p_policy ->> 'strictness')::int,
     'anchor_offsets', p_locked_config -> 'anchor_offsets',
     'emergency_contacts', p_locked_config -> 'emergency_contacts',
@@ -462,7 +496,19 @@ as $$
        where contract_id = p_contract_id and rule_type = 'DEEP_WORK'), '[]'::jsonb),
     'gaming_limit_minutes', coalesce((
       select min(daily_limit_minutes) from public.locked_rules
-       where contract_id = p_contract_id and rule_type = 'GAMING_CAP'), 1440),
+       where contract_id = p_contract_id and rule_type = 'GAMING_CAP'
+         and target_identifier in ('gaming:all', 'gaming:daily')), 1440),
+    'gaming_apps', coalesce((
+      select jsonb_agg(app order by app) from (
+        select distinct target_identifier as app from public.locked_rules
+         where contract_id = p_contract_id and rule_type = 'GAMING_APP') d), '[]'::jsonb),
+    'gaming_weekly_limit_minutes', coalesce((
+      select min(daily_limit_minutes) from public.locked_rules
+       where contract_id = p_contract_id and rule_type = 'GAMING_CAP'
+         and target_identifier = 'gaming:weekly'), 10080),
+    'block_short_video', exists (
+      select 1 from public.locked_rules
+       where contract_id = p_contract_id and rule_type = 'SHORT_VIDEO_BLOCK'),
     'strictness', (select strictness from public.contracts where id = p_contract_id),
     'anchor_offsets', (select locked_config -> 'anchor_offsets'
                          from public.contracts where id = p_contract_id),
@@ -554,6 +600,24 @@ begin
 
   if (p_new ->> 'gaming_limit_minutes')::int > (p_old ->> 'gaming_limit_minutes')::int then
     raise exception 'CONTRACT_LOCKED_NO_WEAKENING: gaming limit cannot increase'
+      using errcode = 'P0001';
+  end if;
+  if exists (
+    select 1 from jsonb_array_elements_text(
+             coalesce(p_old -> 'gaming_apps', '[]'::jsonb)) old_app
+    where not (coalesce(p_new -> 'gaming_apps', '[]'::jsonb) @> to_jsonb(old_app))
+  ) then
+    raise exception 'CONTRACT_LOCKED_NO_WEAKENING: a gaming app cannot be removed during the contract'
+      using errcode = 'P0001';
+  end if;
+  if coalesce((p_new ->> 'gaming_weekly_limit_minutes')::int, 10080)
+       > coalesce((p_old ->> 'gaming_weekly_limit_minutes')::int, 10080) then
+    raise exception 'CONTRACT_LOCKED_NO_WEAKENING: weekly gaming limit cannot increase'
+      using errcode = 'P0001';
+  end if;
+  if coalesce((p_old ->> 'block_short_video')::boolean, false)
+     and not coalesce((p_new ->> 'block_short_video')::boolean, false) then
+    raise exception 'CONTRACT_LOCKED_NO_WEAKENING: short-video blocking cannot be turned off during the contract'
       using errcode = 'P0001';
   end if;
   if (p_new ->> 'strictness')::int < (p_old ->> 'strictness')::int then
@@ -677,8 +741,28 @@ begin
     return old;
   end if;
 
-  if new.rule_type = 'GAMING_CAP' and new.target_identifier <> 'gaming:all' then
-    raise exception 'INVALID_POLICY: GAMING_CAP target must be gaming:all' using errcode = '22023';
+  if new.rule_type = 'GAMING_CAP'
+     and new.target_identifier not in ('gaming:all', 'gaming:daily', 'gaming:weekly') then
+    raise exception 'INVALID_POLICY: GAMING_CAP target must be gaming:daily or gaming:weekly'
+      using errcode = '22023';
+  end if;
+  if new.rule_type = 'GAMING_CAP' and new.target_identifier = 'gaming:weekly'
+     and new.daily_limit_minutes not between 0 and 10080 then
+    raise exception 'INVALID_POLICY: weekly gaming limit must be 0..10080' using errcode = '22023';
+  end if;
+  if new.rule_type = 'GAMING_CAP' and new.target_identifier <> 'gaming:weekly'
+     and new.daily_limit_minutes not between 0 and 1440 then
+    raise exception 'INVALID_POLICY: daily gaming limit must be 0..1440' using errcode = '22023';
+  end if;
+  if new.rule_type = 'SHORT_VIDEO_BLOCK'
+     and new.target_identifier <> 'short_video:all' then
+    raise exception 'INVALID_POLICY: SHORT_VIDEO_BLOCK target must be short_video:all'
+      using errcode = '22023';
+  end if;
+  if new.rule_type in ('GAMING_CAP', 'GAMING_APP', 'SHORT_VIDEO_BLOCK')
+     and new.window_start_anchor is not null then
+    raise exception 'INVALID_POLICY: gaming/short-video rules do not take windows'
+      using errcode = '22023';
   end if;
   if new.window_start_anchor like 'minute:%'
      and public.ratchet90_ref_minute(new.window_start_anchor) not between 0 and 1439 then
@@ -701,7 +785,9 @@ begin
   end if;
   if tg_op = 'UPDATE' and (new.contract_id is distinct from old.contract_id
      or new.rule_type is distinct from old.rule_type
-     or new.created_at_utc is distinct from old.created_at_utc) then
+     or new.created_at_utc is distinct from old.created_at_utc
+     or (old.rule_type in ('GAMING_CAP', 'SHORT_VIDEO_BLOCK')
+         and new.target_identifier is distinct from old.target_identifier)) then
     raise exception 'CONTRACT_LOCKED_NO_WEAKENING: rule identity cannot change'
       using errcode = 'P0001';
   end if;
@@ -745,6 +831,14 @@ begin
            and (w ->> 'start_minute')::int = public.ratchet90_ref_minute(old.window_start_anchor)
            and (w ->> 'end_minute')::int = public.ratchet90_ref_minute(old.window_end_anchor))),
         '[]'::jsonb));
+    elsif old.rule_type = 'GAMING_APP' then
+      v_candidate := jsonb_set(v_candidate, '{gaming_apps}', coalesce((
+        select jsonb_agg(a order by a)
+          from jsonb_array_elements_text(
+                 coalesce(v_candidate -> 'gaming_apps', '[]'::jsonb)) a
+         where a <> old.target_identifier), '[]'::jsonb));
+    elsif old.rule_type = 'SHORT_VIDEO_BLOCK' then
+      v_candidate := jsonb_set(v_candidate, '{block_short_video}', 'false'::jsonb);
     elsif old.rule_type = 'DEEP_WORK' then
       v_candidate := jsonb_set(v_candidate, '{deep_work_blocks}', coalesce((
         select jsonb_agg(b) from jsonb_array_elements(v_candidate -> 'deep_work_blocks') b
@@ -772,8 +866,22 @@ begin
     v_candidate := jsonb_set(v_candidate, '{notification_windows}',
       (v_candidate -> 'notification_windows') || v_entry);
   elsif new.rule_type = 'GAMING_CAP' then
-    v_candidate := jsonb_set(v_candidate, '{gaming_limit_minutes}',
-      to_jsonb(new.daily_limit_minutes));
+    if new.target_identifier = 'gaming:weekly' then
+      v_candidate := jsonb_set(v_candidate, '{gaming_weekly_limit_minutes}',
+        to_jsonb(new.daily_limit_minutes));
+    else
+      v_candidate := jsonb_set(v_candidate, '{gaming_limit_minutes}',
+        to_jsonb(new.daily_limit_minutes));
+    end if;
+  elsif new.rule_type = 'GAMING_APP' then
+    if not (coalesce(v_candidate -> 'gaming_apps', '[]'::jsonb)
+              @> to_jsonb(new.target_identifier)) then
+      v_candidate := jsonb_set(v_candidate, '{gaming_apps}',
+        coalesce(v_candidate -> 'gaming_apps', '[]'::jsonb)
+          || to_jsonb(new.target_identifier));
+    end if;
+  elsif new.rule_type = 'SHORT_VIDEO_BLOCK' then
+    v_candidate := jsonb_set(v_candidate, '{block_short_video}', 'true'::jsonb);
   elsif new.rule_type = 'DEEP_WORK' then
     v_entry := jsonb_build_object('label', new.target_identifier,
       'window_start_anchor', new.window_start_anchor,
@@ -1103,8 +1211,20 @@ begin
     from jsonb_array_elements(p_policy -> 'deep_work_blocks') b;
   insert into public.locked_rules
     (contract_id, rule_type, target_identifier, daily_limit_minutes)
-  values (v_contract.id, 'GAMING_CAP', 'gaming:all',
+  values (v_contract.id, 'GAMING_CAP', 'gaming:daily',
           (p_policy ->> 'gaming_limit_minutes')::int);
+  insert into public.locked_rules
+    (contract_id, rule_type, target_identifier, daily_limit_minutes)
+  values (v_contract.id, 'GAMING_CAP', 'gaming:weekly',
+          coalesce((p_policy ->> 'gaming_weekly_limit_minutes')::int, 10080));
+  insert into public.locked_rules (contract_id, rule_type, target_identifier)
+  select v_contract.id, 'GAMING_APP', app
+    from jsonb_array_elements_text(
+      coalesce(p_policy -> 'gaming_apps', '[]'::jsonb)) app;
+  if coalesce((p_policy ->> 'block_short_video')::boolean, false) then
+    insert into public.locked_rules (contract_id, rule_type, target_identifier)
+    values (v_contract.id, 'SHORT_VIDEO_BLOCK', 'short_video:all');
+  end if;
 
   update public.contracts
      set agreement_hash = public.ratchet90_agreement_hash(v_contract.id)
@@ -1141,6 +1261,9 @@ begin
     'id', v_contract.id, 'user_id', v_contract.user_id,
     'status', v_contract.status, 'faith_mode', v_contract.faith_mode,
     'goal', v_contract.goal, 'timezone', v_contract.timezone,
+    'timezone_offset_minutes',
+      (extract(epoch from ((now() at time zone v_contract.timezone)
+        - (now() at time zone 'UTC'))) / 60)::int,
     'lat', v_contract.lat, 'lng', v_contract.lng,
     'start_date_utc', v_contract.start_date_utc,
     'end_date_utc', v_contract.end_date_utc,
@@ -1148,6 +1271,17 @@ begin
     'agreement_hash', v_contract.agreement_hash,
     'strictness', v_contract.strictness, 'version', v_contract.version,
     'locked_config', v_contract.locked_config,
+    -- Reinstall restore: everything the client needs to reconstruct the
+    -- signed contract and re-arm native blockers after login, with the
+    -- server clock as the only time authority.
+    'restore', jsonb_build_object(
+      'projection_version', 2,
+      'server_time_utc', to_char(now() at time zone 'UTC',
+                                 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+      'contract_day', least(90, greatest(1,
+        ((now() at time zone v_contract.timezone)::date
+         - (v_contract.start_date_utc at time zone v_contract.timezone)::date) + 1)),
+      'is_active', v_contract.status = 'ACTIVE' and now() < v_contract.end_date_utc),
     'policy', public.ratchet90_policy_projection(v_contract.id),
     'locked_rules', coalesce((
       select jsonb_agg(jsonb_build_object(
@@ -1253,11 +1387,38 @@ begin
             'minute:' || (v_window ->> 'end_minute'))
     on conflict do nothing;
   end loop;
+  for v_app in select jsonb_array_elements_text(
+                 coalesce(v_new -> 'gaming_apps', '[]'::jsonb)) loop
+    insert into public.locked_rules (contract_id, rule_type, target_identifier)
+    values (p_contract_id, 'GAMING_APP', v_app)
+    on conflict do nothing;
+  end loop;
   if (v_new ->> 'gaming_limit_minutes')::int
        < (v_old ->> 'gaming_limit_minutes')::int then
     update public.locked_rules
        set daily_limit_minutes = (v_new ->> 'gaming_limit_minutes')::int
-     where contract_id = p_contract_id and rule_type = 'GAMING_CAP';
+     where contract_id = p_contract_id and rule_type = 'GAMING_CAP'
+       and target_identifier in ('gaming:all', 'gaming:daily');
+  end if;
+  if coalesce((v_new ->> 'gaming_weekly_limit_minutes')::int, 10080)
+       < coalesce((v_old ->> 'gaming_weekly_limit_minutes')::int, 10080) then
+    update public.locked_rules
+       set daily_limit_minutes =
+             (v_new ->> 'gaming_weekly_limit_minutes')::int
+     where contract_id = p_contract_id and rule_type = 'GAMING_CAP'
+       and target_identifier = 'gaming:weekly';
+    if not found then
+      insert into public.locked_rules
+        (contract_id, rule_type, target_identifier, daily_limit_minutes)
+      values (p_contract_id, 'GAMING_CAP', 'gaming:weekly',
+              (v_new ->> 'gaming_weekly_limit_minutes')::int);
+    end if;
+  end if;
+  if coalesce((v_new ->> 'block_short_video')::boolean, false)
+     and not coalesce((v_old ->> 'block_short_video')::boolean, false) then
+    insert into public.locked_rules (contract_id, rule_type, target_identifier)
+    values (p_contract_id, 'SHORT_VIDEO_BLOCK', 'short_video:all')
+    on conflict do nothing;
   end if;
   if (v_new ->> 'strictness')::int > v_contract.strictness then
     update public.contracts set strictness = (v_new ->> 'strictness')::int
@@ -1310,13 +1471,26 @@ begin
   end if;
 
   if p_rule_type = 'GAMING_CAP' then
-    -- Tightening the cap updates the single gaming rule (trigger-checked).
-    update public.locked_rules set daily_limit_minutes = p_daily_limit_minutes
-     where contract_id = p_contract_id and rule_type = 'GAMING_CAP';
-    if not found then
-      insert into public.locked_rules
-        (contract_id, rule_type, target_identifier, daily_limit_minutes)
-      values (p_contract_id, 'GAMING_CAP', 'gaming:all', p_daily_limit_minutes);
+    -- Tightening a cap updates its row (trigger-checked). 'gaming:all' is
+    -- the legacy alias of the daily cap; 'gaming:weekly' is the weekly cap.
+    if p_target_identifier = 'gaming:weekly' then
+      update public.locked_rules set daily_limit_minutes = p_daily_limit_minutes
+       where contract_id = p_contract_id and rule_type = 'GAMING_CAP'
+         and target_identifier = 'gaming:weekly';
+      if not found then
+        insert into public.locked_rules
+          (contract_id, rule_type, target_identifier, daily_limit_minutes)
+        values (p_contract_id, 'GAMING_CAP', 'gaming:weekly', p_daily_limit_minutes);
+      end if;
+    else
+      update public.locked_rules set daily_limit_minutes = p_daily_limit_minutes
+       where contract_id = p_contract_id and rule_type = 'GAMING_CAP'
+         and target_identifier in ('gaming:all', 'gaming:daily');
+      if not found then
+        insert into public.locked_rules
+          (contract_id, rule_type, target_identifier, daily_limit_minutes)
+        values (p_contract_id, 'GAMING_CAP', 'gaming:daily', p_daily_limit_minutes);
+      end if;
     end if;
   else
     insert into public.locked_rules
@@ -1460,8 +1634,11 @@ begin
 end;
 $$;
 
--- Anti-cheat: client detected wall-clock drift vs the signed server-time
--- attestation and reports it. Server-dated; the counter only increases.
+-- Anti-cheat / tamper log: the client reports a detected tamper kind
+-- (clock/timezone spoofing, permission revocation, suspected force-stop,
+-- reinstall restore). Server-dated; the counter only increases. The kind
+-- is validated against the closed enum; 'clock_drift' is the legacy alias
+-- of 'clock_tamper'.
 create or replace function public.log_bypass_attempt(
   p_contract_id uuid,
   p_reason text default 'clock_drift',
@@ -1475,7 +1652,14 @@ declare
   v_contract public.contracts%rowtype;
   v_today date;
   v_attempts int;
+  v_kind text := case coalesce(p_reason, 'clock_tamper')
+                   when 'clock_drift' then 'clock_tamper'
+                   else p_reason end;
 begin
+  if v_kind not in ('clock_tamper', 'timezone_change', 'permission_revoked',
+                    'force_stop_suspected', 'reinstall_restore') then
+    raise exception 'INVALID_BYPASS_KIND: %', v_kind using errcode = '22023';
+  end if;
   select * into v_contract from public.contracts
    where id = p_contract_id and user_id = auth.uid() for update;
   if not found then
@@ -1488,10 +1672,10 @@ begin
   do update set bypass_attempts = public.daily_logs.bypass_attempts + 1
   returning bypass_attempts into v_attempts;
   perform public.ratchet90_append_event(p_contract_id, 'bypass_logged',
-    jsonb_build_object('reason', left(coalesce(p_reason, 'clock_drift'), 80),
+    jsonb_build_object('kind', v_kind,
                        'client_drift_seconds', p_client_drift_seconds,
                        'date_local', v_today, 'bypass_attempts', v_attempts));
-  return jsonb_build_object('date_local', v_today,
+  return jsonb_build_object('date_local', v_today, 'kind', v_kind,
                             'bypass_attempts', v_attempts);
 end;
 $$;

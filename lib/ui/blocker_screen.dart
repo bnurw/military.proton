@@ -1,15 +1,14 @@
-/// Blocker status: native permissions, policy sync, and the safety
-/// whitelist. Permission requests open system settings; the app never
-/// grants itself anything.
+/// Blocker status: native permissions (shared [PermissionSetup]),
+/// policy sync, enforced rules, and the safety whitelist.
 library;
 
 import 'package:flutter/material.dart';
 
 import '../data/contract_store.dart';
 import '../domain/contract.dart';
-import '../foundation/constants.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
+import 'permission_setup.dart';
 
 /// Native blocker status and permission controls.
 class BlockerScreen extends StatefulWidget {
@@ -51,7 +50,6 @@ class _BlockerScreenState extends State<BlockerScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Returning from system settings: permissions may have changed.
     if (state == AppLifecycleState.resumed) {
       _refresh();
     }
@@ -75,14 +73,17 @@ class _BlockerScreenState extends State<BlockerScreen>
     }
   }
 
-  Future<void> _run(Future<void> Function() action, String doneMessage) async {
+  Future<void> _sync() async {
     setState(() => _busy = true);
     try {
-      await action();
+      await widget.platform.syncPolicy(widget.contract);
       if (!mounted) {
         return;
       }
-      showAppMessage(context, doneMessage);
+      showAppMessage(
+        context,
+        'Policy version ${widget.contract.version} synced.',
+      );
     } on ContractStoreException catch (error) {
       if (!mounted) {
         return;
@@ -113,6 +114,8 @@ class _BlockerScreenState extends State<BlockerScreen>
   Widget build(BuildContext context) {
     final BlockerStatus? status = _status;
     final DisciplineContract contract = widget.contract;
+    final List<String> revoked =
+        status?.revokedCorePermissions ?? const <String>[];
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       children: <Widget>[
@@ -123,11 +126,19 @@ class _BlockerScreenState extends State<BlockerScreen>
           'app is closed.',
           style: AppType.bodySecondary,
         ),
+        if (revoked.isNotEmpty) ...<Widget>[
+          const SizedBox(height: AppSpacing.lg),
+          ErrorBanner(
+            'Permission revoked: ${revoked.join(', ')}. Your contract '
+            'is still signed and the 90 days keep running — re-enable '
+            'below to restore enforcement. The revocation is logged.',
+          ),
+        ],
         if (_error != null) ...<Widget>[
           const SizedBox(height: AppSpacing.lg),
           ErrorBanner(_error!),
         ],
-        const SectionHeader('Permissions'),
+        const SectionHeader('Enforcement state'),
         AppCard(
           child: Column(
             children: <Widget>[
@@ -138,74 +149,26 @@ class _BlockerScreenState extends State<BlockerScreen>
                 )
               else ...<Widget>[
                 _statusRow(
-                  'Accessibility blocker service',
-                  status.accessibilityEnabled,
+                  'Policy synced to native layer',
+                  status.policySynced,
                 ),
-                _statusRow(
-                  'Notification access',
-                  status.notificationAccessEnabled,
-                ),
-                _statusRow('Usage access', status.usageAccessEnabled),
-                _statusRow('Overlay permission', status.overlayEnabled),
+                _statusRow('Blocking active now', status.blockingActive),
                 _statusRow('Exact alarms', status.exactAlarmEnabled),
                 _statusRow(
                   'Notifications permission',
                   status.notificationsEnabled,
                 ),
-                _statusRow('Policy synced to native layer', status.policySynced),
-                _statusRow('Blocking active now', status.blockingActive),
               ],
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.md),
-        SecondaryButton(
-          label: 'Enable accessibility blocker',
-          onPressed: _busy
-              ? null
-              : () => _run(
-                    widget.platform.requestAccessibility,
-                    'Opening accessibility settings.',
-                  ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        SecondaryButton(
-          label: 'Grant notification access',
-          onPressed: _busy
-              ? null
-              : () => _run(
-                    widget.platform.requestNotificationAccess,
-                    'Opening notification access settings.',
-                  ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        SecondaryButton(
-          label: 'Grant usage access',
-          onPressed: _busy
-              ? null
-              : () => _run(
-                    widget.platform.requestUsageAccess,
-                    'Opening usage access settings.',
-                  ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        SecondaryButton(
-          label: 'Grant overlay permission',
-          onPressed: _busy
-              ? null
-              : () => _run(
-                    widget.platform.requestOverlay,
-                    'Opening overlay settings.',
-                  ),
-        ),
+        const SectionHeader('Permissions'),
+        PermissionSetup(platform: widget.platform),
         const SizedBox(height: AppSpacing.md),
         PrimaryButton(
           label: 'Sync policy to blocker',
           busy: _busy,
-          onPressed: () => _run(
-            () => widget.platform.syncPolicy(contract),
-            'Policy version ${contract.version} synced.',
-          ),
+          onPressed: _sync,
         ),
         const SectionHeader('Enforced rules'),
         AppCard(
@@ -216,8 +179,17 @@ class _BlockerScreenState extends State<BlockerScreen>
                 value: '${contract.blockedApps.length}',
               ),
               RuleRow(
-                label: 'Gaming limit',
-                value: '${contract.gamingLimitMinutes} min/day',
+                label: 'Gaming apps',
+                value: '${contract.gamingApps.length}',
+              ),
+              RuleRow(
+                label: 'Gaming caps',
+                value: '${contract.gamingLimitMinutes} min/day · '
+                    '${contract.gamingWeeklyLimitMinutes} min/week',
+              ),
+              RuleRow(
+                label: 'Short-video block',
+                value: contract.blockShortVideo ? 'On' : 'Off',
               ),
               for (final BlockWindow window
                   in contract.notificationBlockWindows)
@@ -229,10 +201,6 @@ class _BlockerScreenState extends State<BlockerScreen>
                 ),
             ],
           ),
-        ),
-        const SectionHeader('Safety whitelist'),
-        const AppCard(
-          child: Text(whitelistSummary, style: AppType.body),
         ),
         const SizedBox(height: AppSpacing.huge),
       ],

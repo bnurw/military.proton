@@ -3,13 +3,21 @@ import FamilyControls
 import ManagedSettings
 import Foundation
 
-/// Applies/removes ManagedSettings shields at the contract's block-window
-/// boundaries. The main app registers one DeviceActivity schedule per window
-/// (activity names `block-<n>`) and stores the user's FamilyActivitySelection
-/// tokens in the App Group; this extension only toggles the shield store.
+/// Applies/removes ManagedSettings shields at the contract's boundaries.
+///
+/// The main app (`MilitaryProtonBridge.syncPolicy`) registers:
+/// - one daily DeviceActivity schedule per locked window
+///   (`locked-<kind>-<label>-<startMinute>`): anchor + deep-work windows;
+/// - `gaming-daily` / `gaming-weekly` schedules with usage-threshold
+///   events at the signed daily/weekly gaming caps.
+/// The user's FamilyActivitySelection tokens (blocked + gaming) live in
+/// the App Group; this extension only toggles the shield store.
 ///
 /// Note: shielded application/category tokens are opaque by Apple design —
-/// the app never learns which apps the user picked, only that they are shielded.
+/// the app never learns which apps the user picked, only that they shield.
+/// Weekly gaming: DeviceActivity thresholds are schedule-scoped, so the
+/// weekly cap is a Monday-start weekly schedule with a threshold event;
+/// granularity and reset timing are Apple's, documented in ios/README.md.
 class DeviceActivityMonitorExtension: DeviceActivityMonitor {
 
     private let store = ManagedSettingsStore(named: .init("militaryproton"))
@@ -17,15 +25,20 @@ class DeviceActivityMonitorExtension: DeviceActivityMonitor {
     override func intervalDidStart(for activity: DeviceActivityName) {
         super.intervalDidStart(for: activity)
         guard MilitaryProtonPolicy.load()?.isEnforcing == true else { return }
-        applyShield()
+        if activity.rawValue.hasPrefix("locked-") {
+            applyShield(selectionKey: MilitaryProtonPolicy.blockedSelectionKey)
+        }
     }
 
     override func intervalDidEnd(for activity: DeviceActivityName) {
         super.intervalDidEnd(for: activity)
-        // Window ended: lift this window's shield. The contract itself,
-        // its windows and its limits are unchanged — only the clock moved.
-        store.shield.applications = nil
-        store.shield.applicationCategories = nil
+        // A window ended. Lift only when no other locked window is active
+        // right now; the contract itself never changes — only the clock.
+        guard activity.rawValue.hasPrefix("locked-") else { return }
+        if MilitaryProtonPolicy.load()?.activeLockedWindow() == nil {
+            store.shield.applications = nil
+            store.shield.applicationCategories = nil
+        }
     }
 
     override func eventDidReachThreshold(
@@ -33,14 +46,15 @@ class DeviceActivityMonitorExtension: DeviceActivityMonitor {
         activity: DeviceActivityName
     ) {
         super.eventDidReachThreshold(event, activity: activity)
-        // Gaming limit reached for today.
+        // Daily or weekly gaming cap reached: shield gaming selection for
+        // the remainder of the schedule interval (day / week).
         guard MilitaryProtonPolicy.load()?.isEnforcing == true else { return }
-        applyShield()
+        applyShield(selectionKey: MilitaryProtonPolicy.gamingSelectionKey)
     }
 
-    private func applyShield() {
+    private func applyShield(selectionKey: String) {
         guard let defaults = UserDefaults(suiteName: MilitaryProtonPolicy.appGroup),
-              let data = defaults.data(forKey: "family_activity_selection"),
+              let data = defaults.data(forKey: selectionKey),
               let selection = try? PropertyListDecoder().decode(
                   FamilyActivitySelection.self, from: data)
         else { return }
@@ -48,4 +62,3 @@ class DeviceActivityMonitorExtension: DeviceActivityMonitor {
         store.shield.applicationCategories = .specific(selection.categoryTokens)
     }
 }
-

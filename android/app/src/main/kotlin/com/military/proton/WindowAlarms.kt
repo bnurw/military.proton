@@ -9,11 +9,10 @@ import android.os.Build
 import java.util.Calendar
 
 /**
- * Exact alarms at every block-window boundary. Their job is to wake the
- * enforcement layer at window start/end (re-sync + shield if a blocked app
- * is already foreground is handled by the accessibility service on the next
- * window event) and to re-arm the following boundary. No WorkManager:
- * AlarmManager is enough and needs no extra dependency.
+ * Exact alarms at every block/locked-window boundary. Their job is to
+ * wake the enforcement layer at window start/end and re-arm the next
+ * boundary. RearmWorker (WorkManager) is the periodic safety net;
+ * AlarmManager gives exact boundary timing.
  */
 object WindowAlarmScheduler {
 
@@ -22,7 +21,8 @@ object WindowAlarmScheduler {
         if (!policy.signed || policy.isExpired()) return
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val boundaries = (policy.blockWindows + policy.notificationBlockWindows)
-            .flatMap { listOf(it.startMinute, it.endMinute) }
+            .flatMap { listOf(it.startMinute, it.endMinute) } +
+            policy.lockedWindows.flatMap { listOf(it.startMinute, it.endMinute) }
             .distinct()
         boundaries.forEachIndexed { index, minute ->
             val triggerAt = nextOccurrence(minute)
@@ -75,7 +75,11 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         when (intent?.action) {
             Intent.ACTION_BOOT_COMPLETED,
-            Intent.ACTION_MY_PACKAGE_REPLACED -> WindowAlarmScheduler.reschedule(context)
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                TamperQueue.checkForceStop(context)
+                WindowAlarmScheduler.reschedule(context)
+                RearmWorker.schedule(context)
+            }
         }
     }
 }

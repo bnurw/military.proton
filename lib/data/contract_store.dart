@@ -27,8 +27,10 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import '../domain/analytics.dart';
 import '../domain/contract.dart';
 import '../domain/ratchet.dart';
+import '../domain/streak.dart';
 import '../domain/time_guard.dart';
 import '../foundation/constants.dart';
 import 'policy_adapter.dart';
@@ -128,6 +130,88 @@ class ContractStore {
     await _invoke<void>(PolicyMethod.clearDraftOnly);
   }
 
+  String? _sessionFallback;
+  List<DayRecord> _dayRecordsFallback = const <DayRecord>[];
+
+  /// Persists the auth session JSON via native secure storage
+  /// (Keystore/Keychain). Falls back to memory when the native method
+  /// is not implemented yet — the session then dies with the process,
+  /// which is safe, never insecure.
+  Future<void> saveSession(String sessionJson) async {
+    _sessionFallback = sessionJson;
+    try {
+      await _invoke<void>(
+        PolicyMethod.saveSession,
+        <String, Object?>{'json': sessionJson},
+      );
+    } on ContractStoreException {
+      // In-memory fallback already kept above.
+      return;
+    }
+  }
+
+  /// Loads the persisted auth session JSON, or null.
+  Future<String?> loadSession() async {
+    try {
+      final String? stored =
+          await _invoke<String>(PolicyMethod.loadSession);
+      return stored ?? _sessionFallback;
+    } on ContractStoreException {
+      return _sessionFallback;
+    }
+  }
+
+  /// Clears the auth session (account sign-out only; the signed
+  /// contract and its enforcement are untouched).
+  Future<void> clearSession() async {
+    _sessionFallback = null;
+    try {
+      await _invoke<void>(PolicyMethod.clearSession);
+    } on ContractStoreException {
+      return;
+    }
+  }
+
+  /// Persists day-record history (encrypted native cache).
+  Future<void> saveDayRecords(List<DayRecord> records) async {
+    _dayRecordsFallback = List<DayRecord>.unmodifiable(records);
+    try {
+      await _invoke<void>(
+        PolicyMethod.saveDayRecords,
+        <String, Object?>{
+          'json': jsonEncode(
+            records.map((DayRecord record) => record.toJson()).toList(),
+          ),
+        },
+      );
+    } on ContractStoreException {
+      return;
+    }
+  }
+
+  /// Loads day-record history; empty when none is stored yet.
+  Future<List<DayRecord>> loadDayRecords() async {
+    try {
+      final String? stored =
+          await _invoke<String>(PolicyMethod.loadDayRecords);
+      if (stored == null || stored.isEmpty) {
+        return _dayRecordsFallback;
+      }
+      final Object? decoded = jsonDecode(stored);
+      if (decoded is List<Object?>) {
+        return <DayRecord>[
+          for (final Object? raw in decoded)
+            if (raw is Map<String, Object?>) DayRecord.fromJson(raw),
+        ];
+      }
+      return _dayRecordsFallback;
+    } on ContractStoreException {
+      return _dayRecordsFallback;
+    } on FormatException {
+      return _dayRecordsFallback;
+    }
+  }
+
   Future<T?> _invoke<T>(String method, [Map<String, Object?>? arguments]) async {
     try {
       return await _channel.invokeMethod<T>(method, arguments);
@@ -157,6 +241,8 @@ class BlockerStatus {
     this.overlayEnabled = false,
     this.exactAlarmEnabled = false,
     this.notificationsEnabled = false,
+    this.deviceAdminEnabled = false,
+    this.batteryExempt = false,
   });
 
   /// Decodes the map returned by the native `getStatus` method.
@@ -172,6 +258,8 @@ class BlockerStatus {
       overlayEnabled: read('overlay'),
       exactAlarmEnabled: read('exactAlarm'),
       notificationsEnabled: read('notifications'),
+      deviceAdminEnabled: read('deviceAdmin'),
+      batteryExempt: read('batteryExempt'),
     );
   }
 
@@ -199,11 +287,27 @@ class BlockerStatus {
   /// Whether the app may post notifications.
   final bool notificationsEnabled;
 
+  /// Whether device-admin (uninstall guard) is active.
+  final bool deviceAdminEnabled;
+
+  /// Whether the app is exempt from battery optimisation.
+  final bool batteryExempt;
+
   /// Whether every permission the blocker needs is granted.
   bool get allPermissionsGranted {
     return accessibilityEnabled &&
         notificationAccessEnabled &&
         usageAccessEnabled;
+  }
+
+  /// Core enforcement permissions that are currently revoked — the
+  /// tamper banner names these so the user can re-enable them.
+  List<String> get revokedCorePermissions {
+    return <String>[
+      if (!accessibilityEnabled) 'Accessibility blocker',
+      if (!notificationAccessEnabled) 'Notification access',
+      if (!usageAccessEnabled) 'Usage access',
+    ];
   }
 
   @override
@@ -250,6 +354,94 @@ class BlockerPlatform {
   /// Opens system overlay (draw-over-apps) settings.
   Future<void> requestOverlay() {
     return _invoke<void>(PolicyMethod.requestOverlay);
+  }
+
+  /// Opens device-admin activation (uninstall guard setup).
+  Future<void> requestDeviceAdmin() {
+    return _invoke<void>(PolicyMethod.requestDeviceAdmin);
+  }
+
+  /// Opens battery-optimisation exemption settings.
+  Future<void> requestBatteryExemption() {
+    return _invoke<void>(PolicyMethod.requestBatteryExemption);
+  }
+
+  /// One-shot device location, or null when unavailable/not permitted.
+  /// Used only during onboarding, before location is locked.
+  Future<({double latitude, double longitude})?> getLocation() async {
+    try {
+      final Map<Object?, Object?>? result =
+          await _invoke<Map<Object?, Object?>>(PolicyMethod.getLocation);
+      final Object? latitude = result?['latitude'];
+      final Object? longitude = result?['longitude'];
+      if (latitude is num && longitude is num) {
+        return (
+          latitude: latitude.toDouble(),
+          longitude: longitude.toDouble(),
+        );
+      }
+      return null;
+    } on ContractStoreException {
+      return null;
+    }
+  }
+
+  /// Per-app foreground usage from the native layer. Empty when usage
+  /// access is not granted (the UI shows an honest empty state).
+  Future<List<UsageEntry>> getUsageBreakdown() async {
+    try {
+      final List<Object?>? result =
+          await _invoke<List<Object?>>(PolicyMethod.getUsageBreakdown);
+      if (result == null) {
+        return const <UsageEntry>[];
+      }
+      return <UsageEntry>[
+        for (final Object? raw in result)
+          if (raw is Map<Object?, Object?>) UsageEntry.fromMap(raw),
+      ];
+    } on ContractStoreException {
+      return const <UsageEntry>[];
+    }
+  }
+
+  /// Native tamper events queued while the engine was dead.
+  Future<List<TamperEvent>> getTamperEvents() async {
+    try {
+      final List<Object?>? result =
+          await _invoke<List<Object?>>(PolicyMethod.getTamperEvents);
+      if (result == null) {
+        return const <TamperEvent>[];
+      }
+      return <TamperEvent>[
+        for (final Object? raw in result)
+          if (raw is Map<Object?, Object?>) TamperEvent.fromMap(raw),
+      ];
+    } on ContractStoreException {
+      return const <TamperEvent>[];
+    }
+  }
+
+  /// Clears native tamper events. Call ONLY after the server accepted
+  /// them; clearing earlier would destroy the audit trail.
+  Future<void> clearTamperEvents() async {
+    try {
+      await _invoke<void>(PolicyMethod.clearTamperEvents);
+    } on ContractStoreException {
+      return;
+    }
+  }
+
+  /// Opens the phone dialer (emergency shortcut). Graceful when the
+  /// native method is not implemented yet.
+  Future<void> openDialer([String? phone]) async {
+    try {
+      await _invoke<void>(
+        PolicyMethod.openDialer,
+        <String, Object?>{'phone': phone},
+      );
+    } on ContractStoreException {
+      return;
+    }
   }
 
   /// Pushes the native projection of the signed [contract] to the
@@ -358,7 +550,7 @@ class SupabaseRpcClient {
 
   final String _baseUrl;
   final String _anonKey;
-  final String _accessToken;
+  String _accessToken;
   final HttpClient Function() _httpClientFactory;
 
   /// Per-request timeout.
@@ -369,6 +561,115 @@ class SupabaseRpcClient {
 
   /// Whether a backend URL and key are configured.
   bool get isConfigured => _baseUrl.isNotEmpty && _anonKey.isNotEmpty;
+
+  /// Whether a user access token is present (logged in).
+  bool get hasSession => _accessToken.isNotEmpty;
+
+  /// Adopts a session access token (after login / restore).
+  void adoptAccessToken(String token) {
+    _accessToken = token;
+  }
+
+  /// Email + password login against Supabase Auth
+  /// (`POST /auth/v1/token?grant_type=password`). Returns the session
+  /// JSON to persist via [ContractStore.saveSession]; the access token
+  /// is adopted immediately. Throws [SupabaseException] on failure —
+  /// there is no offline login, by design.
+  Future<String> login(String email, String password) async {
+    if (!isConfigured) {
+      throw const SupabaseException(
+        'Backend is not configured for this build '
+        '(SUPABASE_URL / SUPABASE_ANON_KEY missing).',
+      );
+    }
+    final Uri uri = Uri.parse(
+      '$_baseUrl/auth/v1/token?grant_type=password',
+    );
+    final HttpClient client = _httpClientFactory();
+    try {
+      final HttpClientRequest request =
+          await client.postUrl(uri).timeout(requestTimeout);
+      request.headers.contentType = ContentType.json;
+      request.headers.set('apikey', _anonKey);
+      request.write(
+        jsonEncode(<String, Object?>{
+          'email': email.trim(),
+          'password': password,
+        }),
+      );
+      final HttpClientResponse response =
+          await request.close().timeout(requestTimeout);
+      final String responseBody =
+          await response.transform(utf8.decoder).join().timeout(
+                requestTimeout,
+              );
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final (String? code, String? message) = _extractError(responseBody);
+        throw SupabaseException(
+          message ?? 'Login failed with HTTP ${response.statusCode}.',
+          statusCode: response.statusCode,
+          code: code,
+        );
+      }
+      final Object? decoded = jsonDecode(responseBody);
+      final Object? token = switch (decoded) {
+        final Map<Object?, Object?> map => map['access_token'],
+        _ => null,
+      };
+      if (token is! String || token.isEmpty) {
+        throw const SupabaseException(
+          'Login response did not include an access token.',
+        );
+      }
+      _accessToken = token;
+      return responseBody;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Restores a session persisted earlier: adopts its access token.
+  /// Returns false when the stored JSON carries no usable token.
+  bool restoreSession(String sessionJson) {
+    try {
+      final Object? decoded = jsonDecode(sessionJson);
+      final Object? token = switch (decoded) {
+        final Map<Object?, Object?> map => map['access_token'],
+        _ => null,
+      };
+      if (token is String && token.isNotEmpty) {
+        _accessToken = token;
+        return true;
+      }
+      return false;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  /// Pulls the active contract + locked rules for reinstall restore
+  /// (`GET /contracts/active`) and rebuilds the one contract model via
+  /// the adapter's reverse mapping. Returns null when the account has
+  /// no active contract.
+  Future<DisciplineContract?> fetchActiveContract() async {
+    final Object? result = await _get(ApiRoute.activeContract);
+    if (result == null) {
+      return null;
+    }
+    if (result is Map<Object?, Object?>) {
+      final Map<String, Object?> payload = result.map(
+        (Object? key, Object? value) =>
+            MapEntry<String, Object?>('$key', value),
+      );
+      if (payload['contract'] == null && payload['id'] == null) {
+        return null;
+      }
+      return contractFromBackendPayload(payload);
+    }
+    throw SupabaseException(
+      'Unexpected active-contract response: $result',
+    );
+  }
 
   /// Tightenings waiting for connectivity, oldest first.
   List<QueuedTightening> get pendingTightenings {
@@ -579,6 +880,50 @@ class SupabaseRpcClient {
         throw SupabaseException(
           message ??
               'POST $route failed with HTTP ${response.statusCode}.',
+          statusCode: response.statusCode,
+          code: code,
+        );
+      }
+      if (responseBody.trim().isEmpty) {
+        return null;
+      }
+      return jsonDecode(responseBody) as Object?;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// GETs an Edge Function [route] and decodes the JSON response.
+  Future<Object?> _get(String route) async {
+    if (!isConfigured) {
+      throw const SupabaseException(
+        'Backend is not configured for this build '
+        '(SUPABASE_URL / SUPABASE_ANON_KEY missing).',
+      );
+    }
+    final Uri uri = Uri.parse('$_baseUrl/functions/v1$route');
+    final HttpClient client = _httpClientFactory();
+    try {
+      final HttpClientRequest request =
+          await client.getUrl(uri).timeout(requestTimeout);
+      request.headers.set('apikey', _anonKey);
+      final String bearer =
+          _accessToken.isNotEmpty ? _accessToken : _anonKey;
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearer');
+      final HttpClientResponse response =
+          await request.close().timeout(requestTimeout);
+      final String responseBody =
+          await response.transform(utf8.decoder).join().timeout(
+                requestTimeout,
+              );
+      if (response.statusCode == 404) {
+        return null;
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final (String? code, String? message) = _extractError(responseBody);
+        throw SupabaseException(
+          message ??
+              'GET $route failed with HTTP ${response.statusCode}.',
           statusCode: response.statusCode,
           code: code,
         );

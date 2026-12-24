@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Military Proton API
-  version: 1.0.0
+  version: 2.0.0
   description: |
     Multi-faith 90-day military routine / dopamine detox / deep work /
     gaming+notification blocker. One-way ratchet contract: after signing,
@@ -45,9 +45,10 @@ paths:
     post:
       summary: Tighten the policy (increase-only)
       description: |
-        Add blocked apps, widen notification windows, lower the gaming
-        limit or raise strictness. Deep-work blocks, anchor offsets,
-        emergency contacts and whitelist are locked and must match.
+        Add blocked/gaming apps, widen notification windows, lower the
+        daily/weekly gaming limits, turn short-video blocking on
+        (false -> true only) or raise strictness. Deep-work blocks,
+        anchor offsets, emergency contacts and whitelist are locked.
       operationId: tightenContract
       requestBody:
         required: true
@@ -89,11 +90,11 @@ paths:
                 contract_id: { type: string, format: uuid }
                 rule_type:
                   type: string
-                  enum: [APP_BLOCK, NOTIF_BLOCK, DEEP_WORK, GAMING_CAP]
+                  enum: [APP_BLOCK, NOTIF_BLOCK, DEEP_WORK, GAMING_CAP, GAMING_APP, SHORT_VIDEO_BLOCK]
                 target_identifier:
                   type: string
-                  description: Package name, 'notifications:all', deep-work label, or 'gaming:all'
-                daily_limit_minutes: { type: [integer, 'null'], minimum: 0, maximum: 1440 }
+                  description: Package name, 'notifications:all', deep-work label, 'gaming:daily'/'gaming:weekly' (GAMING_CAP), gaming package (GAMING_APP), or 'short_video:all'
+                daily_limit_minutes: { type: [integer, 'null'], minimum: 0, maximum: 10080, description: 'GAMING_CAP gaming:weekly holds minutes/week (0..10080); gaming:daily 0..1440' }
                 window_start_anchor:
                   type: [string, 'null']
                   description: "'minute:1320', 'clock:22:00', 'fajr+45', 'sunrise-10'"
@@ -115,7 +116,13 @@ paths:
         '422': { $ref: '#/components/responses/InvalidPolicy' }
   /contracts/contract:
     get:
-      summary: Get a contract (or the active contract)
+      summary: Get a contract (or the active contract) — reinstall restore
+      description: |
+        Returns everything needed to reconstruct the signed contract and
+        re-arm native blockers after reinstall + login: identity (faith,
+        goal, timezone, lat/lng, dates, strictness), locked_config,
+        locked_rules, the v2 policy projection and a `restore` block
+        (projection_version, server_time_utc, contract_day, is_active).
       operationId: getContract
       parameters:
         - name: contract_id
@@ -212,11 +219,13 @@ paths:
         '422': { $ref: '#/components/responses/InvalidPolicy' }
   /contracts/bypass-attempt:
     post:
-      summary: Report a detected bypass attempt (e.g. clock drift)
+      summary: Report a detected tamper / bypass attempt
       description: |
-        The client compares the device wall clock against the signed
-        server-time attestation; on drift it reports here. Server-dated;
-        daily_logs.bypass_attempts only ever increases.
+        Closed kind enum: clock_tamper, timezone_change,
+        permission_revoked, force_stop_suspected, reinstall_restore
+        ('clock_drift' accepted as the legacy alias of clock_tamper).
+        Server-dated; daily_logs.bypass_attempts only ever increases.
+        Queued offline on the client and flushed on reconnect.
       operationId: logBypassAttempt
       requestBody:
         required: true
@@ -227,7 +236,10 @@ paths:
               required: [contract_id]
               properties:
                 contract_id: { type: string, format: uuid }
-                reason: { type: string, example: clock_drift, maxLength: 80 }
+                kind:
+                  type: string
+                  enum: [clock_tamper, timezone_change, permission_revoked, force_stop_suspected, reinstall_restore]
+                reason: { type: string, description: 'Legacy alias field; clock_drift maps to clock_tamper', maxLength: 80 }
                 client_drift_seconds: { type: [integer, 'null'] }
       responses:
         '200':
@@ -238,8 +250,10 @@ paths:
                 type: object
                 properties:
                   date_local: { type: string, format: date }
+                  kind: { type: string }
                   bypass_attempts: { type: integer }
         '404': { $ref: '#/components/responses/ContractNotFound' }
+        '422': { $ref: '#/components/responses/InvalidPolicy' }
   /contracts/metrics:
     post:
       summary: Record today's deep-work / gaming minutes
@@ -486,6 +500,19 @@ components:
               daily_limit_minutes: { type: [integer, 'null'], minimum: 0, maximum: 1440 }
         strictness: { type: integer, minimum: 1, maximum: 5 }
         gaming_limit_minutes: { type: integer, minimum: 0, maximum: 1440 }
+        gaming_apps:
+          type: array
+          description: Packages counted against the gaming caps; superset-only after signing
+          items: { type: string }
+          example: [com.example.game, com.example.racer]
+        gaming_weekly_limit_minutes:
+          type: integer
+          minimum: 0
+          maximum: 10080
+          description: Weekly gaming cap (minutes/week); may only fall
+        block_short_video:
+          type: boolean
+          description: Short-video (Reels/Shorts) interception; false -> true only, never off again
     LockedConfig:
       type: object
       description: Immutable signed configuration; defaults filled at signing, never editable after
@@ -518,7 +545,7 @@ components:
       type: object
       properties:
         id: { type: string, format: uuid }
-        rule_type: { type: string, enum: [APP_BLOCK, NOTIF_BLOCK, DEEP_WORK, GAMING_CAP] }
+        rule_type: { type: string, enum: [APP_BLOCK, NOTIF_BLOCK, DEEP_WORK, GAMING_CAP, GAMING_APP, SHORT_VIDEO_BLOCK] }
         target_identifier: { type: string }
         daily_limit_minutes: { type: [integer, 'null'] }
         window_start_anchor: { type: [string, 'null'] }
@@ -546,8 +573,16 @@ components:
         strictness: { type: integer, minimum: 1, maximum: 5 }
         version: { type: integer, minimum: 1 }
         locked_config: { $ref: '#/components/schemas/LockedConfig' }
+        restore:
+          description: Reinstall-restore metadata (projection v2)
+          type: object
+          properties:
+            projection_version: { type: integer, enum: [2] }
+            server_time_utc: { type: string, format: date-time }
+            contract_day: { type: integer, minimum: 1, maximum: 90 }
+            is_active: { type: boolean }
         policy:
-          description: Derived projection of locked_rules (never stored)
+          description: Derived v2 projection of locked_rules (never stored); includes gaming_apps, gaming_weekly_limit_minutes, block_short_video
           type: object
         locked_rules:
           type: array

@@ -1,44 +1,86 @@
-/// Onboarding: choose faith mode, set the goal and initial rules, review
-/// the agreement, and sign it by typing the signing phrase.
+/// Onboarding & digital contract signing, in four steps:
 ///
-/// Everything chosen here becomes locked at signing. This screen is the
-/// only place in the app where rules can be freely edited — after
-/// signing, the contract screen offers tighten-only actions.
+/// 1. Faith/spiritual mode + location detection.
+/// 2. 90-day goal + initial non-negotiable blocklist (social/short-form
+///    presets, notification windows, gaming daily/weekly caps).
+/// 3. Binding agreement: exact locked rules, the increase-only warning,
+///    checkbox + typed signature.
+/// 4. Guided OS permission setup (contract already signed).
+///
+/// Everything chosen in steps 1–3 becomes locked at signing. This is
+/// the only place rules can be freely edited.
 library;
 
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../data/contract_store.dart';
 import '../domain/anchors.dart';
 import '../domain/contract.dart';
 import '../foundation/constants.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
+import 'login_screen.dart';
+import 'permission_setup.dart';
 
-/// Callback invoked with the fully built contract when the user signs.
+/// Callback invoked with the built contract when the user signs.
 /// Returns an error message to display, or null on success.
 typedef SignCallback = Future<String?> Function(DisciplineContract contract);
+
+/// Social / short-form preset packages offered in Step 2. Defined once.
+const Map<String, String> socialPresetApps = <String, String>{
+  'Facebook': 'com.facebook.katana',
+  'Instagram': 'com.instagram.android',
+  'TikTok': 'com.zhiliaoapp.musically',
+  'YouTube': 'com.google.android.youtube',
+  'X (Twitter)': 'com.twitter.android',
+  'Snapchat': 'com.snapchat.android',
+  'Reddit': 'com.reddit.frontpage',
+};
 
 /// The onboarding + signing flow.
 class OnboardingScreen extends StatefulWidget {
   /// Creates the onboarding screen.
-  const OnboardingScreen({required this.onSign, super.key});
+  const OnboardingScreen({
+    required this.onSign,
+    required this.platform,
+    required this.backend,
+    required this.onRestore,
+    required this.onFinished,
+    super.key,
+  });
 
   /// Signing handler owned by the app root (backend + persistence).
   final SignCallback onSign;
+
+  /// Native bridge (location detection, permission setup).
+  final BlockerPlatform platform;
+
+  /// Backend client for the restore/login entry.
+  final SupabaseRpcClient backend;
+
+  /// Restore handler for reinstall login.
+  final RestoreCallback onRestore;
+
+  /// Called after Step 4 (or its explicit-warning skip).
+  final VoidCallback onFinished;
 
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
 class _OnboardingScreenState extends State<OnboardingScreen> {
+  int _step = 1;
   FaithMode _faithMode = FaithMode.islam;
   int _strictness = 3;
   bool _seasonalObservance = false;
   IslamicCalculationMethod _islamicMethod = IslamicCalculationMethod.mwl;
   bool _hanafiAsr = false;
   int _gamingLimitMinutes = 30;
+  int _gamingWeeklyLimitMinutes = 120;
+  bool _blockShortVideo = true;
+  final Set<String> _presetApps = <String>{};
   final List<BlockWindow> _notificationWindows = <BlockWindow>[
     BlockWindow(startMinute: 22 * 60, endMinute: 6 * 60, label: 'Night'),
   ];
@@ -47,10 +89,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final List<DeepWorkBlock> _deepWorkBlocks = <DeepWorkBlock>[];
   bool _agreementAccepted = false;
   bool _signing = false;
+  bool _locating = false;
   String? _error;
+  String? _locationNote;
 
   final TextEditingController _goalController = TextEditingController();
-  final TextEditingController _blockedAppsController = TextEditingController();
+  final TextEditingController _blockedAppsController =
+      TextEditingController();
+  final TextEditingController _gamingAppsController = TextEditingController();
   final TextEditingController _contactOneController = TextEditingController();
   final TextEditingController _contactTwoController = TextEditingController();
   final TextEditingController _timezoneController =
@@ -67,6 +113,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   void dispose() {
     _goalController.dispose();
     _blockedAppsController.dispose();
+    _gamingAppsController.dispose();
     _contactOneController.dispose();
     _contactTwoController.dispose();
     _timezoneController.dispose();
@@ -77,13 +124,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.dispose();
   }
 
-  Set<String> get _blockedApps {
-    return _blockedAppsController.text
+  Set<String> _parseApps(String text) {
+    return text
         .split(RegExp(r'[\n,]'))
         .map((String app) => app.trim().toLowerCase())
         .where((String app) => app.isNotEmpty)
         .toSet();
   }
+
+  Set<String> get _blockedApps {
+    return <String>{..._presetApps, ..._parseApps(_blockedAppsController.text)};
+  }
+
+  Set<String> get _gamingApps => _parseApps(_gamingAppsController.text);
 
   List<String> get _emergencyContacts {
     return <String>[
@@ -101,10 +154,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ).join();
     }
 
-    // UUID v4 layout.
     return '${hex(4)}-${hex(2)}-4${hex(2).substring(1)}-'
-        '${(8 + random.nextInt(4)).toRadixString(16)}${hex(2).substring(1)}-'
-        '${hex(6)}';
+        '${(8 + random.nextInt(4)).toRadixString(16)}'
+        '${hex(2).substring(1)}-${hex(6)}';
   }
 
   DisciplineContract? _buildContract(List<String> errors) {
@@ -142,6 +194,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         startDate: DateTime.utc(now.year, now.month, now.day),
         blockedApps: _blockedApps,
         gamingLimitMinutes: _gamingLimitMinutes,
+        gamingApps: _gamingApps,
+        gamingWeeklyLimitMinutes: _gamingWeeklyLimitMinutes,
+        blockShortVideo: _blockShortVideo,
         notificationBlockWindows: _notificationWindows,
         deepWorkBlocks: _deepWorkBlocks,
         strictness: _strictness,
@@ -158,6 +213,30 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       errors.add('${error.message}');
       return null;
     }
+  }
+
+  Future<void> _detectLocation() async {
+    setState(() {
+      _locating = true;
+      _locationNote = null;
+    });
+    final ({double latitude, double longitude})? location =
+        await widget.platform.getLocation();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _locating = false;
+      if (location == null) {
+        _locationNote = 'Location unavailable or not permitted. '
+            'Enter latitude/longitude manually — they lock at signing.';
+      } else {
+        _latitudeController.text = location.latitude.toStringAsFixed(4);
+        _longitudeController.text = location.longitude.toStringAsFixed(4);
+        _locationNote = 'Location detected. It locks at signing so '
+            'anchor times cannot be shifted later.';
+      }
+    });
   }
 
   Future<void> _sign() async {
@@ -184,317 +263,535 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     setState(() {
       _signing = false;
       _error = failure;
+      if (failure == null) {
+        _step = 4;
+      }
+    });
+  }
+
+  void _next() {
+    final List<String> errors = <String>[];
+    if (_step == 2) {
+      _buildContract(errors);
+    }
+    if (errors.isNotEmpty) {
+      setState(() => _error = errors.join('\n'));
+      return;
+    }
+    setState(() {
+      _error = null;
+      _step = _step < 3 ? _step + 1 : _step;
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final List<String> previewErrors = <String>[];
-    final DisciplineContract? preview = _buildContract(previewErrors);
-    final AnchorSchedule? previewSchedule = preview == null
-        ? null
-        : scheduleFor(preview, DateTime.now());
-
     return Scaffold(
       appBar: AppBar(title: const Text(appName)),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.lg),
         children: <Widget>[
-          const Text('90 days. One direction.', style: AppType.title),
+          Text('Step $_step of 4', style: AppType.sectionHeader),
           const SizedBox(height: AppSpacing.sm),
-          const Text(
-            'Choose your anchors and your restrictions now. Once you '
-            'sign, rules can only become stricter — never weaker — '
-            'until the 90 days end.',
-            style: AppType.bodySecondary,
+          LinearProgressIndicator(
+            value: _step / 4,
+            minHeight: 4,
+            backgroundColor: AppColors.surfaceRaised,
+            color: AppColors.accent,
           ),
-          const SectionHeader('Faith / spiritual mode'),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: <Widget>[
-              for (final FaithMode mode in FaithMode.values)
-                ChoiceChip(
-                  label: Text(mode.label),
-                  selected: _faithMode == mode,
-                  onSelected: (bool selected) {
-                    if (selected) {
-                      setState(() => _faithMode = mode);
-                    }
-                  },
-                ),
-            ],
-          ),
-          if (_faithMode == FaithMode.islam) ...<Widget>[
-            const SectionHeader('Calculation method (locked)'),
-            Wrap(
-              spacing: AppSpacing.sm,
-              children: <Widget>[
-                for (final IslamicCalculationMethod method
-                    in IslamicCalculationMethod.values)
-                  ChoiceChip(
-                    label: Text(method.label),
-                    selected: _islamicMethod == method,
-                    onSelected: (bool selected) {
-                      if (selected) {
-                        setState(() => _islamicMethod = method);
-                      }
-                    },
-                  ),
-              ],
-            ),
-            ToggleRow(
-              label: 'Hanafi Asr (shadow factor 2)',
-              subtitle: 'Off = majority Asr (shadow factor 1). '
-                  'Locked after signing.',
-              value: _hanafiAsr,
-              onChanged: (bool value) {
-                setState(() => _hanafiAsr = value);
-              },
-            ),
+          const SizedBox(height: AppSpacing.lg),
+          if (_step == 1) ..._stepOne(),
+          if (_step == 2) ..._stepTwo(),
+          if (_step == 3) ..._stepThree(),
+          if (_step == 4) ..._stepFour(),
+          if (_error != null) ...<Widget>[
+            const SizedBox(height: AppSpacing.md),
+            ErrorBanner(_error!),
           ],
-          ToggleRow(
-            label: _faithMode.seasonalLabel,
-            subtitle: 'Can be switched on later. Never off.',
-            value: _seasonalObservance,
-            onChanged: (bool value) {
-              setState(() => _seasonalObservance = value);
-            },
-          ),
-          const SectionHeader('Your 90-day goal'),
-          AppTextField(
-            controller: _goalController,
-            label: 'Goal',
-            hint: 'e.g. Pray on time, study 4 hours daily, no games',
-            maxLines: 2,
-          ),
-          const SectionHeader('Blocked apps'),
-          AppTextField(
-            controller: _blockedAppsController,
-            label: 'Package names, one per line',
-            hint: 'com.example.game\ncom.example.social',
-            helperText:
-                'More can be added after signing. None can be removed.',
-            maxLines: 4,
-          ),
-          const SectionHeader('Gaming limit'),
-          RuleRow(
-            label: 'Maximum gaming per day',
-            value: '$_gamingLimitMinutes min',
-          ),
-          Slider(
-            value: _gamingLimitMinutes.toDouble(),
-            max: 240,
-            divisions: 48,
-            label: '$_gamingLimitMinutes min',
-            onChanged: (double value) {
-              setState(() => _gamingLimitMinutes = value.round());
-            },
-          ),
-          const SectionHeader('Notification block windows'),
-          for (int i = 0; i < _notificationWindows.length; i++)
-            AppCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  WindowPickerRow(
-                    window: _notificationWindows[i],
-                    onChanged: (BlockWindow window) {
-                      setState(() => _notificationWindows[i] = window);
-                    },
-                  ),
-                  TextButton(
-                    onPressed: () {
-                      setState(() => _notificationWindows.removeAt(i));
-                    },
-                    child: const Text('Remove window (before signing only)'),
-                  ),
-                ],
-              ),
-            ),
-          const SizedBox(height: AppSpacing.md),
-          SecondaryButton(
-            label: 'Add notification window',
-            onPressed: () {
-              setState(() {
-                _notificationWindows.add(
-                  BlockWindow(
-                    startMinute: 13 * 60,
-                    endMinute: 15 * 60,
-                    label: 'Focus',
-                  ),
-                );
-              });
-            },
-          ),
-          const SectionHeader('Deep work blocks'),
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                TimePickerRow(
-                  label: 'Starts at',
-                  minuteOfDay: _deepWorkStartMinute,
-                  onChanged: (int minute) {
-                    setState(() => _deepWorkStartMinute = minute);
-                  },
-                ),
-                RuleRow(
-                  label: 'Duration',
-                  value: '$_deepWorkDurationMinutes min',
-                ),
-                Slider(
-                  value: _deepWorkDurationMinutes.toDouble(),
-                  min: 30,
-                  max: 480,
-                  divisions: 30,
-                  label: '$_deepWorkDurationMinutes min',
-                  onChanged: (double value) {
-                    setState(
-                      () => _deepWorkDurationMinutes = value.round(),
-                    );
-                  },
-                ),
-                SecondaryButton(
-                  label: 'Add deep-work block',
-                  onPressed: () {
-                    setState(() {
-                      _deepWorkBlocks.add(
-                        DeepWorkBlock(
-                          startMinute: _deepWorkStartMinute,
-                          durationMinutes: _deepWorkDurationMinutes,
-                        ),
-                      );
-                    });
-                  },
-                ),
-                for (int i = 0; i < _deepWorkBlocks.length; i++)
-                  RuleRow(
-                    label: _deepWorkBlocks[i].label,
-                    value:
-                        '${formatMinute(_deepWorkBlocks[i].startMinute)} · '
-                        '${_deepWorkBlocks[i].durationMinutes} min',
-                    trailing: IconButton(
-                      icon: const Icon(
-                        Icons.close,
-                        color: AppColors.textMuted,
-                      ),
-                      onPressed: () {
-                        setState(() => _deepWorkBlocks.removeAt(i));
+          const SizedBox(height: AppSpacing.lg),
+          if (_step < 3) ...<Widget>[
+            PrimaryButton(label: 'Continue', onPressed: _next),
+            if (_step == 1) ...<Widget>[
+              const SizedBox(height: AppSpacing.md),
+              SecondaryButton(
+                label: 'Already signed? Restore contract',
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (BuildContext context) {
+                        return LoginScreen(
+                          backend: widget.backend,
+                          onRestore: widget.onRestore,
+                        );
                       },
                     ),
-                  ),
-              ],
-            ),
-          ),
-          const SectionHeader('Strictness'),
-          Wrap(
-            spacing: AppSpacing.sm,
-            children: <Widget>[
-              for (int level = 1; level <= 5; level++)
-                ChoiceChip(
-                  label: Text('$level · ${strictnessLabel(level)}'),
-                  selected: _strictness == level,
-                  onSelected: (bool selected) {
-                    if (selected) {
-                      setState(() => _strictness = level);
-                    }
-                  },
-                ),
-            ],
-          ),
-          const SectionHeader('Emergency contacts (max 2)'),
-          const Text(whitelistSummary, style: AppType.bodySecondary),
-          const SizedBox(height: AppSpacing.md),
-          AppTextField(
-            controller: _contactOneController,
-            label: 'Emergency contact 1 (phone)',
-            keyboardType: TextInputType.phone,
-          ),
-          AppTextField(
-            controller: _contactTwoController,
-            label: 'Emergency contact 2 (phone)',
-            keyboardType: TextInputType.phone,
-          ),
-          const SectionHeader('Location & timezone (locked)'),
-          AppTextField(
-            controller: _timezoneController,
-            label: 'IANA timezone',
-            hint: 'Asia/Dhaka',
-          ),
-          AppTextField(
-            controller: _offsetController,
-            label: 'UTC offset in minutes',
-            hint: '360 for UTC+6',
-            keyboardType: TextInputType.number,
-          ),
-          AppTextField(
-            controller: _latitudeController,
-            label: 'Latitude',
-            keyboardType:
-                const TextInputType.numberWithOptions(decimal: true),
-          ),
-          AppTextField(
-            controller: _longitudeController,
-            label: 'Longitude',
-            keyboardType:
-                const TextInputType.numberWithOptions(decimal: true),
-          ),
-          if (previewSchedule != null) ...<Widget>[
-            const SectionHeader("Today's anchors (preview)"),
-            AppCard(
-              child: Column(
-                children: <Widget>[
-                  for (final Anchor anchor in previewSchedule.anchors)
-                    RuleRow(label: anchor.name, value: anchor.timeLabel),
-                ],
+                  );
+                },
               ),
-            ),
+            ],
           ],
-          const SectionHeader('The agreement'),
-          const AppCard(
-            child: Text(
-              'Military Proton — I understand that for 90 days from today:\n\n'
-              '• My faith mode, goal, anchor rules, deep-work blocks, '
-              'timezone, and emergency contacts cannot change.\n'
-              '• Blocked apps cannot be removed; notification blocking '
-              'cannot shrink; my gaming limit cannot rise; strictness '
-              'cannot fall.\n'
-              '• I may only tighten: add blocked apps, extend block '
-              'windows, lower the gaming limit, raise strictness.\n'
-              '• There is no pause, skip, or streak reset. A missed day '
-              'breaks the streak permanently.\n'
-              '• Server time is authoritative; changing my device clock '
-              'changes nothing.\n'
-              '• Emergency calls, dialer, alarms, bank/SMS codes, and my '
-              'emergency contacts always remain available.',
-              style: AppType.body,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          ToggleRow(
-            label: 'I accept this agreement',
-            value: _agreementAccepted,
-            onChanged: (bool value) {
-              setState(() => _agreementAccepted = value);
-            },
-          ),
-          AppTextField(
-            controller: _signingController,
-            label: 'Type $signingPhrase to sign',
-          ),
-          if (_error != null) ...<Widget>[
-            ErrorBanner(_error!),
+          if (_step == 2 || _step == 3) ...<Widget>[
             const SizedBox(height: AppSpacing.md),
+            SecondaryButton(
+              label: 'Back',
+              onPressed: () => setState(() => _step = _step - 1),
+            ),
           ],
-          PrimaryButton(
-            label: 'Sign the 90-day contract',
-            busy: _signing,
-            onPressed: _sign,
-          ),
           const SizedBox(height: AppSpacing.huge),
         ],
       ),
     );
+  }
+
+  List<Widget> _stepOne() {
+    final List<String> previewErrors = <String>[];
+    final DisciplineContract? preview = _buildContract(previewErrors);
+    final AnchorSchedule? previewSchedule =
+        preview == null ? null : scheduleFor(preview, DateTime.now());
+    return <Widget>[
+      const Text('90 days. One direction.', style: AppType.title),
+      const SizedBox(height: AppSpacing.sm),
+      const Text(
+        'Choose your anchors now. Once you sign, rules can only become '
+        'stricter — never weaker — until the 90 days end.',
+        style: AppType.bodySecondary,
+      ),
+      const SectionHeader('Faith / spiritual mode'),
+      Wrap(
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.sm,
+        children: <Widget>[
+          for (final FaithMode mode in FaithMode.values)
+            ChoiceChip(
+              label: Text(mode.label),
+              selected: _faithMode == mode,
+              onSelected: (bool selected) {
+                if (selected) {
+                  setState(() => _faithMode = mode);
+                }
+              },
+            ),
+        ],
+      ),
+      if (_faithMode == FaithMode.islam) ...<Widget>[
+        const SectionHeader('Calculation method (locked)'),
+        Wrap(
+          spacing: AppSpacing.sm,
+          children: <Widget>[
+            for (final IslamicCalculationMethod method
+                in IslamicCalculationMethod.values)
+              ChoiceChip(
+                label: Text(method.label),
+                selected: _islamicMethod == method,
+                onSelected: (bool selected) {
+                  if (selected) {
+                    setState(() => _islamicMethod = method);
+                  }
+                },
+              ),
+          ],
+        ),
+        ToggleRow(
+          label: 'Hanafi Asr (shadow factor 2)',
+          subtitle: 'Off = majority Asr (shadow factor 1). Locked.',
+          value: _hanafiAsr,
+          onChanged: (bool value) => setState(() => _hanafiAsr = value),
+        ),
+      ],
+      ToggleRow(
+        label: _faithMode.seasonalLabel,
+        subtitle: 'Can be switched on later. Never off.',
+        value: _seasonalObservance,
+        onChanged: (bool value) {
+          setState(() => _seasonalObservance = value);
+        },
+      ),
+      const SectionHeader('Location & timezone (locked)'),
+      SecondaryButton(
+        label: _locating ? 'Detecting location…' : 'Detect my location',
+        onPressed: _locating ? null : _detectLocation,
+      ),
+      if (_locationNote != null) ...<Widget>[
+        const SizedBox(height: AppSpacing.sm),
+        Text(_locationNote!, style: AppType.caption),
+      ],
+      const SizedBox(height: AppSpacing.md),
+      AppTextField(
+        controller: _timezoneController,
+        label: 'IANA timezone',
+        hint: 'Asia/Dhaka',
+      ),
+      AppTextField(
+        controller: _offsetController,
+        label: 'UTC offset in minutes',
+        hint: '360 for UTC+6',
+        keyboardType: TextInputType.number,
+      ),
+      AppTextField(
+        controller: _latitudeController,
+        label: 'Latitude',
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      ),
+      AppTextField(
+        controller: _longitudeController,
+        label: 'Longitude',
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      ),
+      if (previewSchedule != null) ...<Widget>[
+        const SectionHeader("Today's anchors (preview)"),
+        AppCard(
+          child: Column(
+            children: <Widget>[
+              for (final Anchor anchor in previewSchedule.anchors)
+                RuleRow(label: anchor.name, value: anchor.timeLabel),
+            ],
+          ),
+        ),
+      ],
+    ];
+  }
+
+  List<Widget> _stepTwo() {
+    return <Widget>[
+      const Text('Goal & non-negotiables', style: AppType.title),
+      const SectionHeader('Your 90-day goal'),
+      AppTextField(
+        controller: _goalController,
+        label: 'Goal',
+        hint: 'e.g. Pray on time, study 4 hours daily, no games',
+        maxLines: 2,
+      ),
+      const SectionHeader('Block social / short-form apps'),
+      Wrap(
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.sm,
+        children: <Widget>[
+          for (final MapEntry<String, String> preset
+              in socialPresetApps.entries)
+            FilterChip(
+              label: Text(preset.key),
+              selected: _presetApps.contains(preset.value),
+              onSelected: (bool selected) {
+                setState(() {
+                  if (selected) {
+                    _presetApps.add(preset.value);
+                  } else {
+                    _presetApps.remove(preset.value);
+                  }
+                });
+              },
+            ),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.md),
+      AppTextField(
+        controller: _blockedAppsController,
+        label: 'More package names, one per line',
+        hint: 'com.example.social',
+        helperText: 'More can be added after signing. None removed.',
+        maxLines: 3,
+      ),
+      ToggleRow(
+        label: 'Block short video (Reels / Shorts)',
+        subtitle: 'Intercepts short-video surfaces inside apps that '
+            'are not fully blocked. Can switch on later, never off.',
+        value: _blockShortVideo,
+        onChanged: (bool value) {
+          setState(() => _blockShortVideo = value);
+        },
+      ),
+      const SectionHeader('Gaming caps'),
+      AppTextField(
+        controller: _gamingAppsController,
+        label: 'Gaming package names, one per line',
+        hint: 'com.example.game',
+        helperText: 'Caps apply to their combined foreground time.',
+        maxLines: 3,
+      ),
+      RuleRow(
+        label: 'Maximum gaming per day',
+        value: '$_gamingLimitMinutes min',
+      ),
+      Slider(
+        value: _gamingLimitMinutes.toDouble(),
+        max: 240,
+        divisions: 48,
+        label: '$_gamingLimitMinutes min',
+        onChanged: (double value) {
+          setState(() => _gamingLimitMinutes = value.round());
+        },
+      ),
+      RuleRow(
+        label: 'Maximum gaming per week',
+        value: '$_gamingWeeklyLimitMinutes min',
+      ),
+      Slider(
+        value: _gamingWeeklyLimitMinutes.toDouble(),
+        max: 1680,
+        divisions: 56,
+        label: '$_gamingWeeklyLimitMinutes min',
+        onChanged: (double value) {
+          setState(() => _gamingWeeklyLimitMinutes = value.round());
+        },
+      ),
+      const SectionHeader('Notification block windows'),
+      for (int i = 0; i < _notificationWindows.length; i++)
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              WindowPickerRow(
+                window: _notificationWindows[i],
+                onChanged: (BlockWindow window) {
+                  setState(() => _notificationWindows[i] = window);
+                },
+              ),
+              TextButton(
+                onPressed: () {
+                  setState(() => _notificationWindows.removeAt(i));
+                },
+                child: const Text('Remove window (before signing only)'),
+              ),
+            ],
+          ),
+        ),
+      const SizedBox(height: AppSpacing.md),
+      SecondaryButton(
+        label: 'Add notification window',
+        onPressed: () {
+          setState(() {
+            _notificationWindows.add(
+              BlockWindow(
+                startMinute: 13 * 60,
+                endMinute: 15 * 60,
+                label: 'Focus',
+              ),
+            );
+          });
+        },
+      ),
+      const SectionHeader('Deep work blocks'),
+      AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            TimePickerRow(
+              label: 'Starts at',
+              minuteOfDay: _deepWorkStartMinute,
+              onChanged: (int minute) {
+                setState(() => _deepWorkStartMinute = minute);
+              },
+            ),
+            RuleRow(
+              label: 'Duration',
+              value: '$_deepWorkDurationMinutes min',
+            ),
+            Slider(
+              value: _deepWorkDurationMinutes.toDouble(),
+              min: 30,
+              max: 480,
+              divisions: 30,
+              label: '$_deepWorkDurationMinutes min',
+              onChanged: (double value) {
+                setState(() => _deepWorkDurationMinutes = value.round());
+              },
+            ),
+            SecondaryButton(
+              label: 'Add deep-work block',
+              onPressed: () {
+                setState(() {
+                  _deepWorkBlocks.add(
+                    DeepWorkBlock(
+                      startMinute: _deepWorkStartMinute,
+                      durationMinutes: _deepWorkDurationMinutes,
+                    ),
+                  );
+                });
+              },
+            ),
+            for (int i = 0; i < _deepWorkBlocks.length; i++)
+              RuleRow(
+                label: _deepWorkBlocks[i].label,
+                value: '${formatMinute(_deepWorkBlocks[i].startMinute)} · '
+                    '${_deepWorkBlocks[i].durationMinutes} min',
+                trailing: IconButton(
+                  icon: const Icon(Icons.close, color: AppColors.textMuted),
+                  onPressed: () {
+                    setState(() => _deepWorkBlocks.removeAt(i));
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+      const SectionHeader('Strictness'),
+      Wrap(
+        spacing: AppSpacing.sm,
+        children: <Widget>[
+          for (int level = 1; level <= 5; level++)
+            ChoiceChip(
+              label: Text('$level · ${strictnessLabel(level)}'),
+              selected: _strictness == level,
+              onSelected: (bool selected) {
+                if (selected) {
+                  setState(() => _strictness = level);
+                }
+              },
+            ),
+        ],
+      ),
+      const SectionHeader('Emergency contacts (max 2)'),
+      const Text(whitelistSummary, style: AppType.bodySecondary),
+      const SizedBox(height: AppSpacing.md),
+      AppTextField(
+        controller: _contactOneController,
+        label: 'Emergency contact 1 (phone)',
+        keyboardType: TextInputType.phone,
+      ),
+      AppTextField(
+        controller: _contactTwoController,
+        label: 'Emergency contact 2 (phone)',
+        keyboardType: TextInputType.phone,
+      ),
+    ];
+  }
+
+  List<Widget> _stepThree() {
+    final List<String> errors = <String>[];
+    final DisciplineContract? contract = _buildContract(errors);
+    return <Widget>[
+      const Text('The binding agreement', style: AppType.title),
+      const SizedBox(height: AppSpacing.md),
+      const ErrorBanner(
+        'Rules can ONLY be tightened, NEVER weakened or time-shifted for 90 days',
+      ),
+      const SectionHeader('Your exact locked rules'),
+      if (contract == null)
+        ErrorBanner(errors.join('\n'))
+      else
+        AppCard(
+          child: Column(
+            children: <Widget>[
+              RuleRow(label: 'Goal', value: contract.goal),
+              RuleRow(label: 'Faith mode', value: contract.faithMode.label),
+              if (contract.faithMode == FaithMode.islam)
+                RuleRow(
+                  label: 'Calculation',
+                  value: '${contract.islamicMethod.label} · '
+                      'Asr factor ${contract.asrShadowFactor}',
+                ),
+              RuleRow(
+                label: 'Period',
+                value: '${contract.startDate.year}-'
+                    '${contract.startDate.month.toString().padLeft(2, '0')}-'
+                    '${contract.startDate.day.toString().padLeft(2, '0')}'
+                    ' · 90 days',
+              ),
+              RuleRow(
+                label: 'Blocked apps',
+                value: contract.blockedApps.isEmpty
+                    ? 'None'
+                    : (contract.blockedApps.toList()..sort()).join('\n'),
+              ),
+              RuleRow(
+                label: 'Gaming apps',
+                value: contract.gamingApps.isEmpty
+                    ? 'None'
+                    : (contract.gamingApps.toList()..sort()).join('\n'),
+              ),
+              RuleRow(
+                label: 'Gaming caps',
+                value: '${contract.gamingLimitMinutes} min/day · '
+                    '${contract.gamingWeeklyLimitMinutes} min/week',
+              ),
+              RuleRow(
+                label: 'Short-video block',
+                value: contract.blockShortVideo ? 'On' : 'Off',
+              ),
+              for (final BlockWindow window
+                  in contract.notificationBlockWindows)
+                RuleRow(
+                  label: 'Notifications blocked',
+                  value: blockWindowLabel(window),
+                ),
+              for (final DeepWorkBlock block in contract.deepWorkBlocks)
+                RuleRow(
+                  label: block.label,
+                  value: '${formatMinute(block.startMinute)} · '
+                      '${block.durationMinutes} min',
+                ),
+              RuleRow(
+                label: 'Strictness',
+                value: '${contract.strictness} · '
+                    '${strictnessLabel(contract.strictness)}',
+              ),
+              RuleRow(
+                label: 'Seasonal observance',
+                value: contract.seasonalObservance ? 'On' : 'Off',
+              ),
+              RuleRow(label: 'Timezone', value: contract.timezoneId),
+              for (final String contact in contract.emergencyContacts)
+                RuleRow(label: 'Emergency contact', value: contact),
+            ],
+          ),
+        ),
+      const SizedBox(height: AppSpacing.md),
+      const AppCard(
+        child: Text(
+          'I understand that for 90 days from today:\n\n'
+          '• My faith mode, goal, anchor rules, deep-work blocks, '
+          'timezone, location, and emergency contacts cannot change.\n'
+          '• Blocked and gaming apps cannot be removed; notification '
+          'blocking cannot shrink; gaming caps cannot rise; '
+          'strictness cannot fall; short-video blocking cannot '
+          'switch off.\n'
+          '• I may only tighten: add blocked/gaming apps, extend '
+          'windows, lower caps, raise strictness.\n'
+          '• There is no pause, skip, freeze, repair, or streak '
+          'reset. A missed day breaks the streak permanently.\n'
+          '• Server time is authoritative; changing my device clock '
+          'or timezone changes nothing and is logged.\n'
+          '• Emergency calls, dialer, alarms, bank/SMS codes, and my '
+          'emergency contacts always remain available.',
+          style: AppType.body,
+        ),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      CheckboxListTile(
+        title: const Text('I accept this agreement', style: AppType.body),
+        value: _agreementAccepted,
+        activeColor: AppColors.accent,
+        checkColor: AppColors.onAccent,
+        contentPadding: EdgeInsets.zero,
+        onChanged: (bool? value) {
+          setState(() => _agreementAccepted = value ?? false);
+        },
+      ),
+      AppTextField(
+        controller: _signingController,
+        label: 'Type $signingPhrase to sign',
+      ),
+      PrimaryButton(
+        label: 'Sign the 90-day contract',
+        busy: _signing,
+        onPressed: _sign,
+      ),
+    ];
+  }
+
+  List<Widget> _stepFour() {
+    return <Widget>[
+      const Text('Permission setup', style: AppType.title),
+      const SizedBox(height: AppSpacing.sm),
+      const Text(
+        'Contract signed. Now arm the enforcement layer.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      PermissionSetup(
+        platform: widget.platform,
+        onFinish: widget.onFinished,
+      ),
+    ];
   }
 }

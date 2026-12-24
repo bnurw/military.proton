@@ -264,5 +264,70 @@ void main() {
       final RatchetResult result = validateTightening(signed, candidate);
       expect(result.violations.length, greaterThanOrEqualTo(4));
     });
+
+    test('gaming apps: add allowed, remove/swap rejected', () {
+      expect(
+        isLegalTightening(
+          signed,
+          signed.copyWith(
+            gamingApps: <String>{...signed.gamingApps, 'com.example.chess'},
+            version: 2,
+          ),
+        ),
+        isTrue,
+      );
+      expectRejected(
+        signed.copyWith(gamingApps: const <String>{}, version: 2),
+        RatchetViolationCode.gamingAppRemoved,
+      );
+      expectRejected(
+        signed.copyWith(
+          gamingApps: const <String>{'com.example.other'},
+          version: 2,
+        ),
+        RatchetViolationCode.gamingAppRemoved,
+      );
+    });
+
+    test('weekly gaming cap: lower allowed, raise rejected', () {
+      expect(
+        isLegalTightening(
+          signed,
+          signed.copyWith(
+            gamingWeeklyLimitMinutes: signed.gamingWeeklyLimitMinutes - 30,
+            version: 2,
+          ),
+        ),
+        isTrue,
+      );
+      expectRejected(
+        signed.copyWith(
+          gamingWeeklyLimitMinutes: signed.gamingWeeklyLimitMinutes + 1,
+          version: 2,
+        ),
+        RatchetViolationCode.gamingWeeklyLimitIncreased,
+      );
+    });
+
+    test('short-video block: on allowed, off rejected', () {
+      expect(
+        isLegalTightening(
+          signed,
+          signed.copyWith(blockShortVideo: true, version: 2),
+        ),
+        isTrue,
+      );
+      final DisciplineContract on =
+          buildContract(blockShortVideo: true, version: 2);
+      final RatchetResult result = validateTightening(
+        on,
+        on.copyWith(blockShortVideo: false, version: 3),
+      );
+      expect(result.isRejected, isTrue);
+      expect(
+        result.violations.map((RatchetViolation v) => v.code),
+        contains(RatchetViolationCode.shortVideoBlockDisabled),
+      );
+    });
   });
 }

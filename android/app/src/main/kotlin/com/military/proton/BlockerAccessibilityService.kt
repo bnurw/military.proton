@@ -5,23 +5,29 @@ import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
 
 /**
- * Foreground-app enforcement. Watches window-state changes only;
- * canRetrieveWindowContent=false in the config, so no screen content is read.
+ * Foreground enforcement. Rules, in order:
+ *  1. Whitelist always wins (dialer, emergency, alarms, SMS/OTP, own app).
+ *  2. Locked anchor/deep-work window: shield EVERY non-whitelisted app.
+ *  3. Blocked package inside a block window -> shield.
+ *  4. Gaming package at 100% of daily or weekly cap -> shield for the
+ *     remainder of the day/week.
+ *  5. Short-video surface (Reels/Shorts registry) when blockShortVideo.
  *
- * Rules, in order:
- *  1. Whitelist always wins (dialer, emergency, alarms, SMS/OTP, own app,
- *     user-designated emergency/bank apps). Settings is blocked only if the
- *     user explicitly listed it and it is not whitelisted.
- *  2. A blocked package inside a block window -> shield.
- *  3. A gaming package after today's gaming limit is used up -> shield.
+ * canRetrieveWindowContent=true is required to receive window class /
+ * description signals for rule 5 on some OEM builds; we read ONLY the
+ * event's package, class name and content description — never screen
+ * text, never node trees. Justification documented for store review.
  */
 class BlockerAccessibilityService : AccessibilityService() {
 
     private var lastShieldAtMs: Long = 0L
-    private var lastShieldPackage: String = ""
+    private var lastShieldKey: String = ""
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        event ?: return
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        ) return
         val pkg = event.packageName?.toString().orEmpty()
         if (pkg.isBlank() || pkg == packageName) return
 
@@ -29,22 +35,41 @@ class BlockerAccessibilityService : AccessibilityService() {
         if (!policy.signed || policy.isExpired()) return
         if (Whitelist.isWhitelisted(this, policy, pkg)) return
 
-        val window = policy.inBlockWindow()
-        val reason = when {
-            pkg in policy.blockedPackages && window != null ->
-                "Locked block window" + window.label.takeIf { it.isNotBlank() }
-                    ?.let { ": $it" }.orEmpty() + "."
+        val locked = policy.activeLockedWindow()
+        val reason: String = when {
+            locked != null ->
+                "${locked.label.ifBlank { "Locked window" }} is active. " +
+                    "Only emergency and whitelisted apps are available."
+            pkg in policy.blockedPackages && policy.inBlockWindow() != null ->
+                "This app is inside a locked block window."
             pkg in policy.gamingPackages &&
-                UsageStatsHelper.gamingLimitExceeded(this, policy) ->
-                "Today's gaming limit (${policy.gamingDailyLimitMinutes} min) is used up."
+                UsageStatsHelper.gamingCaps(this, policy).exceeded -> {
+                val caps = UsageStatsHelper.gamingCaps(this, policy)
+                if (caps.weeklyExceeded && !caps.dailyExceeded) {
+                    "Weekly gaming limit (${policy.gamingWeeklyLimitMinutes} min) " +
+                        "is used up. Gaming unlocks next week."
+                } else {
+                    "Today's gaming limit (${policy.gamingDailyLimitMinutes} min) " +
+                        "is used up. Gaming unlocks tomorrow."
+                }
+            }
+            policy.blockShortVideo -> {
+                val surface = ShortVideoRegistry.match(
+                    pkg,
+                    event.className?.toString(),
+                    event.contentDescription?.toString(),
+                ) ?: return
+                "$surface is blocked by your contract."
+            }
             else -> return
         }
 
-        // Debounce repeated window events for the same package.
         val now = System.currentTimeMillis()
-        if (pkg == lastShieldPackage && now - lastShieldAtMs < 1_500L) return
-        lastShieldPackage = pkg
+        val key = "$pkg|$reason"
+        if (key == lastShieldKey && now - lastShieldAtMs < 1_500L) return
+        lastShieldKey = key
         lastShieldAtMs = now
+        TamperQueue.touchHeartbeat(this)
 
         startActivity(
             Intent(this, ShieldActivity::class.java).apply {
@@ -61,6 +86,15 @@ class BlockerAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        TamperQueue.checkForceStop(this)
         WindowAlarmScheduler.reschedule(this)
+        RearmWorker.schedule(this)
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        TamperQueue.record(
+            this, TamperKind.PERMISSION_REVOKED, "accessibility service unbound",
+        )
+        return super.onUnbind(intent)
     }
 }

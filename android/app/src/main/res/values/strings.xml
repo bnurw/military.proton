@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Military Proton</string>
-    <string name="accessibility_description">Military Proton watches which app comes to the foreground so it can enforce the block windows and gaming limits in your signed 90-day contract. It does not read screen content.</string>
+    <string name="accessibility_description">Military Proton watches which app comes to the foreground so it can enforce the block windows and gaming limits in your signed 90-day contract. It detects short-video screens (Reels/Shorts) from window signals only and does not read your screen text or messages.</string>
 </resources>

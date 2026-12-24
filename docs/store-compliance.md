@@ -42,6 +42,29 @@ is legal advice; final declarations are the publisher's responsibility.
   full-screen shield **activity** launched on foreground detection, which
   needs no overlay permission.
 
+### Device Admin, usage access, battery exemption
+- **Device Admin (optional):** uninstall deterrent only. Declare no
+  device-owner/wipe policies; the admin receiver must request no
+  password/wipe capabilities. In-app disclosure must state how to
+  deactivate (Settings → Security → Device admin apps). Play scrutinises
+  device-admin use — the justification is impulsive-uninstall deterrence
+  for a self-imposed contract the user signed, nothing more.
+- **Usage access (`PACKAGE_USAGE_STATS`):** gaming-cap measurement and
+  the user's own usage breakdown. Special-access permission; disclose
+  in-app before sending the user to Settings. Per-app history stays
+  on-device; only daily totals sync.
+- **Battery-optimisation exemption:** requested so alarms/blockers
+  survive OEM battery killers; declare the core-functionality reason.
+  Must remain optional — the app degrades honestly without it.
+- **Play declaration answers (summary):** Accessibility = core
+  functionality, foreground package/activity class only, no content
+  (`canRetrieveWindowContent=false`), explicit in-app consent before
+  the system screen; Notification listener = suppress-only, content
+  never read/stored/uploaded; exact alarm = user-scheduled routine
+  windows; foreground service = blocker persistence with honest
+  notification. Privacy policy: `docs/privacy-policy.md`; terms:
+  `docs/terms.md`; release steps: `docs/release.md`.
+
 ### Other Play requirements
 - **Data safety form:** account email, contract policy, anchor/streak
   records are collected and stored in Supabase; blocked-app package names
@@ -69,6 +92,9 @@ is legal advice; final declarations are the publisher's responsibility.
 - With the entitlement: app selection is opaque tokens — the app cannot know
   which apps the user picked, and must not try to infer it. Shield UI comes
   from the ShieldConfiguration extension; schedules from DeviceActivity.
+- Exact request steps and paste-ready App Store review justification:
+  `ios/README.md`. Individual (self) authorisation only — no child
+  accounts, no parental monitoring, tokens never leave the device.
 - **Notification suppression of other apps is not possible on iOS.** Do not
   promise it in store copy; offer Focus-mode guidance instead.
 - Screen Time authorisation can be revoked by the user at any time in
