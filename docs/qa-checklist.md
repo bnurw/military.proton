@@ -1,5 +1,15 @@
 # Military Proton — End-to-End QA Checklist (zero-bypass)
 
+> **Offline-first (owner decision, 2026-12-24):** Military Proton
+> requires no account, login, server, or network. Signing, the
+> contract, day records, and enforcement all live on the phone in
+> encrypted local storage (Android Keystore AES-GCM / iOS Keychain).
+> Nothing leaves the device. The Supabase backend in this repo is
+> dormant optional/future code, not required and not contacted by
+> the shipped build. Honest limit, accepted by the owner: clearing
+> app storage or uninstalling removes enforcement and all local
+> data — there is no server backstop or restore.
+
 Run on a real device per platform before every store release. Every box
 must pass or be recorded as a known residual with owner sign-off.
 "Blocked" = shield/lock screen within ~1s, no usable content behind it.

@@ -1,5 +1,15 @@
 # Military Proton — Store Compliance
 
+> **Offline-first (owner decision, 2026-12-24):** Military Proton
+> requires no account, login, server, or network. Signing, the
+> contract, day records, and enforcement all live on the phone in
+> encrypted local storage (Android Keystore AES-GCM / iOS Keychain).
+> Nothing leaves the device. The Supabase backend in this repo is
+> dormant optional/future code, not required and not contacted by
+> the shipped build. Honest limit, accepted by the owner: clearing
+> app storage or uninstalling removes enforcement and all local
+> data — there is no server backstop or restore.
+
 Military Proton uses some of the most heavily reviewed APIs on both stores. This
 document records what is used, why, and what must be declared. Nothing here
 is legal advice; final declarations are the responsibility of whoever

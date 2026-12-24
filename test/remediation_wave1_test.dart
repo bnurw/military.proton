@@ -164,7 +164,7 @@ void main() {
     });
   });
 
-  group('UI-01 signing never falls back to local-only', () {
+  group('Offline-first signing is local, no backend gate', () {
     const AuthSession verified = AuthSession(
       accessToken: 'token',
       refreshToken: 'refresh',
@@ -173,21 +173,22 @@ void main() {
       userId: 'u1',
     );
 
-    test('missing backend blocks signing even with a session', () {
+    test('missing backend still ready to sign locally', () {
+      expect(
+        signingReadinessFor(backendConfigured: false, session: null),
+        SigningReadiness.ready,
+      );
       expect(
         signingReadinessFor(backendConfigured: false, session: verified),
-        SigningReadiness.backendMissing,
+        SigningReadiness.ready,
       );
-      expect(
-        signingBlockedMessage(SigningReadiness.backendMissing),
-        contains('no local-only'),
-      );
+      expect(signingBlockedMessage(SigningReadiness.ready), '');
     });
 
-    test('login and verification gates', () {
+    test('no login or verification gate', () {
       expect(
         signingReadinessFor(backendConfigured: true, session: null),
-        SigningReadiness.loginRequired,
+        SigningReadiness.ready,
       );
       expect(
         signingReadinessFor(
@@ -200,12 +201,24 @@ void main() {
             userId: 'u1',
           ),
         ),
-        SigningReadiness.emailUnverified,
-      );
-      expect(
-        signingReadinessFor(backendConfigured: true, session: verified),
         SigningReadiness.ready,
       );
+    });
+
+    test('local time anchor advances by monotonic, ignores wall jump', () {
+      final AuthoritativeTime local = AuthoritativeTime.localAnchor(
+        wallUtc: DateTime.utc(2026, 12, 24, 12),
+        monotonicMillis: 100000,
+      );
+      expect(local.isTrusted, isTrue);
+      expect(local.isLocalAnchor, isTrue);
+      expect(
+        local.authoritativeUtc(100000 + 3600000),
+        DateTime.utc(2026, 12, 24, 13),
+      );
+      expect(local.serverTimeAnchor, isNotNull);
+      // Monotonic reset (reboot) requires re-anchor.
+      expect(local.authoritativeUtc(50000), isNull);
     });
   });
 

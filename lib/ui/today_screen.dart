@@ -48,14 +48,14 @@ class TodayScreen extends StatefulWidget {
   /// Called when the user marks an item complete.
   final ValueChanged<String> onCompleteAnchor;
 
-  /// Shown when device time disagrees with server time (fail closed).
+  /// Shown when the local time anchor is unavailable (fail closed).
   final String? timeWarning;
 
   /// Contract-local now (authoritative UTC + locked offset). Ticks
   /// forward locally each second from this anchor point.
   final DateTime? today;
 
-  /// Whether [today] derives from server-verified time.
+  /// Whether [today] derives from verified (optional-backend) time.
   final bool serverVerified;
 
   /// Whether authoritative time is trusted; completion locks when
@@ -151,7 +151,7 @@ class _TodayScreenState extends State<TodayScreen> {
           '${contract.faithMode.label} · '
           'Strictness ${contract.strictness} '
           '(${strictnessLabel(contract.strictness)})'
-          '${widget.serverVerified ? ' · server time' : ''}',
+          '${widget.serverVerified ? ' · verified time' : ' · local time'}',
           style: AppType.bodySecondary,
         ),
         if (widget.timeWarning != null) ...<Widget>[

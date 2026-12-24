@@ -3,7 +3,10 @@
 /// The root owns the single app state: the signed contract (one model,
 /// one JSON), day records, bypass attempts, the server-time guard, and
 /// the structured audit log. Every mutation flows back here, through
-/// the ratchet validator, to persistence, native sync, and backend.
+/// the ratchet validator, to encrypted local persistence and native
+/// sync. Offline-first (owner decision): no backend, account, or
+/// network is required; the Supabase code in this repo is dormant
+/// optional/future and only activates if configured.
 ///
 /// Crash handling: [runZonedGuarded] + [FlutterError.onError] feed the
 /// audit log (categories, no PII); an optional crash-report POST fires
@@ -132,13 +135,69 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     await _ensureSession();
     await _syncTamperEvents();
     await _checkPermissions();
-    await _refreshServerTime();
+    await _refreshAuthoritativeTime();
     final DisciplineContract? contract = _contract;
     if (contract != null) {
-      // Day rollover / return: server judges elapsed days (MISSED)
-      // and queued completions/metrics flush (UI-03).
-      await _backend.evaluateStreak(contract.id);
-      await _backend.flushSyncQueue();
+      // Day rollover / return: elapsed days are judged MISSED
+      // locally and written explicitly into the day records.
+      await _materialiseMissedDays(contract);
+      if (_backend.isConfigured) {
+        await _backend.evaluateStreak(contract.id);
+        await _backend.flushSyncQueue();
+      }
+    }
+  }
+
+  /// Writes explicit MISSED outcomes for elapsed contract days whose
+  /// required items were not all completed. Local, permanent, and
+  /// persisted through the encrypted day-records channel.
+  Future<void> _materialiseMissedDays(DisciplineContract contract) async {
+    final DateTime today = _today;
+    bool changed = false;
+    final List<DayRecord> next = <DayRecord>[..._records];
+    for (int day = 1; day <= 90; day++) {
+      final DateTime date = contract.startDate.add(Duration(days: day - 1));
+      if (!date.isBefore(today)) {
+        break;
+      }
+      final int index = next.indexWhere((DayRecord r) => r.date == date);
+      final DayRecord? existing = index >= 0 ? next[index] : null;
+      if (existing?.outcome == DayOutcome.completed ||
+          existing?.outcome == DayOutcome.missed) {
+        continue;
+      }
+      final AnchorSchedule schedule = scheduleFor(contract, date);
+      final Set<String> required = <String>{
+        for (final Anchor anchor in schedule.anchors)
+          if (anchor.isRequired) anchor.id,
+        for (final DeepWorkBlock block in contract.deepWorkBlocks)
+          'deep_work:${block.label}',
+      };
+      final Set<String> done =
+          existing?.completedAnchorIds ?? const <String>{};
+      final DayRecord judged = DayRecord(
+        date: date,
+        outcome: required.isNotEmpty && done.containsAll(required)
+            ? DayOutcome.completed
+            : DayOutcome.missed,
+        completedAnchorIds: done,
+      );
+      if (index >= 0) {
+        next[index] = judged;
+      } else {
+        next.add(judged);
+      }
+      changed = true;
+    }
+    if (changed) {
+      next.sort((DayRecord a, DayRecord b) => a.date.compareTo(b.date));
+      if (mounted) {
+        setState(() => _records = next);
+      } else {
+        _records = next;
+      }
+      await _store.saveDayRecords(next);
+      auditLog.record(AuditCategory.contract, 'missed_days_materialised');
     }
   }
 
@@ -231,7 +290,8 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         // Surfaced on the Blocker tab; previously synced policy and
         // its server-time anchor keep enforcing natively.
       }
-      unawaited(_refreshServerTime());
+      unawaited(_refreshAuthoritativeTime());
+      unawaited(_materialiseMissedDays(contract));
       unawaited(_syncTamperEvents());
       unawaited(_checkPermissions());
       if (_backend.isConfigured) {
@@ -274,7 +334,9 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         authoritativeUtc: _authoritativeUtc,
       );
       _bypassAttempts.add(attempt);
-      await _backend.queueBypassAttempt(attempt);
+      if (_backend.isConfigured) {
+        await _backend.queueBypassAttempt(attempt);
+      }
     }
     auditLog.record(
       AuditCategory.tamper,
@@ -282,8 +344,10 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
       detail: 'count=${events.length}',
     );
     if (!_backend.isConfigured) {
-      // Keep native events: they clear only after server acceptance.
-      auditLog.record(AuditCategory.tamper, 'tamper_sync_deferred_offline');
+      // Offline-first: tamper events are logged locally (bypass list
+      // + audit log) and the native queue is drained. No server.
+      auditLog.record(AuditCategory.tamper, 'tamper_logged_locally');
+      await _platform.clearTamperEvents();
       return;
     }
     final bool accepted = _backend.pendingBypassCount == 0;
@@ -317,9 +381,13 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _refreshServerTime() async {
+  Future<void> _refreshAuthoritativeTime() async {
     final DisciplineContract? contract = _contract;
-    if (contract == null || !_backend.isConfigured) {
+    if (contract == null) {
+      return;
+    }
+    if (!_backend.isConfigured) {
+      await _anchorLocalTime(contract);
       return;
     }
     try {
@@ -368,11 +436,71 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         unawaited(_backend.queueBypassAttempt(attempt));
       }
     } on SupabaseException {
-      // Offline/unverified: last anchor governs; if none, time stays
-      // untrusted and completion fails closed (FA-02).
       auditLog.record(AuditCategory.sync, 'server_time_unreachable');
+      await _anchorLocalTime(contract);
     } on SocketException {
       auditLog.record(AuditCategory.sync, 'server_time_unreachable');
+      await _anchorLocalTime(contract);
+    }
+  }
+
+  /// Offline-first time anchor: wall clock paired with monotonic
+  /// elapsed. An existing anchor keeps governing (wall changes do
+  /// not move authoritative now); drift between wall and monotonic
+  /// advance is logged locally as clock tamper. Re-anchoring happens
+  /// only on first load or monotonic reset (reboot), where the
+  /// native anchor guard bounds forgery.
+  Future<void> _anchorLocalTime(DisciplineContract contract) async {
+    final int monotonicMillis = await _store.monotonicMillis() ??
+        _monotonic.elapsedMilliseconds;
+    final DateTime wallUtc = DateTime.now().toUtc();
+    final DateTime? existing =
+        _authoritativeTime.authoritativeUtc(monotonicMillis);
+    if (existing != null && _authoritativeTime.isLocalAnchor) {
+      final int driftMs =
+          wallUtc.difference(existing).inMilliseconds.abs();
+      if (driftMs > 5 * 60 * 1000) {
+        final BypassAttempt attempt = BypassAttempt.fromTamperEvent(
+          contractId: contract.id,
+          event: TamperEvent(
+            kind: BypassKind.clockTamper,
+            detectedAtEpochMs: wallUtc.millisecondsSinceEpoch,
+            detail: 'Wall clock drift ${driftMs ~/ 1000}s vs '
+                'monotonic anchor (logged locally).',
+          ),
+          monotonicMillis: monotonicMillis,
+        );
+        _bypassAttempts.add(attempt);
+        auditLog.record(AuditCategory.tamper, 'clock_drift_logged_locally');
+        if (_backend.isConfigured) {
+          unawaited(_backend.queueBypassAttempt(attempt));
+        }
+      }
+      _monotonicOffsetMs =
+          monotonicMillis - _monotonic.elapsedMilliseconds;
+      return;
+    }
+    final AuthoritativeTime local = AuthoritativeTime.localAnchor(
+      wallUtc: wallUtc,
+      monotonicMillis: monotonicMillis,
+    );
+    _monotonicOffsetMs = monotonicMillis - _monotonic.elapsedMilliseconds;
+    if (mounted) {
+      setState(() {
+        _authoritativeTime = local;
+        _authoritativeUtc = wallUtc;
+      });
+    } else {
+      _authoritativeTime = local;
+      _authoritativeUtc = wallUtc;
+    }
+    try {
+      await _platform.syncPolicy(
+        contract,
+        serverTimeAnchor: local.serverTimeAnchor,
+      );
+    } on ContractStoreException {
+      auditLog.record(AuditCategory.sync, 'anchor_sync_failed');
     }
   }
 
@@ -391,8 +519,8 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
       return authoritative
           .add(Duration(minutes: contract.timezoneOffsetMinutes));
     }
-    // Untrusted: display device time only; completion stays locked
-    // and the banner says so. Never an authority (FA-02).
+    // No anchor yet (first frames): device time for display; the
+    // local anchor is set on load/resume before completion matters.
     return DateTime.now();
   }
 
@@ -510,11 +638,11 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
       ];
     });
     unawaited(_store.saveDayRecords(_records));
-    // UI-03: server is the truth. Queue persistently (survives
-    // restart), flush now when online; MISSED is judged server-side.
+    // Offline-first: the encrypted local record above is the truth.
+    // The dormant backend queue only runs if a backend is configured.
     final DateTime completedAtUtc =
         _authoritativeNowUtc ?? DateTime.now().toUtc();
-    if (!anchorId.startsWith('deep_work:')) {
+    if (_backend.isConfigured && !anchorId.startsWith('deep_work:')) {
       unawaited(
         _backend.queueAnchorCompletion(
           contractId: contract.id,
@@ -532,60 +660,51 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         .fold(0, (int sum, DeepWorkBlock block) => sum + block.durationMinutes);
     // Gaming minutes come from the native usage breakdown, never a
     // hardcoded 0 (UI-03): the server scorecard must see real use.
-    unawaited(
-      _platform.getUsageBreakdown().then((List<UsageEntry> entries) {
+    if (_backend.isConfigured) {
+      unawaited(
+        _platform.getUsageBreakdown().then((List<UsageEntry> entries) {
         return _backend.queueDailyMetrics(
           contractId: contract.id,
           deepWorkMinutes: deepWorkMinutes,
           gamingMinutes: gamingMinutesToday(entries),
           contractLocalDate: _today,
-          recordedAtUtc: completedAtUtc,
-        );
-      }),
-    );
+            recordedAtUtc: completedAtUtc,
+          );
+        }),
+      );
+    }
   }
 
   Future<String?> _sign(DisciplineContract contract) async {
-    // UI-01: no silent local-only signing, in any build. Missing
-    // backend or unverified session fails loudly before anything
-    // is persisted.
-    final SigningReadiness readiness = _backend.signingReadiness;
-    if (readiness != SigningReadiness.ready) {
-      auditLog.record(
-        AuditCategory.contract,
-        'signing_blocked',
-        detail: readiness.name,
-      );
-      return signingBlockedMessage(readiness);
-    }
-    await _ensureSession();
-    final DisciplineContract signed;
+    // Offline-first (owner decision): signing is fully local. No
+    // backend, account, login, or network. The contract id is the
+    // locally generated UUID from onboarding; enforcement is the
+    // native signed policy + ratchet + fail-closed encrypted store.
+    // If a backend happens to be configured (dormant optional path),
+    // it is notified best-effort and never gates signing.
     try {
-      final String backendId = await _backend.signContract(contract);
-      signed = contractWithBackendId(contract, backendId);
-    } on SupabaseException catch (error) {
-      if (error.isRatchetRejection) {
-        return 'The server refused: an active contract already '
-            'exists and cannot be weakened or replaced.';
-      }
-      return 'Signing failed: ${error.message}';
-    } on SocketException {
-      return 'No connection. Signing requires the server so the '
-          'contract is anchored to server time.';
-    }
-    try {
-      await _store.savePolicy(signed);
-      await _platform.syncPolicy(signed);
+      await _store.savePolicy(contract);
+      await _platform.syncPolicy(contract);
     } on ContractStoreException catch (error) {
       return error.message;
     }
-    auditLog.record(AuditCategory.contract, 'contract_signed');
+    auditLog.record(AuditCategory.contract, 'contract_signed_locally');
     setState(() {
-      _contract = signed;
+      _contract = contract;
       _gate = StartupGate.contractActive;
       _onboardingFinished = false;
     });
-    unawaited(_refreshServerTime());
+    unawaited(_refreshAuthoritativeTime());
+    if (_backend.isConfigured) {
+      unawaited(
+        _backend.signContract(contract).then<void>(
+          (String _) {},
+          onError: (Object _) {
+            auditLog.record(AuditCategory.sync, 'optional_backend_sign_failed');
+          },
+        ),
+      );
+    }
     return null;
   }
 
@@ -608,7 +727,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
       _onboardingFinished = true;
       _tab = 0;
     });
-    unawaited(_refreshServerTime());
+    unawaited(_refreshAuthoritativeTime());
     unawaited(_syncTamperEvents());
     unawaited(_checkPermissions());
     return null;
@@ -617,12 +736,17 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
   /// FA-10 account deletion: server deletes account+contract+data;
   /// local session cleared only after server confirms.
   Future<String?> _deleteAccount() async {
-    try {
-      await _backend.deleteAccount();
-    } on SupabaseException catch (error) {
-      return error.message;
-    } on SocketException {
-      return 'No connection. Account not deleted.';
+    // Offline-first: there is no account. This clears local session
+    // and records; native signed enforcement lifts only on uninstall
+    // (stated honestly in the UI/docs).
+    if (_backend.isConfigured) {
+      try {
+        await _backend.deleteAccount();
+      } on SupabaseException catch (error) {
+        return error.message;
+      } on SocketException {
+        return 'No connection. Account not deleted.';
+      }
     }
     await _store.clearSession();
     auditLog.record(AuditCategory.lifecycle, 'account_deleted');
@@ -721,13 +845,39 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
     }
     final DisciplineContract? contract = _contract;
     if (contract == null && _gate == StartupGate.restoreRequired) {
-      // UI-04/OS-05: signed policy unreadable/cleared. Restore gate
-      // only — fresh onboarding would be a clean-slate escape.
-      return LoginScreen(
-        backend: _backend,
-        onRestore: _restore,
-        restoreGate: true,
-        onSession: _store.saveSession,
+      // Signed policy unreadable/cleared: enforcement fails closed
+      // natively. Offline-first has no account to restore from, so
+      // this is an honest recovery screen, not a login dead end.
+      // Optional backend restore appears only if configured.
+      if (_backend.isConfigured) {
+        return LoginScreen(
+          backend: _backend,
+          onRestore: _restore,
+          restoreGate: true,
+          onSession: _store.saveSession,
+        );
+      }
+      return const Scaffold(
+        body: Padding(
+          padding: EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text('Signed contract unreadable', style: AppType.title),
+              SizedBox(height: AppSpacing.md),
+              Text(
+                'A signed contract exists on this device but its '
+                'encrypted policy cannot be read, so restrictions '
+                'stay locked (fail-closed) and a new contract cannot '
+                'replace it. There is no account or server copy in '
+                'the offline build. Uninstalling the app removes '
+                'enforcement and all local data.',
+                style: AppType.body,
+              ),
+            ],
+          ),
+        ),
       );
     }
     if (contract == null || !_onboardingFinished) {
@@ -749,13 +899,13 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         completedAnchorIds: _completedToday,
         onCompleteAnchor: _completeAnchor,
         timeWarning: tampered
-            ? 'Server time is not verified (offline, clock drift, or '
-                'reboot). Restrictions stay locked and completion is '
-                'paused until server time verifies.'
+            ? 'Time anchor unavailable (reboot before re-anchor). '
+                'Restrictions stay locked until the local anchor '
+                'is re-established.'
             : null,
         timeTrusted: _authoritativeTime.isTrusted,
         today: _contractLocalNow,
-        serverVerified: _authoritativeTime.isTrusted,
+        serverVerified: false,
         onOpenLockOverlay: (String label, Duration remaining) {
           Navigator.of(context).push(
             MaterialPageRoute<void>(
@@ -765,7 +915,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
                   platform: _platform,
                   activeLabel: label,
                   remaining: remaining,
-                  serverVerified: _authoritativeTime.isTrusted,
+                  serverVerified: false,
                 );
               },
             ),

@@ -1,5 +1,15 @@
 # Military Proton
 
+> **Offline-first (owner decision, 2026-12-24):** Military Proton
+> requires no account, login, server, or network. Signing, the
+> contract, day records, and enforcement all live on the phone in
+> encrypted local storage (Android Keystore AES-GCM / iOS Keychain).
+> Nothing leaves the device. The Supabase backend in this repo is
+> dormant optional/future code, not required and not contacted by
+> the shipped build. Honest limit, accepted by the owner: clearing
+> app storage or uninstalling removes enforcement and all local
+> data — there is no server backstop or restore.
+
 Multi-faith 90-day discipline app. Repository/internal codename:
 `ratchet-90` (database objects and env names keep the codename; the app
 is **Military Proton**, `com.military.proton`).
@@ -16,9 +26,10 @@ and sign a binding digital agreement. From that moment, for 90 days:
 - Nothing can **weaken**. No removing a blocked app, no shrinking a window,
   no moving prayer/anchor times or deep-work blocks, no pause, no skip, no
   streak reset. Those operations do not exist in the app or the API.
-- The **server is the authority**. Contract, streak and timestamps live in
-  Postgres; changing your phone's clock changes nothing, and reinstalling
-  restores the same locked contract.
+- The **phone is the authority**. Contract, streak and timestamps live in
+  encrypted local storage; time is anchored to the monotonic clock so
+  wall-clock changes are detected and logged locally. Clearing storage
+  or uninstalling removes everything (accepted offline limit).
 - Safety always wins: emergency calls, the dialer, system alarms, ongoing
   and call/alarm notifications, your default SMS app (SMS OTPs included)
   and up to 2 emergency contacts named at signing are always allowed. A

@@ -369,8 +369,27 @@ String attestationCanonicalPayload({
 /// false and every completion/lock decision fails closed: the device
 /// wall clock is never promoted to authority.
 class AuthoritativeTime {
-  /// Creates an untrusted state (no attestation yet).
-  AuthoritativeTime.untrusted() : _guard = null, _evaluation = null;
+  /// Creates an untrusted state (no anchor yet).
+  AuthoritativeTime.untrusted()
+      : _guard = null,
+        _evaluation = null,
+        _localWallUtc = null,
+        _localMonotonicMillis = null;
+
+  /// Offline-first local anchor: device wall time paired with the
+  /// monotonic clock at [monotonicMillis]. Authoritative now then
+  /// advances by monotonic elapsed only, so later wall-clock changes
+  /// do not move it within the session; drift against the wall clock
+  /// is detected and logged locally as tamper. Honest limit: with no
+  /// server, a clock changed before first anchor / after reboot can
+  /// only be bounded by the native anchor guard, not proven false.
+  AuthoritativeTime.localAnchor({
+    required DateTime wallUtc,
+    required int monotonicMillis,
+  })  : _guard = null,
+        _evaluation = null,
+        _localWallUtc = wallUtc.toUtc(),
+        _localMonotonicMillis = monotonicMillis;
 
   /// Creates a trusted state from a verified [attestation] evaluated
   /// against the device clock at receipt.
@@ -382,10 +401,17 @@ class AuthoritativeTime {
         _evaluation = TimeGuard(attestation).evaluate(
           deviceNow: deviceNow,
           monotonicMillis: monotonicMillis,
-        );
+        ),
+        _localWallUtc = null,
+        _localMonotonicMillis = null;
 
   final TimeGuard? _guard;
   final TimeEvaluation? _evaluation;
+  final DateTime? _localWallUtc;
+  final int? _localMonotonicMillis;
+
+  /// Whether this state is a local (offline) anchor.
+  bool get isLocalAnchor => _localWallUtc != null;
 
   /// Whether a verified attestation anchors time right now.
   bool get hasAttestation => _guard != null;
@@ -396,13 +422,22 @@ class AuthoritativeTime {
   /// Fail-closed signal: true only with an attestation whose drift
   /// was within tolerance. Drift beyond tolerance, no attestation,
   /// or a monotonic reset all read untrusted.
-  bool get isTrusted => _evaluation?.isTrusted ?? false;
+  bool get isTrusted => isLocalAnchor || (_evaluation?.isTrusted ?? false);
 
   /// Authoritative UTC now from monotonic elapsed time — advances
   /// with the monotonic clock, never frozen at fetch instant, never
   /// moved by wall-clock changes. Null when untrusted or when the
   /// monotonic clock reset (reboot) since attestation.
   DateTime? authoritativeUtc(int monotonicMillis) {
+    final DateTime? localWall = _localWallUtc;
+    final int? localMono = _localMonotonicMillis;
+    if (localWall != null && localMono != null) {
+      final int elapsed = monotonicMillis - localMono;
+      if (elapsed < 0) {
+        return null; // Monotonic reset (reboot): re-anchor required.
+      }
+      return localWall.add(Duration(milliseconds: elapsed));
+    }
     final TimeGuard? guard = _guard;
     if (guard == null || !isTrusted) {
       return null;
@@ -420,6 +455,14 @@ class AuthoritativeTime {
   /// attestation has been verified — native must then fail closed
   /// on its last anchor, never trust the wall clock.
   Map<String, Object?>? get serverTimeAnchor {
+    final DateTime? localWall = _localWallUtc;
+    final int? localMono = _localMonotonicMillis;
+    if (localWall != null && localMono != null) {
+      return <String, Object?>{
+        'serverEpochMs': localWall.millisecondsSinceEpoch,
+        'monotonicMs': localMono,
+      };
+    }
     final TimeGuard? guard = _guard;
     if (guard == null) {
       return null;

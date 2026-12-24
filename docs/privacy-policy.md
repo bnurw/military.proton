@@ -1,5 +1,15 @@
 # Military Proton — Privacy Policy
 
+> **Offline-first (owner decision, 2026-12-24):** Military Proton
+> requires no account, login, server, or network. Signing, the
+> contract, day records, and enforcement all live on the phone in
+> encrypted local storage (Android Keystore AES-GCM / iOS Keychain).
+> Nothing leaves the device. The Supabase backend in this repo is
+> dormant optional/future code, not required and not contacted by
+> the shipped build. Honest limit, accepted by the owner: clearing
+> app storage or uninstalling removes enforcement and all local
+> data — there is no server backstop or restore.
+
 _Last updated: 2026-12-24. Support and privacy questions: use the
 contact channel shown on the app's store listing._
 
@@ -81,10 +91,14 @@ the parts that are less comfortable to read.
   varies by device), then uninstall. Deactivating it is recorded as a
   tamper event (below).
 
-## What is collected and synced to the server
+## What is stored on the device (nothing is synced)
 
-Account and contract data, stored in Supabase (Postgres) under
-row-level security so only your account can read it:
+In the shipped offline build, no data is collected by us and
+nothing leaves the phone. The items below are stored only in
+encrypted local storage on your device. (The dormant optional
+backend code in the source repo is not contacted.)
+
+Contract data, stored encrypted on your device:
 
 - Account email and authentication identifiers (Supabase Auth), plus
   a random app-generated device identifier (generated on the device,
@@ -172,10 +186,10 @@ age) must not be created.
 - Data export: request a copy of your contract record through the
   contact channel on the app's store listing.
 
-## Account deletion
+## Deleting your local data (no account exists)
 
 You can delete your account in the app: **Settings (the Locked
-settings screen) → Delete account**, then type **DELETE** to confirm.
+settings screen) → Delete local data**, then type **DELETE** to confirm.
 Deletion is also available on request through the contact channel on
 the app's store listing if you can no longer access the app.
 

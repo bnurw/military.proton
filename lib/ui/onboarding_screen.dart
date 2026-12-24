@@ -17,12 +17,10 @@ import 'package:flutter/material.dart';
 
 import '../data/contract_store.dart';
 import '../domain/anchors.dart';
-import '../domain/auth_session.dart';
 import '../domain/contract.dart';
 import '../foundation/constants.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
-import 'login_screen.dart';
 import 'permission_setup.dart';
 
 /// Callback invoked with the built contract when the user signs.
@@ -444,25 +442,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           const SizedBox(height: AppSpacing.lg),
           if (_step < 3) ...<Widget>[
             PrimaryButton(label: 'Continue', onPressed: _next),
-            if (_step == 1) ...<Widget>[
-              const SizedBox(height: AppSpacing.md),
-              SecondaryButton(
-                label: 'Already signed? Restore contract',
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (BuildContext context) {
-                        return LoginScreen(
-                          backend: widget.backend,
-                          onRestore: widget.onRestore,
-                          onSession: widget.onSession,
-                        );
-                      },
-                    ),
-                  );
-                },
-              ),
-            ],
           ],
           if (_step == 2 || _step == 3) ...<Widget>[
             const SizedBox(height: AppSpacing.md),
@@ -818,33 +797,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   List<Widget> _stepThree() {
     final List<String> errors = <String>[];
     final DisciplineContract? contract = _buildContract(errors);
-    final SigningReadiness readiness = widget.backend.signingReadiness;
     return <Widget>[
       const Text('The binding agreement', style: AppType.title),
       const SizedBox(height: AppSpacing.md),
-      // UI-01/UI-07: warn BEFORE signing, not after a silent
-      // local-only fallback. Signing stays disabled until ready.
-      if (readiness != SigningReadiness.ready) ...<Widget>[
-        ErrorBanner(signingBlockedMessage(readiness)),
-        const SizedBox(height: AppSpacing.md),
-        SecondaryButton(
-          label: 'Create account / log in',
-          onPressed: () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (BuildContext context) {
-                  return LoginScreen(
-                    backend: widget.backend,
-                    onRestore: widget.onRestore,
-                    onSession: widget.onSession,
-                  );
-                },
-              ),
-            );
-          },
-        ),
-        const SizedBox(height: AppSpacing.md),
-      ],
+      const Text(
+        'Fully offline: no account, no login, nothing leaves this '
+        'phone. Your contract is stored encrypted on this device.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.md),
       const ErrorBanner(
         'Rules can ONLY be tightened, NEVER weakened or time-shifted for 90 days',
       ),
@@ -932,8 +893,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           'windows, lower caps, raise strictness.\n'
           '• There is no pause, skip, freeze, repair, or streak '
           'reset. A missed day breaks the streak permanently.\n'
-          '• Server time is authoritative; changing my device clock '
-          'or timezone changes nothing and is logged.\n'
+          '• Time is anchored on-device (monotonic clock); changing '
+          'my device clock or timezone is detected and logged '
+          'locally.\n'
+          '• Clearing app storage or uninstalling removes '
+          'enforcement and all local data — there is no server '
+          'copy. That is the accepted offline limit.\n'
           '• Emergency calls, dialer, alarms, bank/SMS codes, and my '
           'emergency contacts always remain available.',
           style: AppType.body,
@@ -957,8 +922,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       PrimaryButton(
         label: 'Sign the 90-day contract',
         busy: _signing,
-        onPressed:
-            readiness == SigningReadiness.ready ? _sign : null,
+        onPressed: _sign,
       ),
     ];
   }

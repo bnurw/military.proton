@@ -210,56 +210,32 @@ StartupGate startupGateFor({
   return StartupGate.onboarding;
 }
 
-/// Signing readiness verdict (UI-01/UI-07/BE-03).
+/// Signing readiness verdict (offline-first owner decision).
+///
+/// Signing is fully local: no backend, account, login, or email
+/// verification is required. The native signed policy store, the
+/// ratchet validator, and fail-closed storage are the enforcement.
+/// The optional Supabase backend in this repo is future/optional
+/// only and never gates signing.
 enum SigningReadiness {
-  /// Backend configured + verified session: signing may proceed.
+  /// Always ready: local signing needs nothing online.
   ready,
-
-  /// Backend dart-defines missing: signing must fail loudly. There
-  /// is no local-only signing mode.
-  backendMissing,
-
-  /// No live session: log in / sign up first.
-  loginRequired,
-
-  /// Session exists but email unconfirmed: verify first.
-  emailUnverified,
 }
 
-/// Decides whether signing may proceed. Order matters: a missing
-/// backend is reported even before auth, so a misconfigured build is
-/// diagnosed as a build problem, not a user problem.
+/// Decides whether signing may proceed. Always [SigningReadiness.ready]
+/// in the offline-first build; parameters are retained so the dormant
+/// optional-backend code keeps one call shape.
 SigningReadiness signingReadinessFor({
   required bool backendConfigured,
   required AuthSession? session,
 }) {
-  if (!backendConfigured) {
-    return SigningReadiness.backendMissing;
-  }
-  if (session == null) {
-    return SigningReadiness.loginRequired;
-  }
-  if (!session.emailConfirmed) {
-    return SigningReadiness.emailUnverified;
-  }
   return SigningReadiness.ready;
 }
 
-/// User-facing message for a non-ready [SigningReadiness].
+/// User-facing message for a non-ready [SigningReadiness] (none exist
+/// offline-first; kept for the dormant optional-backend path).
 String signingBlockedMessage(SigningReadiness readiness) {
   return switch (readiness) {
     SigningReadiness.ready => '',
-    SigningReadiness.backendMissing =>
-      'This build has no backend configured '
-          '(SUPABASE_URL / SUPABASE_ANON_KEY missing). Signing is '
-          'disabled — a contract without the server witness would '
-          'not be a one-way contract. Reinstall a correctly '
-          'configured build.',
-    SigningReadiness.loginRequired =>
-      'Create an account or log in before signing. The contract is '
-          'bound to your verified account and this device.',
-    SigningReadiness.emailUnverified =>
-      'Verify your email first, then log in. Contract activation '
-          'requires a verified account.',
   };
 }

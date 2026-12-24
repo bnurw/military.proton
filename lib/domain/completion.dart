@@ -3,8 +3,7 @@
 /// A "Done" tap is honoured only while authoritative contract-local
 /// time is inside the item's window. Before the window it is too
 /// early, after it the window is closed (the server judges the day
-/// MISSED — see BE-02, which enforces the same rule server-side with
-/// HTTP 403 `OUTSIDE_ANCHOR_WINDOW`). Pure logic, one definition used
+/// MISSED locally on day rollover). Pure logic, one definition used
 /// by the Today screen (disable + reason) and the app root (refuse).
 library;
 
@@ -12,7 +11,7 @@ import 'contract.dart';
 
 /// How long after an anchor instant completion stays open. Mirrors
 /// the backend anchor windows (30–90 minutes); 60 is the client gate,
-/// the server remains the final authority.
+/// the local record is the authority (offline-first).
 const int anchorCompletionWindowMinutes = 60;
 
 /// Verdict for one checklist completion attempt.
@@ -38,7 +37,7 @@ CompletionGate anchorCompletionGate({
   if (!timeTrusted) {
     return const CompletionGate(
       allowed: false,
-      reason: 'Server time not verified — completion is locked.',
+      reason: 'Time check failed — completion is locked.',
     );
   }
   final int elapsed =
@@ -56,7 +55,7 @@ CompletionGate anchorCompletionGate({
   }
   return const CompletionGate(
     allowed: false,
-    reason: 'Window closed — the server records this as missed.',
+    reason: 'Window closed — this is recorded as missed.',
   );
 }
 
@@ -73,7 +72,7 @@ CompletionGate deepWorkCompletionGate({
   if (!timeTrusted) {
     return const CompletionGate(
       allowed: false,
-      reason: 'Server time not verified — completion is locked.',
+      reason: 'Time check failed — completion is locked.',
     );
   }
   final BlockWindow block =

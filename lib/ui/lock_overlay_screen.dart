@@ -1,5 +1,5 @@
 /// In-app lock overlay info: which anchor / deep-work block is active,
-/// remaining server-verified time, and the Emergency Call shortcut.
+/// remaining anchored time, and the Emergency Call shortcut.
 ///
 /// The native shield (Android slice) is the enforcement surface over
 /// other apps; this screen is the same information inside the app.
@@ -40,7 +40,7 @@ class LockOverlayScreen extends StatefulWidget {
   /// Remaining locked time at build; ticks down locally each second.
   final Duration remaining;
 
-  /// Whether [remaining] derives from server-verified time.
+  /// Whether [remaining] derives from verified (optional) time.
   final bool serverVerified;
 
   @override
@@ -94,8 +94,8 @@ class _LockOverlayScreenState extends State<LockOverlayScreen> {
               CountdownText(
                 remaining: _remaining,
                 label: widget.serverVerified
-                    ? 'remaining · server-verified time'
-                    : 'remaining · awaiting server time, lock holds',
+                    ? 'remaining · verified time'
+                    : 'remaining · local anchored time, lock holds',
               ),
               const SizedBox(height: AppSpacing.lg),
               const Text(

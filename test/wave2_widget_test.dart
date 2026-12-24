@@ -55,8 +55,8 @@ void main() {
     expect(find.textContaining('Pause'), findsNothing);
     expect(find.textContaining('Remove blocked'), findsNothing);
     expect(find.textContaining('Reset streak'), findsNothing);
-    await tester.scrollUntilVisible(find.text('Delete account'), 300);
-    expect(find.text('Delete account'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Delete local data'), 300);
+    expect(find.text('Delete local data'), findsOneWidget);
     expect(find.textContaining('Type DELETE'), findsWidgets);
   });
 

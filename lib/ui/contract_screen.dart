@@ -548,16 +548,18 @@ class _ContractScreenState extends State<ContractScreen> {
           ),
         ],
         if (widget.onDeleteAccount != null) ...<Widget>[
-          const SectionHeader('Delete account'),
+          const SectionHeader('Delete local data'),
           AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 const Text(
-                  'Deleting your account permanently deletes your '
-                  'account, contract, and all server data. This is '
-                  'account exit under store policy — it is not a way '
-                  'to weaken rules while keeping the account, and it '
+                  'There is no account and no server data: everything '
+                  'is stored encrypted on this phone. Deleting local '
+                  'data clears your session and records. Native '
+                  'enforcement lifts only when you uninstall the app, '
+                  'which also removes all local data. This is not a '
+                  'way to weaken rules while keeping the contract, and it '
                   'cannot be undone. On-device enforcement ends when '
                   'you uninstall the app after deletion.',
                   style: AppType.bodySecondary,
@@ -568,7 +570,7 @@ class _ContractScreenState extends State<ContractScreen> {
                   label: 'Type DELETE to confirm',
                 ),
                 SecondaryButton(
-                  label: 'Delete my account permanently',
+                  label: 'Delete my local data permanently',
                   onPressed: _busy
                       ? null
                       : () async {
@@ -576,7 +578,7 @@ class _ContractScreenState extends State<ContractScreen> {
                               deleteAccountPhrase) {
                             showAppMessage(
                               context,
-                              'Type DELETE to confirm account deletion.',
+                              'Type DELETE to confirm local data deletion.',
                             );
                             return;
                           }

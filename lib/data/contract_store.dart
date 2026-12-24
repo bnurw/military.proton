@@ -920,10 +920,11 @@ class SupabaseRpcClient {
   /// (UI-01/UI-07) — there is no local-only signing fallback anywhere
   /// in this client. Never queued offline: the backend must witness
   /// the contract start.
+  /// Optional dormant backend notification. Offline-first signing
+  /// never calls this as a gate; unconfigured returns the local id.
   Future<String> signContract(DisciplineContract contract) async {
-    final SigningReadiness readiness = signingReadiness;
-    if (readiness != SigningReadiness.ready) {
-      throw SupabaseException(signingBlockedMessage(readiness));
+    if (!isConfigured) {
+      return contract.id;
     }
     final Object? result = await _post(
       ApiRoute.signContract,
