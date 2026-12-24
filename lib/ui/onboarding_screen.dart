@@ -89,6 +89,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     // UTC+1-style offsets. Timezone name and coordinates still must
     // come from Detect or manual entry (FA-11 gate unchanged); a
     // restored draft overwrites this value.
+    _signingController.addListener(_onSigningTextChanged);
     if (_offsetController.text.isEmpty) {
       _offsetController.text =
           DateTime.now().timeZoneOffset.inMinutes.toString();
@@ -281,6 +282,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _latitudeController.dispose();
     _longitudeController.dispose();
     _offsetController.dispose();
+    _signingController.removeListener(_onSigningTextChanged);
     _signingController.dispose();
     super.dispose();
   }
@@ -809,6 +811,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         : 'UTC$sign$hours:${rest.toString().padLeft(2, '0')}';
   }
 
+  bool get _signPhraseOk =>
+      _signingController.text.trim().toUpperCase() == signingPhrase;
+
+  bool get _signReady => _agreementAccepted && _signPhraseOk && !_signing;
+
+  void _onSigningTextChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
   Future<void> _sign() async {
     final List<String> errors = <String>[];
     if (!_agreementAccepted) {
@@ -826,7 +839,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       _signing = true;
       _clearError();
     });
-    final String? failure = await widget.onSign(contract);
+    // Premium locking moment (Nur): the overlay presents the real
+    // local signing steps while onSign runs concurrently. Failure
+    // stops it immediately; success waits for the steps to finish.
+    final String? failure = await showDialog<String?>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext context) =>
+          _LockingOverlay(signFuture: widget.onSign(contract)),
+    );
     if (!mounted) {
       return;
     }
@@ -1728,14 +1749,90 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           setState(() => _agreementAccepted = value ?? false);
         },
       ),
-      AppTextField(
-        controller: _signingController,
-        label: 'Type $signingPhrase to sign',
+      Container(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceRaised,
+          borderRadius: BorderRadius.circular(AppRadii.lg),
+          border: Border.all(
+            color: _signPhraseOk ? AppColors.success : AppColors.border,
+            width: _signPhraseOk ? 1.6 : 1,
+          ),
+        ),
+        child: Column(
+          children: <Widget>[
+            const Text(
+              'Type SIGN to sign',
+              style: AppType.caption,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            TextField(
+              controller: _signingController,
+              textAlign: TextAlign.center,
+              textCapitalization: TextCapitalization.characters,
+              style: AppType.title.copyWith(
+                fontSize: 28,
+                letterSpacing: 10,
+                color: _signPhraseOk
+                    ? AppColors.success
+                    : AppColors.textPrimary,
+              ),
+              decoration: InputDecoration(
+                hintText: 'SIGN',
+                hintStyle: AppType.title.copyWith(
+                  fontSize: 28,
+                  letterSpacing: 10,
+                  color: AppColors.textMuted,
+                ),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                filled: false,
+                suffixIcon: _signPhraseOk
+                    ? const Icon(
+                        Icons.check_circle,
+                        color: AppColors.success,
+                      )
+                    : null,
+              ),
+            ),
+          ],
+        ),
       ),
-      PrimaryButton(
-        label: 'Sign the 90-day contract',
-        busy: _signing,
-        onPressed: _sign,
+      const SizedBox(height: AppSpacing.lg),
+      SizedBox(
+        width: double.infinity,
+        child: FilledButton(
+          onPressed: _signReady ? _sign : null,
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.accent,
+            foregroundColor: AppColors.onAccent,
+            disabledBackgroundColor: AppColors.surfaceRaised,
+            disabledForegroundColor: AppColors.textMuted,
+            padding:
+                const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              CustomIcon(
+                CustomIconName.lock,
+                size: 20,
+                color: _signReady
+                    ? AppColors.onAccent
+                    : AppColors.textMuted,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              const Text(
+                'Sign the 90-day contract',
+                style: AppType.button,
+              ),
+            ],
+          ),
+        ),
       ),
     ];
   }
@@ -1755,4 +1852,226 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ),
     ];
   }
+}
+
+/// Premium locking moment (Nur): white overlay, black lock circle
+/// with a rotating ring, step lines appearing one by one with green
+/// checks. Presentation of the real local signing: [signFuture] runs
+/// concurrently; failure pops immediately with the error, success
+/// waits until the steps finish (or keeps the last step spinning
+/// until the future returns).
+class _LockingOverlay extends StatefulWidget {
+  const _LockingOverlay({required this.signFuture});
+
+  final Future<String?> signFuture;
+
+  @override
+  State<_LockingOverlay> createState() => _LockingOverlayState();
+}
+
+class _LockingOverlayState extends State<_LockingOverlay>
+    with SingleTickerProviderStateMixin {
+  static const List<String> _steps = <String>[
+    'Saving your contract',
+    'Locking blocked apps',
+    'Setting notification windows',
+    'Starting Day 1 of 90',
+  ];
+
+  late final AnimationController _ring;
+  Timer? _stepTimer;
+  int _step = 0;
+  bool _futureDone = false;
+  String? _failure;
+  bool _popped = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ring = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat();
+    widget.signFuture.then((String? failure) {
+      _futureDone = true;
+      _failure = failure;
+      if (failure != null) {
+        _pop(failure);
+      } else {
+        _maybeFinish();
+      }
+    });
+    _stepTimer = Timer.periodic(const Duration(milliseconds: 700), (_) {
+      if (!mounted) {
+        return;
+      }
+      if (_step < _steps.length - 1) {
+        setState(() => _step++);
+      }
+      _maybeFinish();
+    });
+  }
+
+  void _maybeFinish() {
+    if (_futureDone &&
+        _failure == null &&
+        _step >= _steps.length - 1) {
+      // Brief beat on the final check, then Step 4.
+      Timer(const Duration(milliseconds: 450), () => _pop(null));
+    }
+  }
+
+  void _pop(String? result) {
+    if (_popped || !mounted) {
+      return;
+    }
+    _popped = true;
+    Navigator.of(context).pop(result);
+  }
+
+  @override
+  void dispose() {
+    _stepTimer?.cancel();
+    _ring.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool allDone = _futureDone && _failure == null;
+    return PopScope(
+      canPop: false,
+      child: Dialog.fullscreen(
+        backgroundColor: AppColors.background,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.xl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                SizedBox(
+                  width: 132,
+                  height: 132,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: <Widget>[
+                      AnimatedBuilder(
+                        animation: _ring,
+                        builder: (BuildContext context, Widget? child) {
+                          return Transform.rotate(
+                            angle: _ring.value * 2 * math.pi,
+                            child: CustomPaint(
+                              size: const Size(132, 132),
+                              painter: _RingPainter(
+                                color: allDone
+                                    ? AppColors.success
+                                    : AppColors.accent,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      Container(
+                        width: 92,
+                        height: 92,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: AppColors.accent,
+                        ),
+                        child: const Center(
+                          child: CustomIcon(
+                            CustomIconName.lock,
+                            size: 44,
+                            color: AppColors.onAccent,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xl),
+                const Text('Locking your contract', style: AppType.title),
+                const SizedBox(height: AppSpacing.lg),
+                for (int i = 0; i < _steps.length; i++)
+                  AnimatedOpacity(
+                    duration: const Duration(milliseconds: 300),
+                    opacity: i <= _step ? 1 : 0.25,
+                    child: Padding(
+                      padding:
+                          const EdgeInsets.symmetric(vertical: 5),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: i < _step || allDone
+                                ? const Icon(
+                                    Icons.check_circle,
+                                    size: 20,
+                                    color: AppColors.success,
+                                  )
+                                : i == _step
+                                    ? const CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: AppColors.accent,
+                                      )
+                                    : const Icon(
+                                        Icons.circle_outlined,
+                                        size: 18,
+                                        color: AppColors.textMuted,
+                                      ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Text(
+                            _steps[i],
+                            style: AppType.body.copyWith(
+                              color: i <= _step
+                                  ? AppColors.textPrimary
+                                  : AppColors.textMuted,
+                              fontWeight: i == _step
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Rotating arc ring around the lock.
+class _RingPainter extends CustomPainter {
+  const _RingPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    final Rect rect = Offset.zero & size;
+    canvas.drawArc(rect.deflate(4), 0, math.pi * 1.25, false, paint);
+    canvas.drawArc(
+      rect.deflate(4),
+      math.pi * 1.45,
+      math.pi * 0.35,
+      false,
+      paint..color = color.withValues(alpha: 0.35),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
