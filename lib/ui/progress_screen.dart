@@ -54,10 +54,58 @@ class ProgressScreen extends StatelessWidget {
     );
   }
 
+  Widget _phaseRow(PhaseProgress phase) {
+    final (String name, String line) = switch (phase.phase) {
+      1 => ('Hard', 'Days 1–30 · The hardest part. Survive it.'),
+      2 => ('Medium', 'Days 31–60 · It gets easier. Keep going.'),
+      _ => ('Normal', 'Days 61–90 · This is your life now.'),
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  name,
+                  style: AppType.body.copyWith(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Text(
+                '${phase.completedDays} / 30',
+                style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(line, style: AppType.bodySecondary),
+          const SizedBox(height: AppSpacing.sm),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadii.pill),
+            child: LinearProgressIndicator(
+              value: phase.fraction,
+              minHeight: 6,
+              backgroundColor: AppColors.surfaceRaised,
+              color: AppColors.accent,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final List<ProgressCell> cells =
-        buildProgressGrid(contract: contract, records: records, today: today);
+    final List<ProgressCell> cells = buildProgressGrid(
+      contract: contract,
+      records: records,
+      today: today,
+    );
     final int? dayNumber = contract.dayNumberOn(today);
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -68,8 +116,8 @@ class ProgressScreen extends StatelessWidget {
           dayNumber == null
               ? 'Outside the contract period.'
               : 'Day $dayNumber of $contractLengthDays · '
-                  '${streak.currentStreak} day streak · '
-                  'longest ${streak.longestStreak}',
+                    '${streak.currentStreak} day streak · '
+                    'longest ${streak.longestStreak}',
           style: AppType.bodySecondary,
         ),
         if (streak.hasBroken) ...<Widget>[
@@ -81,30 +129,22 @@ class ProgressScreen extends StatelessWidget {
             style: AppType.body.copyWith(color: AppColors.danger),
           ),
         ],
-        const SectionHeader('Phases'),
-        AppCard(
-          child: Column(
-            children: <Widget>[
-              for (final PhaseProgress phase in phaseProgress(cells))
-                PhaseProgressBar(progress: phase),
-            ],
-          ),
-        ),
+        const SectionHeader('Your journey'),
+        for (final PhaseProgress phase in phaseProgress(cells))
+          _phaseRow(phase),
         const SectionHeader('Every day'),
-        AppCard(
-          child: GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 10,
-              mainAxisSpacing: AppSpacing.xs,
-              crossAxisSpacing: AppSpacing.xs,
-            ),
-            itemCount: cells.length,
-            itemBuilder: (BuildContext context, int index) {
-              return ProgressGridCell(cell: cells[index]);
-            },
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 10,
+            mainAxisSpacing: AppSpacing.xs,
+            crossAxisSpacing: AppSpacing.xs,
           ),
+          itemCount: cells.length,
+          itemBuilder: (BuildContext context, int index) {
+            return ProgressGridCell(cell: cells[index]);
+          },
         ),
         const SizedBox(height: AppSpacing.md),
         // Colour legend: small box + small label beside it (Nur).
@@ -115,11 +155,7 @@ class ProgressScreen extends StatelessWidget {
             _legend(AppColors.accent, AppColors.accent, 'Completed'),
             _legend(AppColors.acceptedBlue, AppColors.acceptedBlue, 'Today'),
             _legend(AppColors.surface, AppColors.danger, 'Missed'),
-            _legend(
-              AppColors.surfaceRaised,
-              AppColors.border,
-              'Coming days',
-            ),
+            _legend(AppColors.surfaceRaised, AppColors.border, 'Coming days'),
           ],
         ),
         const SizedBox(height: AppSpacing.huge),
