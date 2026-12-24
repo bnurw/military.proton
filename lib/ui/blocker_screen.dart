@@ -147,30 +147,21 @@ class _BlockerScreenState extends State<BlockerScreen>
               ],
             ),
           ),
-          const SizedBox(width: AppSpacing.sm),
-          Text(
-            on ? 'On' : 'Off',
-            style: AppType.body.copyWith(
-              fontWeight: FontWeight.w700,
-              color: on ? AppColors.acceptedBlue : AppColors.danger,
+          const SizedBox(width: AppSpacing.md),
+          // Symbol only, same 48 circle as the permission rows below;
+          // the word lives in the tooltip (long-press).
+          Tooltip(
+            message: on ? 'On' : 'Off',
+            child: CircleAvatar(
+              radius: 24,
+              backgroundColor: on ? AppColors.acceptedBlue : AppColors.danger,
+              child: on
+                  ? const Icon(Icons.check, size: 24, color: AppColors.onAccent)
+                  : const CustomIcon(
+                      CustomIconName.lock,
+                      color: AppColors.onAccent,
+                    ),
             ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Container(
-            width: 40,
-            height: 40,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: on ? AppColors.acceptedBlue : AppColors.danger,
-              shape: BoxShape.circle,
-            ),
-            child: on
-                ? const Icon(Icons.check, size: 22, color: AppColors.onAccent)
-                : const CustomIcon(
-                    CustomIconName.lock,
-                    size: 20,
-                    color: AppColors.onAccent,
-                  ),
           ),
         ],
       ),
@@ -182,7 +173,12 @@ class _BlockerScreenState extends State<BlockerScreen>
     final BlockerStatus? status = _status;
     final DisciplineContract contract = widget.contract;
     return ListView(
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.lg,
+        AppSpacing.xl,
+        AppSpacing.lg,
+      ),
       children: <Widget>[
         const Text('Blocker', style: AppType.sectionTitle),
         const SizedBox(height: AppSpacing.sm),
@@ -217,20 +213,10 @@ class _BlockerScreenState extends State<BlockerScreen>
             'Blocking active now',
             'Blocked apps stay blocked in locked time',
             status.blockingActive,
-          ),
-          _statusRow(
-            CustomIconName.alarm,
-            'Exact alarms',
-            'Lock windows start at the exact minute',
-            status.exactAlarmEnabled,
-          ),
-          _statusRow(
-            CustomIconName.bell,
-            'Notifications',
-            'Warns before lock time starts',
-            status.notificationsEnabled,
             last: true,
           ),
+          // Exact alarms / Notifications live once, under
+          // Permissions below — not repeated here.
         ],
         const SectionHeader('Permissions'),
         PermissionSetup(platform: widget.platform),

@@ -20,6 +20,7 @@ import '../domain/streak.dart';
 import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
+import 'about_screen.dart';
 
 /// The daily command center.
 class TodayScreen extends StatefulWidget {
@@ -193,7 +194,37 @@ class _TodayScreenState extends State<TodayScreen> {
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       children: <Widget>[
-        const Text('Today', style: AppType.sectionTitle),
+        Row(
+          children: <Widget>[
+            const Expanded(child: Text('Today', style: AppType.sectionTitle)),
+            Tooltip(
+              message: 'About',
+              child: Material(
+                color: AppColors.surface,
+                shape: const CircleBorder(
+                  side: BorderSide(color: AppColors.border),
+                ),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (BuildContext context) => const AboutScreen(),
+                      ),
+                    );
+                  },
+                  child: const SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: Center(
+                      child: CustomIcon(CustomIconName.info, size: 22),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: AppSpacing.xs),
         Text(
           contract.goal,
@@ -487,7 +518,7 @@ class _ChecklistRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          SizedBox(width: 64, child: Text(timeLabel, style: AppType.time)),
+          SizedBox(width: 86, child: Text(timeLabel, style: AppType.time)),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

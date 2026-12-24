@@ -501,117 +501,136 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   bottom:
                       MediaQuery.of(context).viewInsets.bottom + AppSpacing.xl,
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(title, style: AppType.title),
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      '${selected.length} selected. '
-                      'Nothing locks until you sign.',
-                      style: AppType.bodySecondary,
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    TextField(
-                      decoration: const InputDecoration(
-                        hintText: 'Search apps',
-                        prefixIcon: Icon(Icons.search),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(title, style: AppType.sectionTitle),
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        '${selected.length} selected. '
+                        'Nothing locks until you sign.',
+                        style: AppType.bodySecondary,
                       ),
-                      onChanged: (String value) {
-                        setSheetState(() => query = value);
-                      },
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    Flexible(
-                      child: visible.isEmpty
-                          ? const Padding(
-                              padding: EdgeInsets.symmetric(
-                                vertical: AppSpacing.xl,
-                              ),
-                              child: Text(
-                                'No app matches your search.',
-                                style: AppType.bodySecondary,
-                              ),
-                            )
-                          : ListView.builder(
-                              shrinkWrap: true,
-                              itemCount: visible.length,
-                              itemBuilder: (BuildContext context, int index) {
-                                final InstalledApp app = visible[index];
-                                final bool checked = selected.contains(
-                                  app.packageName,
-                                );
-                                // Real app icon + name; selection is a
-                                // round fill mark, never a tick (Nur).
-                                return Material(
-                                  color: Colors.transparent,
-                                  child: InkWell(
-                                    onTap: () {
-                                      setSheetState(() {
-                                        if (checked) {
-                                          selected.remove(app.packageName);
-                                        } else {
-                                          selected.add(app.packageName);
-                                        }
-                                      });
-                                    },
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: AppSpacing.sm,
-                                      ),
-                                      child: Row(
-                                        children: <Widget>[
-                                          _appIcon(app.packageName),
-                                          const SizedBox(width: AppSpacing.md),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: <Widget>[
-                                                Text(
-                                                  app.label,
-                                                  style: AppType.body.copyWith(
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  app.packageName,
-                                                  style: AppType.caption,
-                                                ),
-                                              ],
+                      const SizedBox(height: AppSpacing.lg),
+                      TextField(
+                        decoration: const InputDecoration(
+                          hintText: 'Search apps',
+                          prefixIcon: Icon(Icons.search),
+                        ),
+                        onChanged: (String value) {
+                          setSheetState(() => query = value);
+                        },
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Flexible(
+                        child: visible.isEmpty
+                            ? const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  vertical: AppSpacing.xl,
+                                ),
+                                child: Text(
+                                  'No app matches your search.',
+                                  style: AppType.bodySecondary,
+                                ),
+                              )
+                            : ListView.builder(
+                                shrinkWrap: true,
+                                itemCount: visible.length,
+                                itemBuilder: (BuildContext context, int index) {
+                                  final InstalledApp app = visible[index];
+                                  final bool checked = selected.contains(
+                                    app.packageName,
+                                  );
+                                  // Real app icon + name; selection is a
+                                  // round fill mark, never a tick (Nur).
+                                  return Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      onTap: () {
+                                        setSheetState(() {
+                                          if (checked) {
+                                            selected.remove(app.packageName);
+                                          } else {
+                                            selected.add(app.packageName);
+                                          }
+                                        });
+                                      },
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: AppSpacing.sm,
+                                        ),
+                                        child: Row(
+                                          children: <Widget>[
+                                            _appIcon(app.packageName),
+                                            const SizedBox(
+                                              width: AppSpacing.md,
                                             ),
-                                          ),
-                                          Container(
-                                            width: 26,
-                                            height: 26,
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              color: checked
-                                                  ? AppColors.selectedFill
-                                                  : Colors.transparent,
-                                              border: Border.all(
-                                                color: checked
-                                                    ? AppColors.selectedFill
-                                                    : AppColors.border,
-                                                width: 1.8,
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: <Widget>[
+                                                  Text(
+                                                    app.label,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: AppType.body
+                                                        .copyWith(
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                        ),
+                                                  ),
+                                                  Text(
+                                                    app.packageName,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: AppType.caption,
+                                                  ),
+                                                ],
                                               ),
                                             ),
-                                          ),
-                                        ],
+                                            const SizedBox(
+                                              width: AppSpacing.md,
+                                            ),
+                                            Container(
+                                              width: 26,
+                                              height: 26,
+                                              decoration: BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                color: checked
+                                                    ? AppColors.selectedFill
+                                                    : Colors.transparent,
+                                                border: Border.all(
+                                                  color: checked
+                                                      ? AppColors.selectedFill
+                                                      : AppColors.border,
+                                                  width: 1.8,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                );
-                              },
-                            ),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    PrimaryButton(
-                      label: 'Done',
-                      onPressed: () => Navigator.of(sheetContext).pop(selected),
-                    ),
-                  ],
+                                  );
+                                },
+                              ),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      PrimaryButton(
+                        label: 'Done',
+                        onPressed: () =>
+                            Navigator.of(sheetContext).pop(selected),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -700,9 +719,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       child: ExpansionTile(
         tilePadding: EdgeInsets.zero,
         childrenPadding: EdgeInsets.zero,
-        title: const Text(
+        title: Text(
           'Advanced: type package name',
-          style: AppType.caption,
+          style: AppType.bodySecondary.copyWith(fontWeight: FontWeight.w600),
         ),
         children: <Widget>[
           AppTextField(
@@ -729,7 +748,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (packages.isEmpty) {
       return const SizedBox.shrink();
     }
-    final List<String> sorted = packages.toList()..sort();
+    final List<String> sorted = packages.toList()
+      ..sort(
+        (String a, String b) =>
+            _labelForPackage(a).compareTo(_labelForPackage(b)),
+      );
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
       child: Wrap(
@@ -737,39 +760,46 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         runSpacing: AppSpacing.sm,
         children: <Widget>[
           for (final String pkg in sorted)
-            Container(
-              padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
-              decoration: BoxDecoration(
-                color: AppColors.selectedFill,
-                borderRadius: BorderRadius.circular(AppRadii.pill),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  _appIcon(pkg, size: 26),
-                  const SizedBox(width: AppSpacing.sm),
-                  Text(
-                    _labelForPackage(pkg),
-                    style: const TextStyle(
-                      color: AppColors.onAccent,
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  InkWell(
-                    onTap: () => _mutate(() => onRemove(pkg)),
-                    customBorder: const CircleBorder(),
-                    child: const Padding(
-                      padding: EdgeInsets.all(4),
-                      child: Icon(
-                        Icons.close,
-                        size: 16,
-                        color: AppColors.onAccent,
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 280),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+                decoration: BoxDecoration(
+                  color: AppColors.selectedFill,
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    _appIcon(pkg, size: 26),
+                    const SizedBox(width: AppSpacing.sm),
+                    Flexible(
+                      child: Text(
+                        _labelForPackage(pkg),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.onAccent,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 2),
+                    InkWell(
+                      onTap: () => _mutate(() => onRemove(pkg)),
+                      customBorder: const CircleBorder(),
+                      child: const Padding(
+                        padding: EdgeInsets.all(6),
+                        child: Icon(
+                          Icons.close,
+                          size: 16,
+                          color: AppColors.onAccent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
         ],
@@ -800,20 +830,29 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         borderRadius: BorderRadius.circular(AppRadii.pill),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(6, 5, 16, 5),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              _appIcon(packageName, size: 30),
-              const SizedBox(width: AppSpacing.sm),
-              Text(
-                label,
-                style: TextStyle(
-                  color: selected ? AppColors.onAccent : AppColors.textPrimary,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 260),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                _appIcon(packageName, size: 30),
+                const SizedBox(width: AppSpacing.sm),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: selected
+                          ? AppColors.onAccent
+                          : AppColors.textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -979,7 +1018,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _mutate(() {
       _locating = false;
       if (detectError != null) {
-        _locationNote = detectError;
+        // One warning only: the top error pill below. No duplicate
+        // inline copy of the same message.
+        _locationNote = null;
       } else {
         _locationDetected = true;
         _latitudeController.text = location!.latitude!.toStringAsFixed(4);
@@ -1400,8 +1441,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         last: true,
         onTap: () => _openSection(
           icon: CustomIconName.clock,
-          title: "Today's anchors (preview)",
-          subtitle: 'Your fixed times for today.',
+          title: "Today's anchors",
+          subtitle: 'Your fixed times for today (preview).',
           content: _anchorsSection,
         ),
       ),
@@ -1463,152 +1504,145 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   List<Widget> _faithSection() {
     return <Widget>[
-      AppCard(
-        child: FixedSelectGrid(
-          labels: <String>[
-            for (final FaithMode mode in FaithMode.values) mode.label,
-          ],
-          selected: <bool>[
-            for (final FaithMode mode in FaithMode.values) _faithMode == mode,
-          ],
-          onTap: (int index) {
-            _mutate(() => _faithMode = FaithMode.values[index]);
-          },
-        ),
+      FixedSelectGrid(
+        labels: <String>[
+          for (final FaithMode mode in FaithMode.values) mode.label,
+        ],
+        selected: <bool>[
+          for (final FaithMode mode in FaithMode.values) _faithMode == mode,
+        ],
+        onTap: (int index) {
+          _mutate(() => _faithMode = FaithMode.values[index]);
+        },
       ),
     ];
   }
 
   List<Widget> _calculationSection() {
     return <Widget>[
-      AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            FixedSelectGrid(
-              labels: <String>[
-                for (final IslamicCalculationMethod method
-                    in IslamicCalculationMethod.values)
-                  method.label,
-              ],
-              selected: <bool>[
-                for (final IslamicCalculationMethod method
-                    in IslamicCalculationMethod.values)
-                  _islamicMethod == method,
-              ],
-              onTap: (int index) {
-                _mutate(
-                  () => _islamicMethod = IslamicCalculationMethod.values[index],
-                );
-              },
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            ToggleRow(
-              label: 'Hanafi Asr time',
-              icon: CustomIconName.clock,
-              subtitle:
-                  'On = Asr a little later (Hanafi). Off = Asr earlier. '
-                  'This locks at signing.',
-              value: _hanafiAsr,
-              onChanged: (bool value) => _mutate(() => _hanafiAsr = value),
-            ),
-          ],
-        ),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          FixedSelectGrid(
+            labels: <String>[
+              for (final IslamicCalculationMethod method
+                  in IslamicCalculationMethod.values)
+                method.label,
+            ],
+            selected: <bool>[
+              for (final IslamicCalculationMethod method
+                  in IslamicCalculationMethod.values)
+                _islamicMethod == method,
+            ],
+            onTap: (int index) {
+              _mutate(
+                () => _islamicMethod = IslamicCalculationMethod.values[index],
+              );
+            },
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          ToggleRow(
+            label: 'Hanafi Asr time',
+            icon: CustomIconName.clock,
+            subtitle:
+                'On = Asr a little later (Hanafi). Off = Asr earlier. '
+                'This locks at signing.',
+            value: _hanafiAsr,
+            onChanged: (bool value) => _mutate(() => _hanafiAsr = value),
+          ),
+        ],
       ),
     ];
   }
 
   List<Widget> _seasonalSection() {
     return <Widget>[
-      AppCard(
-        child: ToggleRow(
-          label: 'Seasonal fasting & special days',
-          subtitle: 'You can turn this on later. Once on, it never turns off.',
-          value: _seasonalObservance,
-          onChanged: (bool value) {
-            _mutate(() => _seasonalObservance = value);
-          },
-        ),
+      ToggleRow(
+        label: 'Seasonal fasting & special days',
+        subtitle: 'You can turn this on later. Once on, it never turns off.',
+        value: _seasonalObservance,
+        onChanged: (bool value) {
+          _mutate(() => _seasonalObservance = value);
+        },
       ),
     ];
   }
 
   List<Widget> _locationSection() {
     return <Widget>[
-      AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            SecondaryButton(
-              label: _locating ? 'Detecting location…' : 'Detect my location',
-              busy: _locating,
-              onPressed: _locating ? null : _detectLocation,
-            ),
-            if (_locationNote != null) ...<Widget>[
-              const SizedBox(height: AppSpacing.md),
-              Text(_locationNote!, style: AppType.bodySecondary),
-            ],
-            const SizedBox(height: AppSpacing.lg),
-            AppTextField(
-              controller: _cityController,
-              label: 'Your city',
-              hint: 'Dhaka',
-              helperText: 'Detect fills this. You can also write it yourself.',
-            ),
-            AppTextField(
-              controller: _timezoneController,
-              label: 'IANA timezone',
-              hint: 'Asia/Dhaka (Bangladesh)',
-              helperText: 'Detect fills this. For Bangladesh it is Asia/Dhaka.',
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            AppTextField(
-              controller: _offsetController,
-              label: 'UTC offset in minutes',
-              hint: '360',
-              helperText: 'Filled from this phone. Bangladesh is 360.',
-              keyboardType: TextInputType.number,
-            ),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Expanded(
-                  child: AppTextField(
-                    controller: _latitudeController,
-                    label: 'Latitude',
-                    hint: '22.6847',
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                      signed: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: AppTextField(
-                    controller: _longitudeController,
-                    label: 'Longitude',
-                    hint: '90.6524',
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                      signed: true,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          SecondaryButton(
+            label: _locating ? 'Detecting location…' : 'Detect my location',
+            busy: _locating,
+            onPressed: _locating ? null : _detectLocation,
+          ),
+          if (_locationNote != null) ...<Widget>[
+            const SizedBox(height: AppSpacing.md),
+            Text(_locationNote!, style: AppType.bodySecondary),
           ],
-        ),
+          const SizedBox(height: AppSpacing.lg),
+          AppTextField(
+            controller: _cityController,
+            label: 'Your city',
+            hint: 'Dhaka',
+            helperText: 'Detect fills this. You can also write it yourself.',
+          ),
+          AppTextField(
+            controller: _timezoneController,
+            label: 'IANA timezone',
+            hint: 'Asia/Dhaka (Bangladesh)',
+            helperText: 'Detect fills this. For Bangladesh it is Asia/Dhaka.',
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          AppTextField(
+            controller: _offsetController,
+            label: 'UTC offset in minutes',
+            hint: '360',
+            helperText: 'Filled from this phone. Bangladesh is 360.',
+            keyboardType: TextInputType.number,
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                child: AppTextField(
+                  controller: _latitudeController,
+                  label: 'Latitude',
+                  hint: '22.6847',
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: AppTextField(
+                  controller: _longitudeController,
+                  label: 'Longitude',
+                  hint: '90.6524',
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     ];
   }
 
   List<Widget> _confirmSection() {
     return <Widget>[
-      AppCard(
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadii.lg),
-          onTap: () => _mutate(() => _timezoneConfirmed = !_timezoneConfirmed),
+      InkWell(
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        onTap: () => _mutate(() => _timezoneConfirmed = !_timezoneConfirmed),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
           child: Row(
             children: <Widget>[
               // Shield button: plain grey shield; tap -> blue + tick.
@@ -1649,7 +1683,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: <Widget>[
                     Text(
-                      'Confirm this is really yours',
+                      'This place is mine',
                       style: TextStyle(
                         fontSize: 16.5,
                         fontWeight: FontWeight.w700,
@@ -1657,8 +1691,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     ),
                     SizedBox(height: 3),
                     Text(
-                      'Your prayer and lock times come from this place. '
-                      'After signing, it cannot be changed for 90 days.',
+                      'Tap the shield to confirm. After signing, it '
+                      'cannot be changed for 90 days.',
                       style: AppType.bodySecondary,
                     ),
                   ],
@@ -1683,13 +1717,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ];
     }
     return <Widget>[
-      AppCard(
-        child: Column(
-          children: <Widget>[
-            for (final Anchor anchor in previewSchedule.anchors)
-              RuleRow(label: anchor.name, value: anchor.timeLabel),
-          ],
-        ),
+      Column(
+        children: <Widget>[
+          for (final Anchor anchor in previewSchedule.anchors)
+            RuleRow(label: anchor.name, value: anchor.timeLabel),
+        ],
       ),
     ];
   }
@@ -1850,7 +1882,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         children: <Widget>[
                           Padding(
                             padding: const EdgeInsets.fromLTRB(
-                              AppSpacing.lg,
+                              AppSpacing.xl,
                               AppSpacing.md,
                               AppSpacing.xl,
                               AppSpacing.sm,
@@ -1969,9 +2001,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   /// pages. One error at a time (Nur).
   Widget _errorPill() {
     return Positioned(
-      top: AppSpacing.md,
-      left: AppSpacing.lg,
-      right: AppSpacing.lg,
+      // Below the page header so it never covers the back button;
+      // ErrorBanner's own xl margin aligns it with the content.
+      top: 68,
+      left: 0,
+      right: 0,
       child: IgnorePointer(
         ignoring: _error == null,
         child: AnimatedSlide(
@@ -2004,43 +2038,37 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         style: AppType.bodySecondary,
       ),
       const SizedBox(height: AppSpacing.lg),
-      AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            TextField(
-              controller: _goalController,
-              minLines: 5,
-              maxLines: 8,
-              maxLength: 120,
-              textCapitalization: TextCapitalization.sentences,
-              style: AppType.body.copyWith(fontSize: 17, height: 1.45),
-              decoration: const InputDecoration(
-                hintText: 'Pray on time, study 4 hours daily, no games',
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                filled: false,
-                counterText: '',
-                contentPadding: EdgeInsets.zero,
-              ),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          TextField(
+            controller: _goalController,
+            minLines: 5,
+            maxLines: 8,
+            maxLength: 120,
+            textCapitalization: TextCapitalization.sentences,
+            style: AppType.body.copyWith(fontSize: 17, height: 1.45),
+            decoration: const InputDecoration(
+              hintText: 'Pray on time, study 4 hours daily, no games',
+              counterText: '',
+              contentPadding: EdgeInsets.all(AppSpacing.lg),
             ),
-            const SizedBox(height: AppSpacing.sm),
-            Align(
-              alignment: Alignment.centerRight,
-              child: ValueListenableBuilder<TextEditingValue>(
-                valueListenable: _goalController,
-                builder:
-                    (BuildContext context, TextEditingValue value, Widget? _) {
-                      return Text(
-                        '${value.text.length} / 120',
-                        style: AppType.caption,
-                      );
-                    },
-              ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Align(
+            alignment: Alignment.centerRight,
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _goalController,
+              builder:
+                  (BuildContext context, TextEditingValue value, Widget? _) {
+                    return Text(
+                      '${value.text.length} / 120',
+                      style: AppType.caption,
+                    );
+                  },
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     ];
   }
@@ -2165,6 +2193,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         label: 'Add gaming app',
         onPressed: _installedAppsReady ? _chooseGamingApps : null,
       ),
+      if (!_installedAppsLoading && !_installedAppsReady)
+        const Padding(
+          padding: EdgeInsets.only(top: AppSpacing.sm),
+          child: Text(
+            'App list is not available here. Open Advanced below.',
+            style: AppType.caption,
+          ),
+        ),
       _advancedPackageField(
         controller: _gamingAppsController,
         hint: 'com.dts.freefireth',
@@ -2227,6 +2263,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         label: 'Add always-allowed app',
         onPressed: _installedAppsReady ? _chooseWhitelistApps : null,
       ),
+      if (!_installedAppsLoading && !_installedAppsReady)
+        const Padding(
+          padding: EdgeInsets.only(top: AppSpacing.sm),
+          child: Text(
+            'App list is not available here. Open Advanced below.',
+            style: AppType.caption,
+          ),
+        ),
       _advancedPackageField(
         controller: _whitelistAppsController,
         hint: 'com.bKash.customerapp',
@@ -2279,88 +2323,87 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         'of max 16h a day.',
         style: AppType.bodySecondary,
       ),
-      const SizedBox(height: AppSpacing.lg),
-      AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            for (int i = 0; i < _notificationWindows.length; i++) ...<Widget>[
-              if (i > 0) const SizedBox(height: AppSpacing.lg),
-              // Each window is its own mini card; the cancel badge
-              // sits ON its top corner so it is impossible to miss.
-              Stack(
-                clipBehavior: Clip.none,
-                children: <Widget>[
-                  Container(
-                    padding: const EdgeInsets.all(AppSpacing.lg),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceRaised,
-                      borderRadius: BorderRadius.circular(AppRadii.md),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: WindowPickerRow(
-                      window: _notificationWindows[i],
-                      onChanged: (BlockWindow window) {
-                        if (_windowFits(window, replaceIndex: i)) {
-                          _mutate(() => _notificationWindows[i] = window);
-                        }
-                      },
-                    ),
+      // Extra room: each window's cancel badge sits above its corner.
+      const SizedBox(height: AppSpacing.xl),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          for (int i = 0; i < _notificationWindows.length; i++) ...<Widget>[
+            if (i > 0) const SizedBox(height: AppSpacing.xl),
+            // Each window is its own mini card; the cancel badge
+            // sits ON its top corner so it is impossible to miss.
+            Stack(
+              clipBehavior: Clip.none,
+              children: <Widget>[
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceRaised,
+                    borderRadius: BorderRadius.circular(AppRadii.md),
+                    border: Border.all(color: AppColors.border),
                   ),
-                  Positioned(
-                    top: -12,
-                    right: -8,
-                    child: Material(
-                      color: AppColors.danger,
-                      shape: const CircleBorder(),
-                      elevation: 2,
-                      child: InkWell(
-                        customBorder: const CircleBorder(),
-                        onTap: () {
-                          _mutate(() => _notificationWindows.removeAt(i));
-                        },
-                        child: const SizedBox(
-                          width: 30,
-                          height: 30,
-                          child: Icon(
-                            Icons.close,
-                            size: 17,
-                            color: AppColors.onAccent,
-                          ),
+                  child: WindowPickerRow(
+                    window: _notificationWindows[i],
+                    onChanged: (BlockWindow window) {
+                      if (_windowFits(window, replaceIndex: i)) {
+                        _mutate(() => _notificationWindows[i] = window);
+                      }
+                    },
+                  ),
+                ),
+                Positioned(
+                  top: -12,
+                  right: -8,
+                  child: Material(
+                    color: AppColors.danger,
+                    shape: const CircleBorder(),
+                    elevation: 2,
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () {
+                        _mutate(() => _notificationWindows.removeAt(i));
+                      },
+                      child: const SizedBox(
+                        width: 30,
+                        height: 30,
+                        child: Icon(
+                          Icons.close,
+                          size: 17,
+                          color: AppColors.onAccent,
                         ),
                       ),
                     ),
                   ),
-                ],
-              ),
-            ],
-            const SizedBox(height: AppSpacing.md),
-            SecondaryButton(
-              label: 'Add notification window',
-              onPressed: () {
-                final bool duplicate = _notificationWindows.any(
-                  (BlockWindow w) =>
-                      w.startMinute == 13 * 60 && w.endMinute == 15 * 60,
-                );
-                if (duplicate) {
-                  _showError(
-                    'This window is already added. Change its time '
-                    'first, then add another.',
-                  );
-                  return;
-                }
-                const BlockWindow candidate = BlockWindow(
-                  startMinute: 13 * 60,
-                  endMinute: 15 * 60,
-                  label: 'Focus',
-                );
-                if (_windowFits(candidate)) {
-                  _mutate(() => _notificationWindows.add(candidate));
-                }
-              },
+                ),
+              ],
             ),
           ],
-        ),
+          const SizedBox(height: AppSpacing.md),
+          SecondaryButton(
+            label: 'Add notification window',
+            onPressed: () {
+              final bool duplicate = _notificationWindows.any(
+                (BlockWindow w) =>
+                    w.startMinute == 13 * 60 && w.endMinute == 15 * 60,
+              );
+              if (duplicate) {
+                _showError(
+                  'This window is already added. Change its time '
+                  'first, then add another.',
+                );
+                return;
+              }
+              const BlockWindow candidate = BlockWindow(
+                startMinute: 13 * 60,
+                endMinute: 15 * 60,
+                label: 'Focus',
+              );
+              if (_windowFits(candidate)) {
+                _mutate(() => _notificationWindows.add(candidate));
+              }
+            },
+          ),
+        ],
       ),
     ];
   }
@@ -2374,93 +2417,90 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         style: AppType.bodySecondary,
       ),
       const SizedBox(height: AppSpacing.lg),
-      AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            TimePickerRow(
-              label: 'Starts at',
-              minuteOfDay: _deepWorkStartMinute,
-              onChanged: (int minute) {
-                _mutate(() => _deepWorkStartMinute = minute);
-              },
-            ),
-            const SizedBox(height: AppSpacing.md),
-            ValueSliderRow(
-              label: 'Deep work duration',
-              subtitle:
-                  '${formatMinute12(_deepWorkStartMinute)} – '
-                  '${formatMinute12(_deepWorkStartMinute + _deepWorkDurationMinutes)}'
-                  ' · blocked apps stay blocked this whole time.',
-              valueText: formatDurationMinutes(_deepWorkDurationMinutes),
-              value: _deepWorkDurationMinutes.toDouble(),
-              min: 30,
-              max: 480,
-              divisions: 30,
-              step: 15,
-              onChanged: (double value) {
-                _mutate(() => _deepWorkDurationMinutes = value.round());
-              },
-            ),
-            const SizedBox(height: AppSpacing.md),
-            SecondaryButton(
-              label: 'Add deep-work block',
-              onPressed: () {
-                final bool duplicate = _deepWorkBlocks.any(
-                  (DeepWorkBlock b) =>
-                      b.startMinute == _deepWorkStartMinute &&
-                      b.durationMinutes == _deepWorkDurationMinutes,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          TimePickerRow(
+            label: 'Starts at',
+            minuteOfDay: _deepWorkStartMinute,
+            onChanged: (int minute) {
+              _mutate(() => _deepWorkStartMinute = minute);
+            },
+          ),
+          const SizedBox(height: AppSpacing.md),
+          ValueSliderRow(
+            label: 'Deep work duration',
+            subtitle:
+                '${formatMinute12(_deepWorkStartMinute)} – '
+                '${formatMinute12(_deepWorkStartMinute + _deepWorkDurationMinutes)}'
+                ' · blocked apps stay blocked this whole time.',
+            valueText: formatDurationMinutes(_deepWorkDurationMinutes),
+            value: _deepWorkDurationMinutes.toDouble(),
+            min: 30,
+            max: 480,
+            divisions: 30,
+            step: 15,
+            onChanged: (double value) {
+              _mutate(() => _deepWorkDurationMinutes = value.round());
+            },
+          ),
+          const SizedBox(height: AppSpacing.md),
+          SecondaryButton(
+            label: 'Add deep-work block',
+            onPressed: () {
+              final bool duplicate = _deepWorkBlocks.any(
+                (DeepWorkBlock b) =>
+                    b.startMinute == _deepWorkStartMinute &&
+                    b.durationMinutes == _deepWorkDurationMinutes,
+              );
+              if (duplicate) {
+                _showError('Already added. Change time first.');
+                return;
+              }
+              final int totalMinutes = _deepWorkBlocks.fold<int>(
+                0,
+                (int sum, DeepWorkBlock b) => sum + b.durationMinutes,
+              );
+              if (totalMinutes + _deepWorkDurationMinutes > 12 * 60) {
+                _showError('Deep work max 12 hours in one day.');
+                return;
+              }
+              final int newStart = _deepWorkStartMinute;
+              final int newEnd = newStart + _deepWorkDurationMinutes;
+              final bool overlaps = _deepWorkBlocks.any(
+                (DeepWorkBlock b) =>
+                    newStart < b.startMinute + b.durationMinutes &&
+                    b.startMinute < newEnd,
+              );
+              if (overlaps) {
+                _showError('This time overlaps another block.');
+                return;
+              }
+              _mutate(() {
+                _deepWorkBlocks.add(
+                  DeepWorkBlock(
+                    startMinute: _deepWorkStartMinute,
+                    durationMinutes: _deepWorkDurationMinutes,
+                  ),
                 );
-                if (duplicate) {
-                  _showError('Already added. Change time first.');
-                  return;
-                }
-                final int totalMinutes = _deepWorkBlocks.fold<int>(
-                  0,
-                  (int sum, DeepWorkBlock b) => sum + b.durationMinutes,
-                );
-                if (totalMinutes + _deepWorkDurationMinutes > 12 * 60) {
-                  _showError('Deep work max 12 hours in one day.');
-                  return;
-                }
-                final int newStart = _deepWorkStartMinute;
-                final int newEnd = newStart + _deepWorkDurationMinutes;
-                final bool overlaps = _deepWorkBlocks.any(
-                  (DeepWorkBlock b) =>
-                      newStart < b.startMinute + b.durationMinutes &&
-                      b.startMinute < newEnd,
-                );
-                if (overlaps) {
-                  _showError('This time overlaps another block.');
-                  return;
-                }
-                _mutate(() {
-                  _deepWorkBlocks.add(
-                    DeepWorkBlock(
-                      startMinute: _deepWorkStartMinute,
-                      durationMinutes: _deepWorkDurationMinutes,
-                    ),
-                  );
-                });
-              },
-            ),
-            for (int i = 0; i < _deepWorkBlocks.length; i++)
-              RuleRow(
-                label: _deepWorkBlocks[i].label,
-                value:
-                    '${formatMinute12(_deepWorkBlocks[i].startMinute)} – '
-                    '${formatMinute12(_deepWorkBlocks[i].startMinute + _deepWorkBlocks[i].durationMinutes)}'
-                    ' · ${_deepWorkBlocks[i].durationMinutes ~/ 60}h '
-                    '${_deepWorkBlocks[i].durationMinutes % 60}m',
-                trailing: IconButton(
-                  icon: const Icon(Icons.close, color: AppColors.textMuted),
-                  onPressed: () {
-                    _mutate(() => _deepWorkBlocks.removeAt(i));
-                  },
-                ),
+              });
+            },
+          ),
+          for (int i = 0; i < _deepWorkBlocks.length; i++)
+            RuleRow(
+              label: _deepWorkBlocks[i].label,
+              value:
+                  '${formatMinute12(_deepWorkBlocks[i].startMinute)} – '
+                  '${formatMinute12(_deepWorkBlocks[i].startMinute + _deepWorkBlocks[i].durationMinutes)}'
+                  ' · ${formatDurationMinutes(_deepWorkBlocks[i].durationMinutes)}',
+              trailing: IconButton(
+                icon: const Icon(Icons.close, color: AppColors.textMuted),
+                onPressed: () {
+                  _mutate(() => _deepWorkBlocks.removeAt(i));
+                },
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     ];
   }
@@ -2495,25 +2535,24 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     return <Widget>[
       const Text(whitelistSummary, style: AppType.bodySecondary),
       const SizedBox(height: AppSpacing.lg),
-      AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            AppTextField(
-              controller: _contactOneController,
-              label: 'Emergency contact 1 (phone)',
-              hint: '+8801712345678',
-              keyboardType: TextInputType.phone,
-            ),
-            AppTextField(
-              controller: _contactTwoController,
-              label: 'Emergency contact 2 (phone)',
-              hint: '+8801812345678',
-              keyboardType: TextInputType.phone,
-            ),
-          ],
-        ),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          AppTextField(
+            controller: _contactOneController,
+            label: 'Emergency contact 1 (phone)',
+            hint: '+8801712345678',
+            keyboardType: TextInputType.phone,
+          ),
+          AppTextField(
+            controller: _contactTwoController,
+            label: 'Emergency contact 2 (phone)',
+            hint: '+8801812345678',
+            keyboardType: TextInputType.phone,
+          ),
+        ],
       ),
+      const SizedBox(height: AppSpacing.sm),
       const Text(
         'Two different people. Their calls always come through, '
         'even in locked time.',
@@ -2616,7 +2655,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ),
       const SizedBox(height: AppSpacing.md),
       if (contract == null)
-        ErrorBanner(errors.join('\n'))
+        ErrorBanner(errors.first)
       else ...<Widget>[
         RuleRow(label: 'Goal', value: contract.goal),
         RuleRow(label: 'Faith mode', value: contract.faithMode.label),
@@ -2764,12 +2803,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             const SizedBox(height: AppSpacing.md),
             Stack(
               children: <Widget>[
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: <Widget>[
-                    for (int i = 0; i < signingPhrase.length; i++)
-                      _ghostLetter(i),
-                  ],
+                LayoutBuilder(
+                  builder: (BuildContext context, BoxConstraints constraints) {
+                    // 8 fixed 34px cells overflow narrow phones; shrink
+                    // the cells to fit, never the tap area.
+                    final double cell =
+                        ((constraints.maxWidth - 7 * 6) / signingPhrase.length)
+                            .clamp(0, 34)
+                            .toDouble();
+                    return Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: <Widget>[
+                        for (int i = 0; i < signingPhrase.length; i++)
+                          _ghostLetter(i, cell),
+                      ],
+                    );
+                  },
                 ),
                 Positioned.fill(
                   child: Opacity(
@@ -2864,7 +2913,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 color: _signReady ? AppColors.onAccent : AppColors.textMuted,
               ),
               const SizedBox(width: AppSpacing.sm),
-              const Text('Sign the 90-day contract', style: AppType.button),
+              const Flexible(
+                child: Text(
+                  'Sign the 90-day contract',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.button,
+                ),
+              ),
             ],
           ),
         ),
@@ -2874,12 +2930,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   /// One ghost letter cell: light grey until typed, then dark and
   /// bold exactly on its ghost; green when the word is complete.
-  Widget _ghostLetter(int index) {
+  Widget _ghostLetter(int index, double cellWidth) {
     final String typed = _signingController.text.toUpperCase();
     final bool filled = index < typed.length;
     final bool isNext = index == typed.length;
     return Container(
-      width: 34,
+      width: cellWidth,
       height: 48,
       alignment: Alignment.center,
       decoration: BoxDecoration(
@@ -2897,7 +2953,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       child: Text(
         signingPhrase[index],
         style: TextStyle(
-          fontSize: 24,
+          fontSize: cellWidth < 30 ? 20 : 24,
           fontWeight: filled ? FontWeight.w800 : FontWeight.w600,
           color: _signPhraseOk
               ? AppColors.success

@@ -1044,17 +1044,20 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
           setState(() => _tab = index);
         },
         destinations: const <NavigationDestination>[
-          NavigationDestination(icon: Icon(Icons.today), label: 'Today'),
           NavigationDestination(
-            icon: Icon(Icons.grid_view),
+            icon: CustomIcon(CustomIconName.calendar, size: 24),
+            label: 'Today',
+          ),
+          NavigationDestination(
+            icon: CustomIcon(CustomIconName.chart, size: 24),
             label: 'Analytics',
           ),
           NavigationDestination(
-            icon: Icon(Icons.lock_outline),
+            icon: CustomIcon(CustomIconName.lock, size: 24),
             label: 'Locked',
           ),
           NavigationDestination(
-            icon: Icon(Icons.shield_outlined),
+            icon: CustomIcon(CustomIconName.shield, size: 24),
             label: 'Blocker',
           ),
         ],

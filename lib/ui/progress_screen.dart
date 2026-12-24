@@ -73,14 +73,21 @@ class ProgressScreen extends StatelessWidget {
     );
   }
 
-  Widget _phaseRow(PhaseProgress phase) {
+  Widget _phaseRow(PhaseProgress phase, {bool last = false}) {
     final (String name, String line) = switch (phase.phase) {
       1 => ('Hard', 'Days 1–30 · The hardest part. Survive it.'),
       2 => ('Medium', 'Days 31–60 · It gets easier. Keep going.'),
       _ => ('Normal', 'Days 61–90 · This is your life now.'),
     };
-    return Padding(
+    return Container(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+      decoration: BoxDecoration(
+        border: last
+            ? null
+            : const Border(
+                bottom: BorderSide(color: AppColors.border, width: 0.7),
+              ),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -95,6 +102,7 @@ class ProgressScreen extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(width: AppSpacing.sm),
               Text(
                 '${phase.completedDays} / 30',
                 style: AppType.body.copyWith(fontWeight: FontWeight.w600),
@@ -107,7 +115,7 @@ class ProgressScreen extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(AppRadii.pill),
             child: LinearProgressIndicator(
-              value: phase.fraction,
+              value: phase.fraction.clamp(0, 1).toDouble(),
               minHeight: 6,
               backgroundColor: AppColors.surfaceRaised,
               color: AppColors.accent,
@@ -178,13 +186,27 @@ class ProgressScreen extends StatelessWidget {
           title: '90-day journey',
           subtitle: dayNumber == null
               ? dayLine
-              : '$dayLine · longest ${streak.longestStreak}',
+              : 'Day $dayNumber of $contractLengthDays · '
+                    'longest ${streak.longestStreak}',
           onTap: () => _open(
             context,
             icon: CustomIconName.flag,
             title: '90-day journey',
             subtitle: 'Hard, then Medium, then Normal.',
             children: <Widget>[
+              RuleRow(
+                label: 'Current streak',
+                value:
+                    '${streak.currentStreak} '
+                    '${streak.currentStreak == 1 ? 'day' : 'days'}',
+              ),
+              RuleRow(
+                label: 'Longest streak',
+                value:
+                    '${streak.longestStreak} '
+                    '${streak.longestStreak == 1 ? 'day' : 'days'}',
+              ),
+              const SizedBox(height: AppSpacing.md),
               if (streak.hasBroken) ...<Widget>[
                 Text(
                   'Streak broken ${streak.brokenStreaks.length} '
@@ -196,7 +218,7 @@ class ProgressScreen extends StatelessWidget {
                 const SizedBox(height: AppSpacing.md),
               ],
               for (final PhaseProgress phase in phaseProgress(cells))
-                _phaseRow(phase),
+                _phaseRow(phase, last: phase.phase == 3),
             ],
           ),
         ),
@@ -210,6 +232,11 @@ class ProgressScreen extends StatelessWidget {
             title: 'Every day',
             subtitle: 'All 90 days, one by one.',
             children: <Widget>[
+              Text(
+                '$completed completed · $missed missed',
+                style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: AppSpacing.md),
               GridView.builder(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),

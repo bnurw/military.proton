@@ -85,7 +85,7 @@ class _PermissionSetupState extends State<PermissionSetup>
         'Then tap Open settings below.',
         'Find "Military Proton blocker" in the list and tap it.',
         'Turn the switch On and tap Allow.',
-        'Come back here. The red lock turns blue with a tick.',
+        'Come back here. The red lock turns blue.',
       ],
     ),
     _PermissionStep(
@@ -391,18 +391,15 @@ class _PermissionSetupState extends State<PermissionSetup>
                 ),
               )
             else
-              Tooltip(
+              // No nested tap target: the whole row opens the detail page.
+              const Tooltip(
                 message: 'Permission',
-                child: InkWell(
-                  onTap: _busy ? null : () => _openDetail(step),
-                  customBorder: const CircleBorder(),
-                  child: const CircleAvatar(
-                    radius: 24,
-                    backgroundColor: AppColors.danger,
-                    child: CustomIcon(
-                      CustomIconName.lock,
-                      color: AppColors.onAccent,
-                    ),
+                child: CircleAvatar(
+                  radius: 24,
+                  backgroundColor: AppColors.danger,
+                  child: CustomIcon(
+                    CustomIconName.lock,
+                    color: AppColors.onAccent,
                   ),
                 ),
               ),
@@ -475,16 +472,15 @@ class _PermissionSetupState extends State<PermissionSetup>
         const Text(whitelistSummary, style: AppType.bodySecondary),
         if (widget.onFinish != null) ...<Widget>[
           const SizedBox(height: AppSpacing.lg),
+          // One way out: finishing with permissions missing goes
+          // through the explicit skip warning (no duplicate Skip
+          // button bypassing it).
           PrimaryButton(
             label: widget.finishLabel,
             busy: _busy,
-            onPressed: widget.onFinish,
-          ),
-          Center(
-            child: TextButton(
-              onPressed: _busy ? null : _skipWithWarning,
-              child: const Text('Skip for now', style: AppType.bodySecondary),
-            ),
+            onPressed: accepted == _steps.length
+                ? widget.onFinish
+                : _skipWithWarning,
           ),
         ],
       ],
@@ -576,120 +572,164 @@ class _PermissionDetailPageState extends State<_PermissionDetailPage>
   @override
   Widget build(BuildContext context) {
     final _PermissionStep step = widget.step;
+    // Same header shape as the onboarding section pages (page inside
+    // page): back circle, symbol, title + why, status at the right.
+    // No giant title, and the why is not repeated below.
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.xl),
+        child: Column(
           children: <Widget>[
-            Align(
-              alignment: Alignment.centerLeft,
-              child: InkWell(
-                onTap: () => Navigator.of(context).pop(),
-                customBorder: const CircleBorder(),
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.border),
-                    color: AppColors.surface,
-                  ),
-                  child: const Center(
-                    child: CustomIcon(CustomIconName.arrowLeft, size: 22),
-                  ),
-                ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.xl,
+                AppSpacing.md,
+                AppSpacing.xl,
+                AppSpacing.sm,
               ),
-            ),
-            const SizedBox(height: AppSpacing.xl),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Tooltip(
-                  message: step.label,
-                  child: CustomIcon(step.icon, size: 34),
-                ),
-                const SizedBox(width: AppSpacing.lg),
-                Expanded(child: Text(step.label, style: AppType.title)),
-                if (_checking)
-                  const SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 3,
-                      color: AppColors.accent,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Material(
+                    color: AppColors.surface,
+                    shape: const CircleBorder(
+                      side: BorderSide(color: AppColors.border),
                     ),
-                  )
-                else if (_granted == true)
-                  const Tooltip(
-                    message: 'Accepted',
-                    child: CircleAvatar(
-                      radius: 24,
-                      backgroundColor: AppColors.acceptedBlue,
-                      child: Icon(
-                        Icons.check,
-                        size: 24,
-                        color: AppColors.onAccent,
-                      ),
-                    ),
-                  )
-                else
-                  const Tooltip(
-                    message: 'Permission',
-                    child: CircleAvatar(
-                      radius: 24,
-                      backgroundColor: AppColors.danger,
-                      child: CustomIcon(
-                        CustomIconName.lock,
-                        color: AppColors.onAccent,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Text(step.why, style: AppType.bodySecondary),
-            const SizedBox(height: AppSpacing.xl),
-            const Text('How to turn it on', style: AppType.sectionTitle),
-            const SizedBox(height: AppSpacing.lg),
-            for (int i = 0; i < step.steps.length; i++)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.lg),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Container(
-                      width: 30,
-                      height: 30,
-                      alignment: Alignment.center,
-                      decoration: const BoxDecoration(
-                        color: AppColors.selectedFill,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Text(
-                        '${i + 1}',
-                        style: const TextStyle(
-                          color: AppColors.onAccent,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
+                    child: InkWell(
+                      onTap: () => Navigator.of(context).pop(),
+                      customBorder: const CircleBorder(),
+                      child: const SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: Center(
+                          child: CustomIcon(CustomIconName.arrowLeft, size: 22),
                         ),
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(step.steps[i], style: AppType.body),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Tooltip(
+                      message: step.label,
+                      child: CustomIcon(
+                        step.icon,
+                        size: 26,
+                        color: _granted == true
+                            ? AppColors.textPrimary
+                            : AppColors.textSecondary,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(step.label, style: AppType.sectionTitle),
+                          const SizedBox(height: 2),
+                          Text(step.why, style: AppType.sectionSubtitle),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  // Unknown yet (_granted null) spins; never flash a
+                  // false red lock before the first status read.
+                  if (_checking || _granted == null)
+                    const Tooltip(
+                      message: 'Checking…',
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 3,
+                          color: AppColors.accent,
+                        ),
+                      ),
+                    )
+                  else if (_granted == true)
+                    const Tooltip(
+                      message: 'Accepted',
+                      child: CircleAvatar(
+                        radius: 24,
+                        backgroundColor: AppColors.acceptedBlue,
+                        child: Icon(
+                          Icons.check,
+                          size: 24,
+                          color: AppColors.onAccent,
+                        ),
+                      ),
+                    )
+                  else
+                    const Tooltip(
+                      message: 'Permission',
+                      child: CircleAvatar(
+                        radius: 24,
+                        backgroundColor: AppColors.danger,
+                        child: CustomIcon(
+                          CustomIconName.lock,
+                          color: AppColors.onAccent,
+                        ),
+                      ),
+                    ),
+                ],
               ),
-            const SizedBox(height: AppSpacing.md),
-            PrimaryButton(
-              label: 'Open settings',
-              busy: _busy,
-              onPressed: _busy ? null : _openSettings,
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.xl,
+                  AppSpacing.lg,
+                  AppSpacing.xl,
+                  AppSpacing.xl,
+                ),
+                children: <Widget>[
+                  const Text('How to turn it on', style: AppType.sectionTitle),
+                  const SizedBox(height: AppSpacing.lg),
+                  for (int i = 0; i < step.steps.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Container(
+                            width: 30,
+                            height: 30,
+                            alignment: Alignment.center,
+                            decoration: const BoxDecoration(
+                              color: AppColors.selectedFill,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Text(
+                              '${i + 1}',
+                              style: const TextStyle(
+                                color: AppColors.onAccent,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.md),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(step.steps[i], style: AppType.body),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: AppSpacing.md),
+                  PrimaryButton(
+                    label: 'Open settings',
+                    busy: _busy,
+                    onPressed: _busy ? null : _openSettings,
+                  ),
+                ],
+              ),
             ),
           ],
         ),

@@ -60,6 +60,41 @@ class _ContractScreenState extends State<ContractScreen> {
 
   DisciplineContract get _contract => widget.contract;
 
+  /// Readable app name for a package: never the raw package name on
+  /// screen. This screen receives no installed-apps list, so the
+  /// name is derived from the last meaningful package segment.
+  String _appDisplayName(String packageName) {
+    final List<String> segments = packageName
+        .split('.')
+        .where((String part) => part.isNotEmpty)
+        .toList();
+    if (segments.isEmpty) return 'Unknown app';
+    const Set<String> generic = <String>{
+      'android',
+      'app',
+      'apps',
+      'client',
+      'mobile',
+    };
+    String last = segments.last;
+    if (generic.contains(last.toLowerCase()) && segments.length > 1) {
+      last = segments[segments.length - 2];
+    }
+    final String spaced = last
+        .replaceAll(RegExp(r'[_-]+'), ' ')
+        .replaceAllMapped(RegExp(r'(?<=[a-z0-9])(?=[A-Z])'), (Match _) => ' ')
+        .trim();
+    if (spaced.isEmpty) return 'Unknown app';
+    return spaced
+        .split(' ')
+        .map(
+          (String word) => word.isEmpty
+              ? word
+              : '${word[0].toUpperCase()}${word.substring(1)}',
+        )
+        .join(' ');
+  }
+
   Future<void> _submit(DisciplineContract candidate) async {
     final RatchetResult result = validateTightening(_contract, candidate);
     if (result.isRejected) {
@@ -153,7 +188,10 @@ class _ContractScreenState extends State<ContractScreen> {
     if (gaming) {
       if (_contract.isGamingApp(normalised)) {
         if (mounted) {
-          showAppMessage(context, '$normalised is already a gaming app.');
+          showAppMessage(
+            context,
+            '${_appDisplayName(normalised)} is already a gaming app.',
+          );
         }
         return;
       }
@@ -164,7 +202,10 @@ class _ContractScreenState extends State<ContractScreen> {
     }
     if (_contract.isAppBlocked(normalised)) {
       if (mounted) {
-        showAppMessage(context, '$normalised is already blocked.');
+        showAppMessage(
+          context,
+          '${_appDisplayName(normalised)} is already blocked.',
+        );
       }
       return;
     }
@@ -326,7 +367,16 @@ class _ContractScreenState extends State<ContractScreen> {
   @override
   Widget build(BuildContext context) {
     final DisciplineContract contract = _contract;
-    final List<String> sortedApps = contract.blockedApps.toList()..sort();
+    final List<String> sortedApps = contract.blockedApps.toList()
+      ..sort(
+        (String a, String b) =>
+            _appDisplayName(a).compareTo(_appDisplayName(b)),
+      );
+    final List<String> sortedGamingApps = contract.gamingApps.toList()
+      ..sort(
+        (String a, String b) =>
+            _appDisplayName(a).compareTo(_appDisplayName(b)),
+      );
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       children: <Widget>[
@@ -338,90 +388,93 @@ class _ContractScreenState extends State<ContractScreen> {
           style: AppType.bodySecondary,
         ),
         const SectionHeader('Locked'),
-        AppCard(
-          child: Column(
-            children: <Widget>[
-              RuleRow(label: 'Goal', value: contract.goal),
-              RuleRow(label: 'Faith mode', value: contract.faithMode.label),
-              if (contract.faithMode == FaithMode.islam)
-                RuleRow(
-                  label: 'Calculation method',
-                  value:
-                      '${contract.islamicMethod.label} · Asr factor '
-                      '${contract.asrShadowFactor}',
-                ),
+        Column(
+          children: <Widget>[
+            RuleRow(label: 'Goal', value: contract.goal),
+            RuleRow(label: 'Faith mode', value: contract.faithMode.label),
+            if (contract.faithMode == FaithMode.islam)
               RuleRow(
-                label: 'Period',
+                label: 'Calculation method',
                 value:
-                    '${_dateLabel(contract.startDate)} – '
-                    '${_dateLabel(contract.lastDay)}',
+                    '${contract.islamicMethod.label} · Asr factor '
+                    '${contract.asrShadowFactor}',
               ),
-              RuleRow(label: 'Timezone', value: contract.timezoneId),
+            RuleRow(
+              label: 'Period',
+              value:
+                  '${_dateLabel(contract.startDate)} – '
+                  '${_dateLabel(contract.lastDay)}',
+            ),
+            RuleRow(label: 'Timezone', value: contract.timezoneId),
+            RuleRow(
+              label: 'Strictness',
+              value:
+                  '${contract.strictness} · '
+                  '${strictnessLabel(contract.strictness)}',
+            ),
+            RuleRow(
+              label: 'Seasonal observance',
+              value: contract.seasonalObservance ? 'On' : 'Off',
+            ),
+            RuleRow(label: 'Policy version', value: '${contract.version}'),
+            for (final DeepWorkBlock block in contract.deepWorkBlocks)
               RuleRow(
-                label: 'Strictness',
+                label: block.label,
                 value:
-                    '${contract.strictness} · '
-                    '${strictnessLabel(contract.strictness)}',
+                    '${formatMinute12(block.startMinute)} – '
+                    '${formatMinute12(block.endMinute)}'
+                    ' · ${formatDurationMinutes(block.durationMinutes)}',
               ),
-              RuleRow(
-                label: 'Seasonal observance',
-                value: contract.seasonalObservance ? 'On' : 'Off',
-              ),
-              RuleRow(label: 'Policy version', value: '${contract.version}'),
-              for (final DeepWorkBlock block in contract.deepWorkBlocks)
-                RuleRow(
-                  label: block.label,
-                  value:
-                      '${formatMinute12(block.startMinute)} – '
-                      '${formatMinute12(block.endMinute)}'
-                      ' · ${formatDurationMinutes(block.durationMinutes)}',
-                ),
-              for (final String contact in contract.emergencyContacts)
-                RuleRow(label: 'Emergency contact', value: contact),
-            ],
-          ),
+            for (final String contact in contract.emergencyContacts)
+              RuleRow(label: 'Emergency contact', value: contact),
+          ],
         ),
         const SizedBox(height: AppSpacing.md),
         const Text(whitelistSummary, style: AppType.bodySecondary),
         const SectionHeader('Blocked apps'),
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              if (sortedApps.isEmpty)
-                const Text('No apps blocked.', style: AppType.bodySecondary),
-              for (final String app in sortedApps)
-                RuleRow(label: app, value: 'Blocked'),
-              const SizedBox(height: AppSpacing.md),
-              SecondaryButton(
-                label: '+ Add blocked app',
-                onPressed: _busy ? null : _addBlockedApp,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            if (sortedApps.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
+                child: Text('No apps blocked.', style: AppType.bodySecondary),
               ),
-            ],
-          ),
+            for (final String app in sortedApps)
+              RuleRow(label: 'Blocked', value: _appDisplayName(app)),
+            const SizedBox(height: AppSpacing.md),
+            SecondaryButton(
+              label: '+ Add blocked app',
+              onPressed: _busy ? null : _addBlockedApp,
+            ),
+          ],
         ),
         const SectionHeader('Notification blocking'),
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              if (contract.notificationBlockWindows.isEmpty)
-                const Text(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            if (contract.notificationBlockWindows.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
+                child: Text(
                   'No notification windows.',
                   style: AppType.bodySecondary,
                 ),
-              for (
-                int i = 0;
-                i < contract.notificationBlockWindows.length;
-                i++
-              ) ...<Widget>[
-                RuleRow(
-                  label: contract.notificationBlockWindows[i].label.isEmpty
-                      ? 'Window ${i + 1}'
-                      : contract.notificationBlockWindows[i].label,
-                  value: blockWindowLabel(contract.notificationBlockWindows[i]),
-                ),
-                Row(
+              ),
+            for (
+              int i = 0;
+              i < contract.notificationBlockWindows.length;
+              i++
+            ) ...<Widget>[
+              RuleRow(
+                label: contract.notificationBlockWindows[i].label.isEmpty
+                    ? 'Window ${i + 1}'
+                    : contract.notificationBlockWindows[i].label,
+                value: blockWindowLabel(contract.notificationBlockWindows[i]),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                child: Row(
                   children: <Widget>[
                     Expanded(
                       child: TextButton(
@@ -441,82 +494,99 @@ class _ContractScreenState extends State<ContractScreen> {
                     ),
                   ],
                 ),
-              ],
+              ),
             ],
-          ),
+          ],
         ),
         const SectionHeader('Gaming'),
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              RuleRow(
-                label: 'Daily limit',
-                value: formatDurationMinutes(contract.gamingLimitMinutes),
-              ),
-              RuleRow(
-                label: 'Weekly limit',
-                value: formatDurationMinutes(contract.gamingWeeklyLimitMinutes),
-              ),
-              if (contract.gamingApps.isEmpty)
-                const Text(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            RuleRow(
+              label: 'Daily limit',
+              value: formatDurationMinutes(contract.gamingLimitMinutes),
+            ),
+            RuleRow(
+              label: 'Weekly limit',
+              value: formatDurationMinutes(contract.gamingWeeklyLimitMinutes),
+            ),
+            if (contract.gamingApps.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
+                child: Text(
                   'No gaming apps categorised.',
                   style: AppType.bodySecondary,
                 ),
-              for (final String app in (contract.gamingApps.toList()..sort()))
-                RuleRow(label: app, value: 'Gaming'),
-              const SizedBox(height: AppSpacing.md),
-              SecondaryButton(
-                label: '+ Add gaming app',
-                onPressed: _busy ? null : _addGamingApp,
               ),
-              const SizedBox(height: AppSpacing.md),
-              SecondaryButton(
-                label: 'Lower daily gaming limit',
-                onPressed: _busy ? null : _lowerGamingLimit,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              SecondaryButton(
-                label: 'Lower weekly gaming limit',
-                onPressed: _busy ? null : _lowerWeeklyGamingLimit,
-              ),
-            ],
-          ),
+            for (final String app in sortedGamingApps)
+              RuleRow(label: 'Gaming', value: _appDisplayName(app)),
+            const SizedBox(height: AppSpacing.md),
+            SecondaryButton(
+              label: '+ Add gaming app',
+              onPressed: _busy ? null : _addGamingApp,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            SecondaryButton(
+              label: 'Lower daily gaming limit',
+              onPressed: _busy ? null : _lowerGamingLimit,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            SecondaryButton(
+              label: 'Lower weekly gaming limit',
+              onPressed: _busy ? null : _lowerWeeklyGamingLimit,
+            ),
+          ],
         ),
         const SectionHeader('Short video'),
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              RuleRow(
-                label: 'Reels / Shorts block',
-                value: contract.blockShortVideo ? 'On' : 'Off',
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            RuleRow(
+              label: 'Reels / Shorts block',
+              value: contract.blockShortVideo ? 'On' : 'Off',
+            ),
+            if (!contract.blockShortVideo) ...<Widget>[
+              const SizedBox(height: AppSpacing.md),
+              SecondaryButton(
+                label: 'Enable short-video block',
+                onPressed: _busy
+                    ? null
+                    : () => _submit(_candidate(blockShortVideo: true)),
               ),
-              if (!contract.blockShortVideo) ...<Widget>[
-                const SizedBox(height: AppSpacing.md),
-                SecondaryButton(
-                  label: 'Enable short-video block',
-                  onPressed: _busy
-                      ? null
-                      : () => _submit(_candidate(blockShortVideo: true)),
-                ),
-              ],
             ],
-          ),
+          ],
         ),
         const SectionHeader('Raise strictness'),
         Wrap(
           spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
           children: <Widget>[
             for (int level = contract.strictness + 1; level <= 5; level++)
-              ChoiceChip(
-                label: Text('$level · ${strictnessLabel(level)}'),
-                selected: false,
-                onSelected: _busy
+              InkWell(
+                onTap: _busy
                     ? null
-                    : (bool _) {
-                        _submit(_candidate(strictness: level));
-                      },
+                    : () => _submit(_candidate(strictness: level)),
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.lg,
+                    vertical: AppSpacing.md,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Text(
+                    '$level · ${strictnessLabel(level)}',
+                    style: AppType.body.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: _busy
+                          ? AppColors.textMuted
+                          : AppColors.textPrimary,
+                    ),
+                  ),
+                ),
               ),
             if (contract.strictness >= 5)
               const Text(
@@ -550,53 +620,51 @@ class _ContractScreenState extends State<ContractScreen> {
         ],
         if (widget.onDeleteAccount != null) ...<Widget>[
           const SectionHeader('Delete local data'),
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Text(
-                  'There is no account and no server data: everything '
-                  'is stored encrypted on this phone. Deleting local '
-                  'data clears your session and records. Native '
-                  'enforcement lifts only when you uninstall the app, '
-                  'which also removes all local data. This is not a '
-                  'way to weaken rules while keeping the contract, and it '
-                  'cannot be undone. On-device enforcement ends when '
-                  'you uninstall the app after deletion.',
-                  style: AppType.bodySecondary,
-                ),
-                const SizedBox(height: AppSpacing.md),
-                AppTextField(
-                  controller: _deleteController,
-                  label: 'Type DELETE to confirm',
-                ),
-                SecondaryButton(
-                  label: 'Delete my local data permanently',
-                  onPressed: _busy
-                      ? null
-                      : () async {
-                          if (_deleteController.text.trim() !=
-                              deleteAccountPhrase) {
-                            showAppMessage(
-                              context,
-                              'Type DELETE to confirm local data deletion.',
-                            );
-                            return;
-                          }
-                          setState(() => _busy = true);
-                          final String? failure =
-                              await widget.onDeleteAccount!();
-                          if (!mounted) {
-                            return;
-                          }
-                          setState(() => _busy = false);
-                          if (failure != null) {
-                            showAppMessage(context, failure);
-                          }
-                        },
-                ),
-              ],
-            ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Text(
+                'There is no account and no server data: everything '
+                'is stored encrypted on this phone. Deleting local '
+                'data clears your session and records. Native '
+                'enforcement lifts only when you uninstall the app, '
+                'which also removes all local data. This is not a '
+                'way to weaken rules while keeping the contract, and it '
+                'cannot be undone. On-device enforcement ends when '
+                'you uninstall the app after deletion.',
+                style: AppType.bodySecondary,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AppTextField(
+                controller: _deleteController,
+                label: 'Type DELETE to confirm',
+              ),
+              const SizedBox(height: AppSpacing.md),
+              SecondaryButton(
+                label: 'Delete my local data permanently',
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        if (_deleteController.text.trim() !=
+                            deleteAccountPhrase) {
+                          showAppMessage(
+                            context,
+                            'Type DELETE to confirm local data deletion.',
+                          );
+                          return;
+                        }
+                        setState(() => _busy = true);
+                        final String? failure = await widget.onDeleteAccount!();
+                        if (!mounted) {
+                          return;
+                        }
+                        setState(() => _busy = false);
+                        if (failure != null) {
+                          showAppMessage(context, failure);
+                        }
+                      },
+              ),
+            ],
           ),
         ],
         const SizedBox(height: AppSpacing.huge),

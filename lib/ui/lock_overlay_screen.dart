@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import '../data/contract_store.dart';
 import '../domain/contract.dart';
 import '../foundation/constants.dart';
+import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 
@@ -87,48 +88,90 @@ class _LockOverlayScreenState extends State<LockOverlayScreen> {
         backgroundColor: AppColors.background,
         body: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Spacer(),
-                const Text(appName, style: AppType.sectionHeader),
-                const SizedBox(height: AppSpacing.md),
-                Text(widget.activeLabel, style: AppType.title),
-                const SizedBox(height: AppSpacing.lg),
-                CountdownText(
-                  remaining: _remaining,
-                  label: widget.serverVerified
-                      ? 'remaining · verified time'
-                      : 'remaining · local anchored time, lock holds',
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                const Text(
-                  'This lock ends when the window ends. It cannot be '
-                  'dismissed, paused, or shortened.',
-                  style: AppType.bodySecondary,
-                ),
-                const Spacer(),
-                if (contract.emergencyContacts.isNotEmpty)
-                  for (final String contact in contract.emergencyContacts)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                      child: SecondaryButton(
-                        label: 'Emergency call: $contact',
-                        onPressed: () {
-                          widget.platform.openDialer(contact);
-                        },
+            padding: const EdgeInsets.all(AppSpacing.xl),
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                // Scrolls instead of overflowing at large text scale
+                // or with two emergency contacts.
+                return SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight,
+                    ),
+                    child: IntrinsicHeight(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          const Spacer(),
+                          // Symbol first: the custom lock, same dark
+                          // circle as the signing moment.
+                          Container(
+                            width: 92,
+                            height: 92,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: AppColors.accent,
+                            ),
+                            child: const Center(
+                              child: CustomIcon(
+                                CustomIconName.lock,
+                                size: 44,
+                                color: AppColors.onAccent,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.xl),
+                          const Text(appName, style: AppType.sectionHeader),
+                          const SizedBox(height: AppSpacing.md),
+                          Text(widget.activeLabel, style: AppType.title),
+                          const SizedBox(height: AppSpacing.lg),
+                          CountdownText(
+                            remaining: _remaining,
+                            label: widget.serverVerified
+                                ? 'remaining · verified time'
+                                : 'remaining · local anchored time, '
+                                      'lock holds',
+                          ),
+                          const SizedBox(height: AppSpacing.lg),
+                          const Text(
+                            'This lock ends when the window ends. It cannot '
+                            'be dismissed, paused, or shortened.',
+                            style: AppType.bodySecondary,
+                          ),
+                          const Spacer(),
+                          const SizedBox(height: AppSpacing.xl),
+                          // One emergency path: the chosen contacts, or
+                          // the plain dialer when none were chosen. No
+                          // duplicate generic button under the contacts.
+                          if (contract.emergencyContacts.isNotEmpty)
+                            for (final String contact
+                                in contract.emergencyContacts)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  bottom: AppSpacing.md,
+                                ),
+                                child: SecondaryButton(
+                                  label: 'Emergency call: $contact',
+                                  onPressed: () {
+                                    widget.platform.openDialer(contact);
+                                  },
+                                ),
+                              )
+                          else
+                            PrimaryButton(
+                              label: 'Emergency call',
+                              onPressed: () {
+                                widget.platform.openDialer();
+                              },
+                            ),
+                          const SizedBox(height: AppSpacing.md),
+                          const Text(whitelistSummary, style: AppType.caption),
+                        ],
                       ),
                     ),
-                PrimaryButton(
-                  label: 'Emergency call',
-                  onPressed: () {
-                    widget.platform.openDialer();
-                  },
-                ),
-                const SizedBox(height: AppSpacing.md),
-                const Text(whitelistSummary, style: AppType.caption),
-              ],
+                  ),
+                );
+              },
             ),
           ),
         ),
