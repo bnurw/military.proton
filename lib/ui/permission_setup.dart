@@ -81,11 +81,11 @@ class _PermissionSetupState extends State<PermissionSetup>
       granted: (BlockerStatus s) => s.accessibilityEnabled,
       request: (BlockerPlatform p) => p.requestAccessibility(),
       steps: <String>[
-        'Tap Open settings below.',
+        'First: Settings, then Apps, then Military Proton. Tap the three dots at the top and tap "Allow restricted settings". New apps need this first.',
+        'Then tap Open settings below.',
         'Find "Military Proton blocker" in the list and tap it.',
-        'If it is grey and cannot be tapped: go to Settings, then Apps, then Military Proton, tap the three dots at the top, and tap "Allow restricted settings". Then come back to Accessibility.',
         'Turn the switch On and tap Allow.',
-        'Come back here. The red lock turns blue.',
+        'Come back here. The red lock turns blue with a tick.',
       ],
     ),
     _PermissionStep(
