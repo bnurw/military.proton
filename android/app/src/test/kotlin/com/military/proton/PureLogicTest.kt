@@ -32,18 +32,13 @@ class PureLogicTest {
     fun youtubeHomeFeedNotKickedAtOnceStudyStrict() {
         val yt = "com.google.android.youtube"
         FeedScrollGuard.reset(yt)
-        // One fling burst (events <800ms apart) counts once.
-        repeat(10) {
-            assertFalse(FeedScrollGuard.recordScroll(yt, it * 50L))
-        }
-        // Separate home scrolls: 8 more still allowed (9 total)...
-        for (i in 1..8) {
+        // Home / subscriptions / profile: unlimited scrolling,
+        // never feed-shielded in normal mode (Nur).
+        repeat(50) {
             assertFalse(
-                FeedScrollGuard.recordScroll(yt, i * 5_000L),
+                FeedScrollGuard.recordScroll(yt, it * 5_000L),
             )
         }
-        // ...the 10th separate scroll in 2 min shields.
-        assertTrue(FeedScrollGuard.recordScroll(yt, 45_000L))
         // Study mode: strict 3-in-30s remains.
         FeedScrollGuard.reset(yt)
         assertFalse(FeedScrollGuard.recordScroll(yt, 0, strict = true))

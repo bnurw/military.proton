@@ -26,9 +26,13 @@ import android.widget.TextView
  * Actions: return home, or emergency call (dialer always whitelisted).
  * No countdown games, no "unlock early".
  *
- * OS-09: attempts lock-task (screen pinning) while shown — without
- * device-owner provisioning Android may show the pinning prompt or
- * refuse, so failure is graceful and the shield still stands.
+ * OS-09: attempts lock-task (screen pinning) ONLY for a real
+ * lock window (prayer/deep/my/night) or custom lock. A
+ * short-video / blocked-app shield never pins (Nur): pinning
+ * there locked the whole phone and the notification drawer
+ * could not be pulled. Without device-owner provisioning
+ * Android may show the pinning prompt or refuse, so failure
+ * is graceful and the shield still stands.
  * Split-screen/PiP entry exits to Home rather than leaving the
  * blocked app visible beside/over the shield.
  */
@@ -607,6 +611,19 @@ class ShieldActivity : Activity() {
     private fun maybePinOnce() {
         if (keyFlowStarted) return
         val policy = PolicyStore.load(this) ?: return
+        // Short-video / blocked-app / gaming / website shield
+        // outside a lock window: never pin, drawer stays
+        // pullable, Walk away / Back go Home (Nur). Release
+        // any stale pin from an earlier lock shield too.
+        if (!policy.customLockActive(this) &&
+            policy.activeLockedWindow(this) == null
+        ) {
+            try {
+                stopLockTask()
+            } catch (_: Exception) {
+            }
+            return
+        }
         val sessionKey = pinSessionKey(policy)
         if (sessionKey == lastPinAttemptKey) return
         Handler(Looper.getMainLooper()).postDelayed({

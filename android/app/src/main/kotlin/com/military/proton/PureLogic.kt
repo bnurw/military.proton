@@ -422,8 +422,9 @@ object FeedScrollGuard {
         "com.facebook.lite",
         "com.instagram.android",
         "com.instagram.lite",
-        // YouTube home-feed scrolling is the same loop (Nur);
-        // entry grace, scroll-kick, Shorts surface still shields.
+        // YouTube stays in feedPackages for the reel counter /
+        // eye / Shorts surface, but home, subscriptions and
+        // profile are allowed (Nur): only Shorts blocks.
         "com.google.android.youtube",
         "com.google.android.apps.youtube.mango",
         // X / Twitter (Nur): enter and watch long video, but
@@ -436,14 +437,9 @@ object FeedScrollGuard {
     )
     const val SCROLL_LIMIT: Int = 3
     const val WINDOW_MS: Long = 30_000L
-    // YouTube home feed (Nur device): staying/scrolling home
-    // kicked out at once. One fling emits several scroll
-    // events, so 3-in-30s fired on a single swipe. YouTube
-    // home now needs many separate scrolls over a longer
-    // window; Shorts surface/view-id/tap still shield at
-    // once, and Study mode keeps the strict 3-in-30s rule.
-    const val YOUTUBE_SCROLL_LIMIT: Int = 10
-    const val YOUTUBE_WINDOW_MS: Long = 120_000L
+    // YouTube home / subscriptions / profile scrolling never
+    // feed-shields (Nur): only the Shorts surface, view-id
+    // and tab tap shield. Study mode keeps strict 3-in-30s.
     // One swipe = one counted guard scroll (event bursts from
     // a single fling must not trip the limit alone).
     const val MIN_SCROLL_GAP_MS: Long = 800L
@@ -464,17 +460,12 @@ object FeedScrollGuard {
         strict: Boolean = false,
     ): Boolean {
         if (packageName !in feedPackages) return false
-        val youtube = packageName in StudyMode.youtubePackages
-        val limit = if (youtube && !strict) {
-            YOUTUBE_SCROLL_LIMIT
-        } else {
-            SCROLL_LIMIT
+        // YouTube normal mode: home/subscriptions/profile free.
+        if (!strict && packageName in StudyMode.youtubePackages) {
+            return false
         }
-        val window = if (youtube && !strict) {
-            YOUTUBE_WINDOW_MS
-        } else {
-            WINDOW_MS
-        }
+        val limit = SCROLL_LIMIT
+        val window = WINDOW_MS
         val times = scrollTimes.getOrPut(packageName) { mutableListOf() }
         times.removeAll { nowMs - it > window }
         // Burst from one fling: ignore events too close to the

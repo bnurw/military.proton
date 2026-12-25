@@ -241,8 +241,10 @@ class BlockerAccessibilityService : AccessibilityService() {
         }
         if (pkg.isBlank() || pkg == packageName) return
 
-        // Notification shade during a locked window: close it at once
-        // (Nur). Best effort only — Android gives consumer apps no API
+        // Notification shade during a locked window ONLY: close
+        // it at once (Nur). A short-video/blocked-app shield
+        // never closes the shade — the drawer stays pullable.
+        // Best effort only — Android gives consumer apps no API
         // to truly disable the shade; lock-task pinning on the shield
         // blocks it properly when pinning is accepted/provisioned.
         // GLOBAL_ACTION_BACK collapses the shade on most OEM builds.
@@ -396,7 +398,11 @@ class BlockerAccessibilityService : AccessibilityService() {
             // reel limit): once today's scrolls reach the cap,
             // scrolling shields whatever the plan says. Entry
             // stays allowed so Messenger remains reachable.
+            // YouTube home/subscriptions/profile exempt (Nur):
+            // only a Shorts surface shields there, cap included
+            // (handled in the surface branch below).
             if (policy.reelsDailyLimit > 0 &&
+                (study || pkg !in StudyMode.youtubePackages) &&
                 ReelScrollCounter.totalToday(this, policy) >=
                 policy.reelsDailyLimit
             ) {
@@ -423,9 +429,15 @@ class BlockerAccessibilityService : AccessibilityService() {
                         strict = study,
                     )
                 if (surface != null || feedHit) {
+                    val capped = surface != null &&
+                        policy.reelsDailyLimit > 0 &&
+                        ReelScrollCounter.totalToday(this, policy) >=
+                        policy.reelsDailyLimit
                     val decision =
                         ScrollPlanState.onEvent(this, policy, pkg, true)
-                    if (decision == ScrollPlanState.Decision.SHIELD) {
+                    if (capped ||
+                        decision == ScrollPlanState.Decision.SHIELD
+                    ) {
                         ShieldLauncher.launch(
                             this, pkg,
                             surface?.let {
