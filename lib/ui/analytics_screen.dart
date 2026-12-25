@@ -19,6 +19,7 @@ import '../data/contract_store.dart';
 import '../domain/analytics.dart';
 import '../domain/contract.dart';
 import '../foundation/custom_icons.dart';
+import '../foundation/dot_widgets.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 
@@ -35,6 +36,9 @@ enum AnalyticsPart {
 
   /// Weekly scorecard rows.
   scorecard,
+
+  /// Smart groups by average daily use (needs 3 recorded days).
+  smartGroups,
 }
 
 /// One analytics part (graph / top apps / caps / scorecard),
@@ -237,12 +241,67 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
     );
   }
 
+  List<Widget> _smartGroupsPart() {
+    final SmartGroups result = smartGroups(_history);
+    if (!result.ready) {
+      return <Widget>[
+        const SizedBox(height: AppSpacing.lg),
+        const Center(child: DotRingLoading(size: 120)),
+        const SizedBox(height: AppSpacing.lg),
+        Text(
+          'Smart groups need at least 3 days of usage to make '
+          'good groups. ${result.daysRecorded} of 3 days recorded '
+          'so far. Check back in a few days.',
+          style: AppType.bodySecondary,
+          textAlign: TextAlign.center,
+        ),
+      ];
+    }
+    return <Widget>[
+      Text(
+        'Grouped by average use over ${result.daysRecorded} '
+        'recorded days. Real records only.',
+        style: AppType.bodySecondary,
+      ),
+      for (final SmartGroup group in result.groups) ...<Widget>[
+        const SizedBox(height: AppSpacing.lg),
+        SectionHeader(
+          group.title,
+          icon: CustomIconName.chart,
+          subtitle: group.subtitle,
+        ),
+        for (final app in group.apps)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+            child: Row(
+              children: <Widget>[
+                _appIcon(app.packageName, 40),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Text(
+                    _nameFor(app.packageName),
+                    style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Text(
+                  '${formatDurationMinutes(app.avgMinutes)} a day',
+                  style: AppType.bodySecondary,
+                ),
+              ],
+            ),
+          ),
+      ],
+    ];
+  }
+
   Widget _loading() {
     return const Padding(
       padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
       child: Column(
         children: <Widget>[
-          CircularProgressIndicator(color: AppColors.accent),
+          DotRingLoading(),
           SizedBox(height: AppSpacing.md),
           Text('Reading usage from this phone…', style: AppType.bodySecondary),
         ],
@@ -537,6 +596,8 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
           ));
     final List<Widget> children = switch (widget.part) {
       AnalyticsPart.scorecard => _scorecardPart(),
+      AnalyticsPart.smartGroups =>
+        entries == null ? <Widget>[_loading()] : _smartGroupsPart(),
       AnalyticsPart.graph =>
         entries == null
             ? <Widget>[_loading()]

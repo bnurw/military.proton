@@ -465,6 +465,18 @@ class ProgressScreen extends StatelessWidget {
           ),
         ),
         SettingsRow(
+          icon: CustomIconName.chart,
+          title: 'Smart groups',
+          subtitle: 'Apps grouped by average daily use',
+          onTap: () => _open(
+            context,
+            icon: CustomIconName.chart,
+            title: 'Smart groups',
+            subtitle: 'Heavy, regular and light, from real records.',
+            children: <Widget>[_part(AnalyticsPart.smartGroups)],
+          ),
+        ),
+        SettingsRow(
           icon: CustomIconName.gamepad,
           title: 'Gaming caps',
           subtitle:

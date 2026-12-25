@@ -325,3 +325,69 @@ List<UsageHistoryDay> mergeUsageHistoryDays(
   }
   return merged;
 }
+
+/// Smart groups (Nur): apps grouped by average daily use over the
+/// recorded history. Needs at least 3 recorded days with data —
+/// fewer than that makes bad groups, so [ready] is false and the
+/// UI says to check back. Original grouping, real records only.
+class SmartGroup {
+  const SmartGroup({
+    required this.title,
+    required this.subtitle,
+    required this.apps,
+  });
+  final String title;
+  final String subtitle;
+
+  /// (package, average minutes per recorded day), heaviest first.
+  final List<({String packageName, int avgMinutes})> apps;
+}
+
+class SmartGroups {
+  const SmartGroups({required this.daysRecorded, required this.groups});
+  final int daysRecorded;
+  final List<SmartGroup> groups;
+  bool get ready => daysRecorded >= 3;
+}
+
+SmartGroups smartGroups(List<UsageHistoryDay> history) {
+  final List<UsageHistoryDay> days = history
+      .where((UsageHistoryDay d) => d.totalMinutes > 0)
+      .toList();
+  if (days.length < 3) {
+    return SmartGroups(daysRecorded: days.length, groups: const <SmartGroup>[]);
+  }
+  final Map<String, int> totals = <String, int>{};
+  for (final UsageHistoryDay day in days) {
+    day.minutesByPackage.forEach((String pkg, int minutes) {
+      if (minutes > 0) totals[pkg] = (totals[pkg] ?? 0) + minutes;
+    });
+  }
+  final List<({String packageName, int avgMinutes})> apps =
+      <({String packageName, int avgMinutes})>[
+        for (final MapEntry<String, int> e in totals.entries)
+          (packageName: e.key, avgMinutes: (e.value / days.length).round()),
+      ]..sort((a, b) => b.avgMinutes.compareTo(a.avgMinutes));
+  List<({String packageName, int avgMinutes})> pick(bool Function(int) test) =>
+      apps.where((a) => test(a.avgMinutes)).toList();
+  return SmartGroups(
+    daysRecorded: days.length,
+    groups: <SmartGroup>[
+      SmartGroup(
+        title: 'Heavy',
+        subtitle: 'An hour or more a day on average',
+        apps: pick((int m) => m >= 60),
+      ),
+      SmartGroup(
+        title: 'Regular',
+        subtitle: '15 minutes to an hour a day',
+        apps: pick((int m) => m >= 15 && m < 60),
+      ),
+      SmartGroup(
+        title: 'Light',
+        subtitle: 'Under 15 minutes a day',
+        apps: pick((int m) => m < 15),
+      ),
+    ].where((SmartGroup g) => g.apps.isNotEmpty).toList(),
+  );
+}

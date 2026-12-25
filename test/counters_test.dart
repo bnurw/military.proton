@@ -145,4 +145,30 @@ void main() {
       expect(await BlockerPlatform().getBlockedNotificationsToday(), isNull);
     });
   });
+
+  group('smart groups', () {
+    UsageHistoryDay day(String date, Map<String, int> m) =>
+        UsageHistoryDay(date: date, minutesByPackage: m);
+    test('under 3 recorded days is not ready', () {
+      final SmartGroups r = smartGroups(<UsageHistoryDay>[
+        day('2026-12-23', <String, int>{'a': 90}),
+        day('2026-12-24', <String, int>{'a': 90}),
+      ]);
+      expect(r.ready, isFalse);
+      expect(r.daysRecorded, 2);
+    });
+    test('groups by average daily use', () {
+      final SmartGroups r = smartGroups(<UsageHistoryDay>[
+        for (int i = 1; i <= 3; i++)
+          day('2026-12-2$i', <String, int>{'heavy': 90, 'mid': 30, 'lite': 5}),
+      ]);
+      expect(r.ready, isTrue);
+      expect(r.groups.map((SmartGroup g) => g.title), <String>[
+        'Heavy',
+        'Regular',
+        'Light',
+      ]);
+      expect(r.groups.first.apps.single.avgMinutes, 90);
+    });
+  });
 }

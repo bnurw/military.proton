@@ -243,9 +243,12 @@ ThemeData buildAppTheme() {
       backgroundColor: AppColors.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      // No filled indicator pill: selected is black symbol + label,
-      // unselected is grey. Flat, like the rest of the app.
-      indicatorColor: Colors.transparent,
+      // Selected tab sits in a soft pastel pill (Nur), black
+      // symbol + label; unselected is grey.
+      indicatorColor: AppColors.pastelBlue,
+      indicatorShape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
       height: 68,
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       labelTextStyle: WidgetStateProperty.resolveWith<TextStyle>((

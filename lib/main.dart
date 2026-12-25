@@ -1292,8 +1292,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
             ],
           ),
         ),
-        // Hairline above the bar; selected is black, the rest grey.
-        // No indicator pill, no shadow: flat like every other surface.
+        // Hairline above the bar; selected sits in a pastel pill.
         bottomNavigationBar: DecoratedBox(
           decoration: const BoxDecoration(
             border: Border(
