@@ -347,6 +347,11 @@ class MainActivity : FlutterActivity() {
                             call.argument<String>("json").orEmpty()))
                     "loadStudyMode" -> result.success(
                         PolicyStore.loadBlob(this, "study_mode"))
+                    "saveFocus" -> result.success(
+                        PolicyStore.saveBlob(this, "focus_sessions",
+                            call.argument<String>("json").orEmpty()))
+                    "loadFocus" -> result.success(
+                        PolicyStore.loadBlob(this, "focus_sessions"))
                     "loadEmergencyKeys" -> {
                         val policy = PolicyStore.load(this)
                         result.success(

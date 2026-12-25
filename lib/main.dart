@@ -1092,6 +1092,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         keyUnlockUntilEpochMs: _emergencyKeys?.keyUnlockUntilEpochMs ?? 0,
         nextKeyAvailableEpochMs: _emergencyKeys?.nextKeyAvailableEpochMs ?? 0,
         platform: _platform,
+        store: _store,
         onOpenAnalytics: () => setState(() => _tab = 1),
         onOpenLocked: () => setState(() => _tab = 2),
         onOpenBlocker: () => setState(() => _tab = 3),

@@ -138,6 +138,23 @@ class ShieldActivity : Activity() {
                 16f, "#5C5C58",
             )
         )
+        // Breathing pause (original): calm circle, in 4s out 4s.
+        val breath = text("Breathe in…", 18f, "#111111", bold = true)
+        breath.gravity = android.view.Gravity.CENTER
+        root.addView(breath)
+        val breathHandler = Handler(Looper.getMainLooper())
+        var breathIn = true
+        val breathTick = object : Runnable {
+            override fun run() {
+                breathIn = !breathIn
+                breath.text = if (breathIn) "Breathe in…" else "Breathe out…"
+                breath.animate().scaleX(if (breathIn) 1.25f else 1f)
+                    .scaleY(if (breathIn) 1.25f else 1f)
+                    .setDuration(3800L).start()
+                breathHandler.postDelayed(this, 4000L)
+            }
+        }
+        breathHandler.post(breathTick)
         // Emergency contacts first, then dialer (always whitelisted).
         policy?.emergencyContacts?.forEach { contact ->
             root.addView(Button(this).apply {

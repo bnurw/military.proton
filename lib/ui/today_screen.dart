@@ -26,6 +26,7 @@ import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 import 'about_screen.dart';
+import 'focus_screen.dart';
 import 'notification_inbox_screen.dart';
 import 'scroll_plan_widgets.dart';
 
@@ -55,9 +56,11 @@ class TodayScreen extends StatefulWidget {
     this.keysLeft,
     this.keyUnlockUntilEpochMs = 0,
     this.nextKeyAvailableEpochMs = 0,
+    this.store,
   });
 
   /// The signed contract.
+  final ContractStore? store;
   final DisciplineContract contract;
 
   /// Evaluated streak state (server-date based).
@@ -1322,6 +1325,18 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           onTap: _openStudyMode,
         ),
       ],
+      if (widget.store != null)
+        SettingsRow(
+          icon: CustomIconName.timer,
+          title: 'Focus session',
+          actionLabel: 'Start',
+          subtitle: 'Pomodoro by subject. Finish to earn XP.',
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => FocusScreen(store: widget.store!),
+            ),
+          ),
+        ),
       if (widget.keysLeft != null) ...<Widget>[
         SettingsRow(
           icon: CustomIconName.key,

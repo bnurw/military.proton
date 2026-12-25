@@ -284,6 +284,8 @@ abstract final class PolicyMethod {
 
   /// Load Study mode end epoch ms, or null.
   static const String loadStudyMode = 'loadStudyMode';
+  static const String saveFocus = 'saveFocus';
+  static const String loadFocus = 'loadFocus';
 
   /// Load emergency-key state JSON (encrypted native blob):
   /// `{contractId, keysUsed, useEpochsMs, keyUnlockUntilEpochMs}`.

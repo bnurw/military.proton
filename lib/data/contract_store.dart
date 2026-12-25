@@ -32,6 +32,7 @@ import '../domain/analytics.dart';
 import '../domain/auth_session.dart';
 import '../domain/contract.dart';
 import '../domain/emergency_keys.dart';
+import '../domain/focus.dart';
 import '../domain/hmac_sha256.dart';
 import '../domain/ratchet.dart';
 import '../domain/streak.dart';
@@ -149,6 +150,26 @@ class ContractStore {
         ),
       ),
     });
+  }
+
+  Future<List<FocusSession>> loadFocusSessions() async {
+    try {
+      final String? s = await _invoke<String>(PolicyMethod.loadFocus);
+      if (s == null || s.isEmpty) return <FocusSession>[];
+      final Object? d = jsonDecode(s);
+      if (d is! List) return <FocusSession>[];
+      return d.map(FocusSession.tryParse).whereType<FocusSession>().toList();
+    } catch (_) {
+      return <FocusSession>[];
+    }
+  }
+
+  Future<void> saveFocusSessions(List<FocusSession> v) async {
+    try {
+      await _invoke<void>(PolicyMethod.saveFocus, <String, Object?>{
+        'json': jsonEncode(v.map((e) => e.toJson()).toList()),
+      });
+    } on ContractStoreException {}
   }
 
   /// Loads the native emergency-key state for [contractId] into

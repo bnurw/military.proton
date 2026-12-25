@@ -18,6 +18,7 @@ import '../domain/streak.dart';
 import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
+import 'focus_screen.dart';
 import 'scroll_plan_widgets.dart';
 import 'analytics_screen.dart';
 
@@ -474,6 +475,18 @@ class ProgressScreen extends StatelessWidget {
             title: 'Smart groups',
             subtitle: 'Heavy, regular and light, from real records.',
             children: <Widget>[_part(AnalyticsPart.smartGroups)],
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.timer,
+          title: 'Focus XP and badges',
+          subtitle: 'Level, badges and minutes by subject',
+          onTap: () => _open(
+            context,
+            icon: CustomIconName.timer,
+            title: 'Focus XP and badges',
+            subtitle: 'Earned from completed focus sessions only.',
+            children: <Widget>[FocusBadgesPage(store: store)],
           ),
         ),
         SettingsRow(
