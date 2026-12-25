@@ -2376,7 +2376,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   List<String> warningsFor(BlockWindow window) {
-    final AnchorSchedule? schedule = _previewSchedule(withOffsets: true);
+    final AnchorSchedule? schedule = _previewSchedule();
     return customLockOverlapWarnings(
       window,
       deepWorkBlocks: _deepWorkBlocks,
