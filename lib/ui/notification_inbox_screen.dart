@@ -78,7 +78,8 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
             width: size,
             height: size,
             fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => _letterIcon(packageName, size),
+            errorBuilder: (context, error, stack) =>
+                _letterIcon(packageName, size),
           ),
         );
       } on FormatException {
@@ -375,7 +376,6 @@ class _AppInboxPageState extends State<_AppInboxPage> {
                   onPressed: () => _toggleKept(entry),
                   icon: CustomIcon(
                     CustomIconName.star,
-                    size: 22,
                     color: entry.kept
                         ? AppColors.acceptedBlue
                         : AppColors.textMuted,
@@ -386,7 +386,6 @@ class _AppInboxPageState extends State<_AppInboxPage> {
                   onPressed: () => _delete(entry),
                   icon: const CustomIcon(
                     CustomIconName.trash,
-                    size: 22,
                     color: AppColors.danger,
                   ),
                 ),

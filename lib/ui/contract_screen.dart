@@ -1295,7 +1295,7 @@ class _EmergencyContactsPageState extends State<_EmergencyContactsPage> {
       _two.text.trim(),
     ].where((String c) => c.isNotEmpty).toList();
     final List<String> digits = contacts
-        .map((String c) => c.replaceAll(RegExp(r'[^0-9]'), ''))
+        .map((String c) => c.replaceAll(RegExp('[^0-9]'), ''))
         .toList();
     final bool valid =
         contacts.length <= 2 &&
@@ -1303,8 +1303,8 @@ class _EmergencyContactsPageState extends State<_EmergencyContactsPage> {
         contacts.every(
           (String c) =>
               RegExp(r'^\+?[0-9][0-9 \-]{5,18}$').hasMatch(c) &&
-              c.replaceAll(RegExp(r'[^0-9]'), '').length >= 7 &&
-              c.replaceAll(RegExp(r'[^0-9]'), '').length <= 15,
+              c.replaceAll(RegExp('[^0-9]'), '').length >= 7 &&
+              c.replaceAll(RegExp('[^0-9]'), '').length <= 15,
         );
     if (!valid) {
       setState(

@@ -259,8 +259,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final List<BlockWindow> _notificationWindows = <BlockWindow>[
     BlockWindow(startMinute: 22 * 60, endMinute: 6 * 60, label: 'Night'),
   ];
-  int _deepWorkStartMinute = 9 * 60;
-  int _deepWorkDurationMinutes = 90;
   final List<DeepWorkBlock> _deepWorkBlocks = <DeepWorkBlock>[];
   final List<BlockWindow> _customLockWindows = <BlockWindow>[];
   bool _agreementAccepted = false;
@@ -2374,6 +2372,233 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             style: AppType.caption,
           ),
         ),
+    ];
+  }
+
+  List<String> warningsFor(BlockWindow window) {
+    final AnchorSchedule? schedule = _previewSchedule(withOffsets: true);
+    return customLockOverlapWarnings(
+      window,
+      deepWorkBlocks: _deepWorkBlocks,
+      anchorWindows: <(String, BlockWindow)>[
+        if (schedule != null)
+          for (final Anchor anchor in schedule.requiredAnchors)
+            (
+              anchor.name,
+              BlockWindow(
+                startMinute: anchor.minuteOfDay,
+                endMinute: normaliseMinute(
+                  anchor.minuteOfDay + anchor.windowDurationMinutes,
+                ),
+                label: anchor.name,
+              ),
+            ),
+      ],
+    );
+  }
+
+  List<Widget> _notificationSection() {
+    final int total = _notificationWindows.fold<int>(
+      0,
+      (int sum, BlockWindow w) => sum + w.durationMinutes,
+    );
+    return <Widget>[
+      const Text(
+        'Lights out at 10:00 PM. The phone stays silent all '
+        'night, so the morning starts with no notifications '
+        'waiting. Emergency calls, alarms and bank codes '
+        'always come through.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      Text(
+        'Silent ${formatDurationMinutes(total)} a day in total.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.xl),
+      for (int i = 0; i < _notificationWindows.length; i++) ...<Widget>[
+        if (i > 0) const SizedBox(height: AppSpacing.xl),
+        Stack(
+          clipBehavior: Clip.none,
+          children: <Widget>[
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(AppRadii.md),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: WindowPickerRow(
+                window: _notificationWindows[i],
+                onChanged: (BlockWindow window) {
+                  final bool duplicate = _notificationWindows
+                      .asMap()
+                      .entries
+                      .any(
+                        (MapEntry<int, BlockWindow> e) =>
+                            e.key != i &&
+                            e.value.startMinute == window.startMinute &&
+                            e.value.endMinute == window.endMinute,
+                      );
+                  if (duplicate) {
+                    _showError('This silent time is already added.');
+                    return;
+                  }
+                  _mutate(() => _notificationWindows[i] = window);
+                },
+              ),
+            ),
+            Positioned(
+              top: -16,
+              right: -12,
+              child: Material(
+                color: AppColors.danger,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () {
+                    _mutate(() => _notificationWindows.removeAt(i));
+                  },
+                  child: const SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Icon(
+                      Icons.close,
+                      size: 18,
+                      color: AppColors.onAccent,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+      const SizedBox(height: AppSpacing.md),
+      SecondaryButton(
+        label: 'Add silent time',
+        onPressed: () {
+          final bool duplicate = _notificationWindows.any(
+            (BlockWindow w) =>
+                w.startMinute == 21 * 60 && w.endMinute == 22 * 60,
+          );
+          if (duplicate) {
+            _showError(
+              'This time is already added. Change its time '
+              'first, then add another.',
+            );
+            return;
+          }
+          _mutate(
+            () => _notificationWindows.add(
+              BlockWindow(
+                startMinute: 21 * 60,
+                endMinute: 22 * 60,
+                label: 'Wind down',
+              ),
+            ),
+          );
+        },
+      ),
+    ];
+  }
+
+  List<Widget> _deepWorkSection() {
+    return <Widget>[
+      const Text(
+        'Your focused work time. In this time the phone locks. '
+        'Add at least one block.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.xl),
+      for (int i = 0; i < _deepWorkBlocks.length; i++) ...<Widget>[
+        if (i > 0) const SizedBox(height: AppSpacing.xl),
+        Stack(
+          clipBehavior: Clip.none,
+          children: <Widget>[
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(AppRadii.md),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: WindowPickerRow(
+                window: _deepWorkBlocks[i].asWindow,
+                onChanged: (BlockWindow window) {
+                  if (window.durationMinutes < 15 ||
+                      window.durationMinutes > 12 * 60 ||
+                      window.isFullDay) {
+                    _showError('Deep work: 15 minutes to 12 hours.');
+                    return;
+                  }
+                  final bool duplicate = _deepWorkBlocks.asMap().entries.any(
+                    (MapEntry<int, DeepWorkBlock> e) =>
+                        e.key != i &&
+                        e.value.startMinute == window.startMinute &&
+                        e.value.durationMinutes == window.durationMinutes,
+                  );
+                  if (duplicate) {
+                    _showError('This deep work time is already added.');
+                    return;
+                  }
+                  _mutate(
+                    () => _deepWorkBlocks[i] = DeepWorkBlock(
+                      startMinute: window.startMinute,
+                      durationMinutes: window.durationMinutes,
+                    ),
+                  );
+                },
+              ),
+            ),
+            Positioned(
+              top: -16,
+              right: -12,
+              child: Material(
+                color: AppColors.danger,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () {
+                    _mutate(() => _deepWorkBlocks.removeAt(i));
+                  },
+                  child: const SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Icon(
+                      Icons.close,
+                      size: 18,
+                      color: AppColors.onAccent,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+      const SizedBox(height: AppSpacing.md),
+      SecondaryButton(
+        label: 'Add deep work time',
+        onPressed: () {
+          final bool duplicate = _deepWorkBlocks.any(
+            (DeepWorkBlock b) =>
+                b.startMinute == 9 * 60 && b.durationMinutes == 90,
+          );
+          if (duplicate) {
+            _showError(
+              'This time is already added. Change its time '
+              'first, then add another.',
+            );
+            return;
+          }
+          _mutate(
+            () => _deepWorkBlocks.add(
+              DeepWorkBlock(startMinute: 9 * 60, durationMinutes: 90),
+            ),
+          );
+        },
+      ),
     ];
   }
 

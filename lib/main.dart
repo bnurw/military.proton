@@ -38,8 +38,8 @@ import 'foundation/widgets.dart';
 import 'ui/blocker_screen.dart';
 import 'ui/contract_screen.dart';
 import 'ui/lock_overlay_screen.dart';
-import 'ui/motivation_screen.dart';
 import 'ui/login_screen.dart';
+import 'ui/motivation_screen.dart';
 import 'ui/onboarding_screen.dart';
 import 'ui/progress_screen.dart';
 import 'ui/today_screen.dart';
@@ -1047,7 +1047,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
               const SizedBox(height: AppSpacing.lg),
               PrimaryButton(
                 label: 'Open App info',
-                onPressed: () => _platform.openAppInfo(),
+                onPressed: _platform.openAppInfo,
               ),
             ],
           ),

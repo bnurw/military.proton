@@ -14,8 +14,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../data/contract_store.dart';
-import '../domain/emergency_keys.dart';
 import '../domain/contract.dart';
+import '../domain/emergency_keys.dart';
 import '../foundation/constants.dart';
 import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';

@@ -16,11 +16,11 @@ class MotivationScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DetailPage(
+    return const DetailPage(
       icon: CustomIconName.shield,
       title: 'Do not uninstall',
       subtitle: 'This pain is temporary.',
-      children: const <Widget>[
+      children: <Widget>[
         _Line(
           'This app may help you.',
           'You signed this contract for your own good. '

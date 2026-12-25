@@ -228,7 +228,7 @@ RatchetResult validateTightening(
   // may change after signing. Still max 2 (constructor), two
   // different people, and each a valid phone number.
   final List<String> contactDigits = candidate.emergencyContacts
-      .map((String c) => c.replaceAll(RegExp(r'[^0-9]'), ''))
+      .map((String c) => c.replaceAll(RegExp('[^0-9]'), ''))
       .toList();
   final bool contactsValid =
       candidate.emergencyContacts.length <= 2 &&
@@ -236,8 +236,8 @@ RatchetResult validateTightening(
       candidate.emergencyContacts.every(
         (String c) =>
             RegExp(r'^\+?[0-9][0-9 \-]{5,18}$').hasMatch(c.trim()) &&
-            c.replaceAll(RegExp(r'[^0-9]'), '').length >= 7 &&
-            c.replaceAll(RegExp(r'[^0-9]'), '').length <= 15,
+            c.replaceAll(RegExp('[^0-9]'), '').length >= 7 &&
+            c.replaceAll(RegExp('[^0-9]'), '').length <= 15,
       );
   if (!contactsValid) {
     reject(

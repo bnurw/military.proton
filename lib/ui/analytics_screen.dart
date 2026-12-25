@@ -251,20 +251,20 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
   }
 
   Widget _noData() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const Row(
+          Row(
             children: <Widget>[
               CustomIcon(CustomIconName.chart),
               SizedBox(width: AppSpacing.sm),
               Text('No usage data yet', style: AppType.sectionTitle),
             ],
           ),
-          const SizedBox(height: AppSpacing.sm),
-          const Text(
+          SizedBox(height: AppSpacing.sm),
+          Text(
             'Nothing is estimated or invented here. To see real '
             'usage, open the Blocker tab and turn on Usage access.',
             style: AppType.bodySecondary,
