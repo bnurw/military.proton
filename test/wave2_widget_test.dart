@@ -41,6 +41,7 @@ void main() {
           onRestore: (DisciplineContract contract, String session) async =>
               null,
           onFinished: () {},
+          showIntro: false,
         ),
       ),
     );

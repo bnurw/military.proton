@@ -189,6 +189,7 @@ void main() {
           onRestore: (DisciplineContract contract, String session) async =>
               null,
           onFinished: () {},
+          showIntro: false,
           store: ContractStore(channel: _channel),
         ),
       ),

@@ -22,7 +22,10 @@ enum _DiagramKind {
   accessibility,
   notificationAccess,
   usageAccess,
+  overlay,
   deviceAdmin,
+  exactAlarms,
+  notifications,
   battery,
 }
 
@@ -153,6 +156,7 @@ class _PermissionSetupState extends State<PermissionSetup>
     _PermissionStep(
       label: 'Overlay permission',
       icon: CustomIconName.layers,
+      diagram: _DiagramKind.overlay,
       why: 'Lets the calm lock screen appear on top of a blocked app.',
       granted: (BlockerStatus s) => s.overlayEnabled,
       request: (BlockerPlatform p) => p.requestOverlay(),
@@ -179,6 +183,7 @@ class _PermissionSetupState extends State<PermissionSetup>
     _PermissionStep(
       label: 'Exact alarms',
       icon: CustomIconName.alarm,
+      diagram: _DiagramKind.exactAlarms,
       why: 'Starts and ends every lock window at the exact minute, even when the phone sleeps.',
       granted: (BlockerStatus s) => s.exactAlarmEnabled,
       request: (BlockerPlatform p) => p.requestExactAlarm(),
@@ -192,6 +197,7 @@ class _PermissionSetupState extends State<PermissionSetup>
     _PermissionStep(
       label: 'Notifications',
       icon: CustomIconName.bell,
+      diagram: _DiagramKind.notifications,
       why: 'Warns you a little before lock time starts, so nothing surprises you.',
       granted: (BlockerStatus s) => s.notificationsEnabled,
       request: (BlockerPlatform p) => p.requestNotifications(),
@@ -810,6 +816,158 @@ class _PermissionDetailPageState extends State<_PermissionDetailPage>
     }
   }
 
+  /// Explanation dialog first (Nur, reference layout idea):
+  /// why, drawn guide, numbered steps, privacy — then Proceed
+  /// opens system settings. Cancel changes nothing.
+  Future<void> _explainThenOpen() async {
+    if (_granted == true) {
+      await _openSettings();
+      return;
+    }
+    final _PermissionStep step = widget.step;
+    final bool? proceed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return Dialog(
+          backgroundColor: AppColors.pastelBlue,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+          ),
+          insetPadding: const EdgeInsets.all(AppSpacing.lg),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.86,
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpacing.xl),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    step.label,
+                    style: const TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    'Military Proton needs this. ${step.why} '
+                    'Without it, that part of your lock cannot work.',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      height: 1.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Container(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(AppRadii.xl),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: step.diagram == null
+                        ? const SizedBox.shrink()
+                        : _PermissionDiagram(step.diagram!),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  for (int i = 0; i < step.steps.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                      child: Text(
+                        '${i + 1}. ${step.steps[i]}',
+                        style: TextStyle(
+                          fontSize: 15,
+                          height: 1.45,
+                          fontWeight: i == 0
+                              ? FontWeight.w800
+                              : FontWeight.w600,
+                          color: i == 0
+                              ? AppColors.acceptedBlue
+                              : AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: AppSpacing.md),
+                  const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      CustomIcon(CustomIconName.lock, size: 18),
+                      SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          'Military Proton does not collect, send or '
+                          'store your data on a server. Everything '
+                          'stays on your phone, encrypted.',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            height: 1.45,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      CustomIcon(CustomIconName.shield, size: 18),
+                      SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          'Emergency calls, alarms and bank codes '
+                          'are never blocked.',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            height: 1.45,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: <Widget>[
+                      TextButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(false),
+                        child: const Text('Cancel'),
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.textPrimary,
+                          foregroundColor: AppColors.onAccent,
+                          minimumSize: const Size(120, 48),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(AppRadii.pill),
+                          ),
+                        ),
+                        onPressed: () => Navigator.of(dialogContext).pop(true),
+                        child: const Text('Proceed'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (proceed == true && mounted) {
+      await _openSettings();
+    }
+  }
+
   Future<void> _openSettings() async {
     setState(() {
       _busy = true;
@@ -1024,7 +1182,7 @@ class _PermissionDetailPageState extends State<_PermissionDetailPage>
                   PrimaryButton(
                     label: 'Open settings',
                     busy: _busy,
-                    onPressed: _busy ? null : _openSettings,
+                    onPressed: _busy ? null : _explainThenOpen,
                   ),
                 ],
               ),
@@ -1135,6 +1293,34 @@ class _PermissionDiagram extends StatelessWidget {
           ],
         ),
       ),
+      _DiagramKind.overlay => (
+        'Diagram. In Display over other apps, find Military Proton and turn it On.',
+        _singlePhone(
+          title: 'Display over other apps',
+          captionWord: 'Find',
+          caption: 'Military Proton in the list, then turn it On.',
+          rows: const <Widget>[
+            _DiagramRow(
+              icon: CustomIconName.eye,
+              label: 'Other app',
+              trailing: _DiagramToggle(on: false),
+            ),
+            _DiagramRow(
+              icon: CustomIconName.layers,
+              label: 'Military Proton',
+              sublabel: 'Allow display over other apps',
+              highlighted: true,
+              trailing: _DiagramToggle(on: true),
+            ),
+            _TapHere(),
+            _DiagramRow(
+              icon: CustomIconName.clock,
+              label: 'Another app',
+              trailing: _DiagramToggle(on: false),
+            ),
+          ],
+        ),
+      ),
       _DiagramKind.deviceAdmin => (
         'Diagram. On the Device admin screen, read it, then tap the '
             'black Activate button at the bottom.',
@@ -1178,6 +1364,62 @@ class _PermissionDiagram extends StatelessWidget {
             SizedBox(height: AppSpacing.sm),
             _DiagramButton(label: 'Activate', filled: true, ringed: true),
             _TapHere(),
+          ],
+        ),
+      ),
+      _DiagramKind.exactAlarms => (
+        'Diagram. In Alarms and reminders, find Military Proton and turn it On.',
+        _singlePhone(
+          title: 'Alarms and reminders',
+          captionWord: 'Find',
+          caption: 'Military Proton in the list, then turn it On.',
+          rows: const <Widget>[
+            _DiagramRow(
+              icon: CustomIconName.eye,
+              label: 'Other app',
+              trailing: _DiagramToggle(on: false),
+            ),
+            _DiagramRow(
+              icon: CustomIconName.alarm,
+              label: 'Military Proton',
+              sublabel: 'Allow setting alarms',
+              highlighted: true,
+              trailing: _DiagramToggle(on: true),
+            ),
+            _TapHere(),
+            _DiagramRow(
+              icon: CustomIconName.clock,
+              label: 'Another app',
+              trailing: _DiagramToggle(on: false),
+            ),
+          ],
+        ),
+      ),
+      _DiagramKind.notifications => (
+        'Diagram. In Notifications, find Military Proton and turn it On.',
+        _singlePhone(
+          title: 'Notifications',
+          captionWord: 'Find',
+          caption: 'Military Proton in the list, then turn it On.',
+          rows: const <Widget>[
+            _DiagramRow(
+              icon: CustomIconName.eye,
+              label: 'Other app',
+              trailing: _DiagramToggle(on: false),
+            ),
+            _DiagramRow(
+              icon: CustomIconName.bell,
+              label: 'Military Proton',
+              sublabel: 'Allow notifications',
+              highlighted: true,
+              trailing: _DiagramToggle(on: true),
+            ),
+            _TapHere(),
+            _DiagramRow(
+              icon: CustomIconName.clock,
+              label: 'Another app',
+              trailing: _DiagramToggle(on: false),
+            ),
           ],
         ),
       ),

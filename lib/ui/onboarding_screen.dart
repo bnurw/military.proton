@@ -30,6 +30,7 @@ import '../foundation/constants.dart';
 import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
+import 'intro_pages.dart';
 import 'login_screen.dart';
 import 'permission_setup.dart';
 import 'scroll_plan_widgets.dart';
@@ -70,6 +71,7 @@ class OnboardingScreen extends StatefulWidget {
     super.key,
     this.onSession,
     this.store,
+    this.showIntro = true,
   });
 
   /// Signing handler owned by the app root (backend + persistence).
@@ -93,6 +95,9 @@ class OnboardingScreen extends StatefulWidget {
   /// Draft persistence (saveDraft/clearDraftOnly wiring).
   final ContractStore? store;
 
+  /// Dot-art intro pages before Step 1 (Nur). Tests may skip.
+  final bool showIntro;
+
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
@@ -101,6 +106,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   void initState() {
     super.initState();
+    _introDone = !widget.showIntro;
     // Friction cut, not a default location: the UTC offset is a fact
     // about this device's clock, prefilled so nobody types "1" for
     // UTC+1-style offsets. Timezone name and coordinates still must
@@ -218,6 +224,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   int _step = 1;
+  bool _introDone = false;
 
   /// Step 3 is two pages (Nur): locked-rules summary first, then
   /// the agreement as its own page. Back from agreement returns
@@ -1281,6 +1288,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_introDone) {
+      return Scaffold(
+        body: OnboardingIntro(onDone: () => setState(() => _introDone = true)),
+      );
+    }
     return Scaffold(
       body: SafeArea(
         child: Stack(
