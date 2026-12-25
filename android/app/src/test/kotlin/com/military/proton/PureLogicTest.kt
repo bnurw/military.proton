@@ -29,6 +29,33 @@ class PureLogicTest {
     }
 
     @Test
+    fun youtubeHomeFeedNotKickedAtOnceStudyStrict() {
+        val yt = "com.google.android.youtube"
+        FeedScrollGuard.reset(yt)
+        // One fling burst (events <800ms apart) counts once.
+        repeat(10) {
+            assertFalse(FeedScrollGuard.recordScroll(yt, it * 50L))
+        }
+        // Separate home scrolls: 8 more still allowed (9 total)...
+        for (i in 1..8) {
+            assertFalse(
+                FeedScrollGuard.recordScroll(yt, i * 5_000L),
+            )
+        }
+        // ...the 10th separate scroll in 2 min shields.
+        assertTrue(FeedScrollGuard.recordScroll(yt, 45_000L))
+        // Study mode: strict 3-in-30s remains.
+        FeedScrollGuard.reset(yt)
+        assertFalse(FeedScrollGuard.recordScroll(yt, 0, strict = true))
+        assertFalse(
+            FeedScrollGuard.recordScroll(yt, 1000, strict = true),
+        )
+        assertTrue(
+            FeedScrollGuard.recordScroll(yt, 2000, strict = true),
+        )
+    }
+
+    @Test
     fun shortVideoTapGuardExactLabelOnly() {
         // Tab tap: exact description shields at once.
         assertEquals(
@@ -181,7 +208,22 @@ class PureLogicTest {
             "YouTube Shorts",
             ShortVideoViewIds.match(
                 "com.google.android.youtube",
+                "com.google.android.youtube:id/reel_player",
+            ),
+        )
+        // Home Shorts shelf recycler is passive: no shield.
+        assertNull(
+            ShortVideoViewIds.match(
+                "com.google.android.youtube",
                 "com.google.android.youtube:id/reel_recycler",
+            ),
+        )
+        // Home shelf class containing bare "Shorts": no shield.
+        assertNull(
+            ShortVideoRegistry.match(
+                "com.google.android.youtube",
+                "ShortsShelfContainer",
+                "Home",
             ),
         )
         assertNull(ShortVideoViewIds.match("com.example.other", "clips_viewer"))

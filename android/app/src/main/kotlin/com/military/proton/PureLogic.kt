@@ -258,13 +258,13 @@ object ShortVideoRegistry {
             // only matching shielded YouTube home (false positive).
             // Tradeoff: a Shorts player whose class name carries no
             // Shorts/ReelWatch hint is now missed.
-            listOf("Shorts", "ReelWatch", "ShortsPlayer", "ReelPlayer"),
+            listOf("ReelWatch", "ShortsPlayer", "ReelPlayer", "ShortsActivity"),
             listOf("youtube shorts", "#shorts", "shorts player"),
         ),
         ShortVideoSurface(
             // YouTube Go.
             "com.google.android.apps.youtube.mango", "YouTube Shorts",
-            listOf("Shorts", "ReelWatch", "ShortsPlayer", "ReelPlayer"),
+            listOf("ReelWatch", "ShortsPlayer", "ReelPlayer", "ShortsActivity"),
             listOf("youtube shorts", "#shorts", "shorts player"),
         ),
         ShortVideoSurface(
@@ -373,12 +373,10 @@ object ShortVideoViewIds {
             "reels_viewer", "reel_viewer", "video_reels_player",
         ),
         "com.google.android.youtube" to listOf(
-            "reel_player", "shorts_player", "reel_recycler",
-            "shorts_recycler", "reel_watch_player",
+            "reel_player", "shorts_player", "reel_watch_player",
         ),
         "com.google.android.apps.youtube.mango" to listOf(
-            "reel_player", "shorts_player", "reel_recycler",
-            "shorts_recycler", "reel_watch_player",
+            "reel_player", "shorts_player", "reel_watch_player",
         ),
         "com.twitter.android" to listOf("immersive_reels_player"),
         "com.snapchat.android" to listOf("spotlight_player"),
@@ -438,6 +436,17 @@ object FeedScrollGuard {
     )
     const val SCROLL_LIMIT: Int = 3
     const val WINDOW_MS: Long = 30_000L
+    // YouTube home feed (Nur device): staying/scrolling home
+    // kicked out at once. One fling emits several scroll
+    // events, so 3-in-30s fired on a single swipe. YouTube
+    // home now needs many separate scrolls over a longer
+    // window; Shorts surface/view-id/tap still shield at
+    // once, and Study mode keeps the strict 3-in-30s rule.
+    const val YOUTUBE_SCROLL_LIMIT: Int = 10
+    const val YOUTUBE_WINDOW_MS: Long = 120_000L
+    // One swipe = one counted guard scroll (event bursts from
+    // a single fling must not trip the limit alone).
+    const val MIN_SCROLL_GAP_MS: Long = 800L
     fun reasonFor(packageName: String): String =
         if (packageName.startsWith("com.facebook.")) {
             "Feed scrolling is blocked. Go back and open Messenger directly."
@@ -447,13 +456,36 @@ object FeedScrollGuard {
 
     private val scrollTimes = mutableMapOf<String, MutableList<Long>>()
 
-    /** True when this scroll crosses the limit and must shield. */
-    fun recordScroll(packageName: String, nowMs: Long): Boolean {
+    /** True when this scroll crosses the limit and must shield.
+     *  [strict] (Study mode) keeps 3-in-30s even on YouTube. */
+    fun recordScroll(
+        packageName: String,
+        nowMs: Long,
+        strict: Boolean = false,
+    ): Boolean {
         if (packageName !in feedPackages) return false
+        val youtube = packageName in StudyMode.youtubePackages
+        val limit = if (youtube && !strict) {
+            YOUTUBE_SCROLL_LIMIT
+        } else {
+            SCROLL_LIMIT
+        }
+        val window = if (youtube && !strict) {
+            YOUTUBE_WINDOW_MS
+        } else {
+            WINDOW_MS
+        }
         val times = scrollTimes.getOrPut(packageName) { mutableListOf() }
-        times.removeAll { nowMs - it > WINDOW_MS }
+        times.removeAll { nowMs - it > window }
+        // Burst from one fling: ignore events too close to the
+        // last counted scroll.
+        if (times.isNotEmpty() &&
+            nowMs - times.last() < MIN_SCROLL_GAP_MS
+        ) {
+            return false
+        }
         times.add(nowMs)
-        if (times.size >= SCROLL_LIMIT) {
+        if (times.size >= limit) {
             times.clear()
             return true
         }

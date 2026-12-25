@@ -420,6 +420,7 @@ class BlockerAccessibilityService : AccessibilityService() {
                 val feedHit = surface == null &&
                     FeedScrollGuard.recordScroll(
                         pkg, System.currentTimeMillis(),
+                        strict = study,
                     )
                 if (surface != null || feedHit) {
                     val decision =
