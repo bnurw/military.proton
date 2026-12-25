@@ -23,6 +23,14 @@ import 'scroll_plan_widgets.dart';
 import 'analytics_screen.dart';
 
 /// The 90-day matrix screen.
+/// Scrolling duration label: `45s`, `12m 30s`, `1h 5m`.
+String _scrollDurationLabel(int seconds) {
+  if (seconds < 60) return '${seconds}s';
+  final int minutes = seconds ~/ 60;
+  if (minutes < 60) return '${minutes}m ${seconds % 60}s';
+  return '${minutes ~/ 60}h ${minutes % 60}m';
+}
+
 class ProgressScreen extends StatelessWidget {
   /// Creates the progress screen.
   const ProgressScreen({
@@ -234,9 +242,20 @@ class ProgressScreen extends StatelessWidget {
                       ),
                       RuleRow(label: 'Today', value: '${row.today} scrolls'),
                       RuleRow(
+                        label: 'Time scrolling today',
+                        value: _scrollDurationLabel(row.todaySeconds),
+                      ),
+                      RuleRow(
                         label: 'This week',
                         value: '${row.week} scrolls',
                         note: 'Last 7 days, free time included.',
+                      ),
+                      RuleRow(
+                        label: 'Time scrolling this week',
+                        value: _scrollDurationLabel(row.weekSeconds),
+                        note:
+                            'Gaps between scrolls, long pauses '
+                            'not counted.',
                       ),
                     ],
                     const SizedBox(height: AppSpacing.md),
@@ -461,7 +480,9 @@ class ProgressScreen extends StatelessWidget {
             context,
             icon: CustomIconName.eye,
             title: 'Reels scrolled',
-            subtitle: 'Per app. Free time counts too.',
+            subtitle: 'Per app. Free time counts too. The small eye '
+              'at the side of feed apps shows today\'s count — '
+              'drag it to move it. Needs overlay permission.',
             children: <Widget>[_reelsScrolledPage()],
           ),
         ),
@@ -487,6 +508,18 @@ class ProgressScreen extends StatelessWidget {
             title: 'Focus XP and badges',
             subtitle: 'Earned from completed focus sessions only.',
             children: <Widget>[FocusBadgesPage(store: store)],
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.chart,
+          title: 'Weekly XP leaderboard',
+          subtitle: 'This week vs your own past weeks, offline',
+          onTap: () => _open(
+            context,
+            icon: CustomIconName.chart,
+            title: 'Weekly XP leaderboard',
+            subtitle: 'Only you. By day and by subject.',
+            children: <Widget>[_part(AnalyticsPart.weeklyXp)],
           ),
         ),
         SettingsRow(

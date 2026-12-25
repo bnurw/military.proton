@@ -12,20 +12,19 @@ import android.view.WindowManager
 import android.widget.TextView
 
 /**
- * Mindful reel-count overlay (idea adapted from Curbox's mindful
- * messages; original code): a small pill at the top side showing
- * how many reels/shorts were scrolled today in this app, so the
- * loop is visible while it happens. Shows on scroll in feed
- * apps, auto-hides after 4 s, never blocks touches
- * (FLAG_NOT_TOUCHABLE). Needs overlay permission; without it,
- * silently absent — Analytics still counts.
+ * Mindful message pill (idea adapted from Curbox's mindful
+ * messages; original code): a small pill at the top side for
+ * plain nudges (e.g. the 20-minute break reminder). The reel
+ * count itself lives in [ReelEyeOverlay]. Auto-hides after 4 s,
+ * never blocks touches (FLAG_NOT_TOUCHABLE). Needs overlay
+ * permission; without it, silently absent.
  */
 object MindfulOverlay {
     private var view: TextView? = null
     private val handler = Handler(Looper.getMainLooper())
     private val hideRunnable = Runnable { hide() }
 
-    fun show(context: Context, appLabel: String, countToday: Int) {
+    fun showMessage(context: Context, message: String) {
         val app = context.applicationContext
         if (!Settings.canDrawOverlays(app)) return
         handler.removeCallbacks(hideRunnable)
@@ -60,17 +59,10 @@ object MindfulOverlay {
                 return
             }
         }
-        pill.text = "$appLabel · $countToday scrolled today"
+        pill.text = message
         handler.postDelayed(hideRunnable, 4_000L)
     }
 
-    /** Plain nudge message pill (long-use break reminder). */
-    fun showMessage(context: Context, message: String) {
-        // Reuse the pill with an empty label trick: text is set
-        // after show() builds/updates the view.
-        show(context, message, -1)
-        view?.text = message
-    }
 
     fun hide() {
         val v = view ?: return

@@ -20,6 +20,7 @@ DisciplineContract buildContract({
   Set<String> whitelistApps = const <String>{},
   int? gamingWeeklyLimitMinutes,
   bool blockShortVideo = false,
+  int delaySeconds = 0,
   List<BlockWindow>? notificationBlockWindows,
   List<DeepWorkBlock>? deepWorkBlocks,
   List<BlockWindow> customLockWindows = const <BlockWindow>[],
@@ -46,6 +47,7 @@ DisciplineContract buildContract({
     whitelistApps: whitelistApps,
     gamingWeeklyLimitMinutes: gamingWeeklyLimitMinutes,
     blockShortVideo: blockShortVideo,
+    delaySeconds: delaySeconds,
     notificationBlockWindows:
         notificationBlockWindows ??
         <BlockWindow>[

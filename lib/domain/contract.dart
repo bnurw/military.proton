@@ -457,6 +457,28 @@ enum UnlockTask {
   );
 }
 
+/// Delay-to-open plan (idea adapted from Nudge's delay-to-open;
+/// original implementation): seconds of breathing/hold on the
+/// shield before a blocked app may open for one short session.
+///
+/// `0` is the hard block every earlier contract signed: blocked
+/// apps never open. A positive value is chosen only at signing;
+/// after signing it may only rise (10 -> 30 -> 60). Turning a
+/// hard block (0) into a delay, or lowering the delay, would
+/// weaken the contract, so the ratchet rejects both.
+const List<int> delaySecondOptions = <int>[0, 10, 30, 60];
+
+/// Short session granted after the delay countdown completes.
+/// The shield returns by itself when it ends (auto-kick).
+const int delaySessionMinutes = 5;
+
+/// Human label for a delay value, one source for every surface.
+String delayLabel(int delaySeconds) {
+  return delaySeconds == 0
+      ? 'Off, hard block'
+      : '$delaySeconds seconds, then $delaySessionMinutes min';
+}
+
 /// Normalises a blocked website entry to `domain` or
 /// `domain/path` (no scheme, no www, lowercase). Returns null
 /// when it is not a real domain. Examples: `youtube.com/shorts`
@@ -513,6 +535,7 @@ class DisciplineContract {
     this.scrollPlan = ScrollPlan.blockAll,
     Set<String> blockedWebsites = const <String>{},
     this.unlockTask = UnlockTask.none,
+    this.delaySeconds = 0,
     int reelsDailyLimit = 0,
     int socialDailyLimitMinutes = 0,
     required List<BlockWindow> notificationBlockWindows,
@@ -590,6 +613,13 @@ class DisciplineContract {
         gamingWeeklyLimitMinutes,
         'gamingWeeklyLimitMinutes',
         'must be in 0..10080',
+      );
+    }
+    if (!delaySecondOptions.contains(delaySeconds)) {
+      throw ArgumentError.value(
+        delaySeconds,
+        'delaySeconds',
+        'must be one of $delaySecondOptions',
       );
     }
     if (strictness < 1 || strictness > 5) {
@@ -697,6 +727,7 @@ class DisciplineContract {
       scrollPlan: ScrollPlan.fromWireName(_optionalString(json, 'scrollPlan')),
       blockedWebsites: _optionalStringList(json, 'blockedWebsites').toSet(),
       unlockTask: UnlockTask.fromWireName(_optionalString(json, 'unlockTask')),
+      delaySeconds: _optionalInt(json, 'delaySeconds') ?? 0,
       reelsDailyLimit: _optionalInt(json, 'reelsDailyLimit') ?? 0,
       socialDailyLimitMinutes:
           _optionalInt(json, 'socialDailyLimitMinutes') ?? 0,
@@ -778,6 +809,11 @@ class DisciplineContract {
 
   /// Task required before an emergency key; rank may only rise.
   final UnlockTask unlockTask;
+
+  /// Delay-to-open seconds for blocked apps: 0 (hard block, the
+  /// pre-delay default) or 10/30/60. After signing it may only
+  /// rise, and a hard block can never become a delay.
+  final int delaySeconds;
 
   /// Max feed/reel scrolls per day across feed apps; 0 = no cap.
   /// May only decrease (setting a cap where none was is tightening).
@@ -973,6 +1009,7 @@ class DisciplineContract {
     ScrollPlan? scrollPlan,
     Set<String>? blockedWebsites,
     UnlockTask? unlockTask,
+    int? delaySeconds,
     int? reelsDailyLimit,
     int? socialDailyLimitMinutes,
     List<BlockWindow>? notificationBlockWindows,
@@ -997,6 +1034,7 @@ class DisciplineContract {
       scrollPlan: scrollPlan ?? this.scrollPlan,
       blockedWebsites: blockedWebsites ?? this.blockedWebsites,
       unlockTask: unlockTask ?? this.unlockTask,
+      delaySeconds: delaySeconds ?? this.delaySeconds,
       reelsDailyLimit: reelsDailyLimit ?? this.reelsDailyLimit,
       socialDailyLimitMinutes:
           socialDailyLimitMinutes ?? this.socialDailyLimitMinutes,
@@ -1039,6 +1077,7 @@ class DisciplineContract {
       'scrollPlan': scrollPlan.name,
       'blockedWebsites': sortedWebsites,
       'unlockTask': unlockTask.name,
+      'delaySeconds': delaySeconds,
       'reelsDailyLimit': reelsDailyLimit,
       'socialDailyLimitMinutes': socialDailyLimitMinutes,
       'notificationBlockWindows': notificationBlockWindows
@@ -1082,6 +1121,7 @@ class DisciplineContract {
         other.scrollPlan == scrollPlan &&
         _setEquals(other.blockedWebsites, blockedWebsites) &&
         other.unlockTask == unlockTask &&
+        other.delaySeconds == delaySeconds &&
         other.reelsDailyLimit == reelsDailyLimit &&
         other.socialDailyLimitMinutes == socialDailyLimitMinutes &&
         _listEquals(other.notificationBlockWindows, notificationBlockWindows) &&
@@ -1116,6 +1156,7 @@ class DisciplineContract {
       scrollPlan,
       Object.hashAllUnordered(blockedWebsites),
       unlockTask,
+      delaySeconds,
       reelsDailyLimit,
       socialDailyLimitMinutes,
       Object.hashAll(notificationBlockWindows),

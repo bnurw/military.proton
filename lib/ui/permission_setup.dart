@@ -34,16 +34,31 @@ class _PermissionStep {
   const _PermissionStep({
     required this.label,
     required this.why,
+    required this.withoutIt,
+    required this.privacy,
     required this.icon,
     required this.granted,
     required this.request,
     required this.steps,
+    this.essential = false,
     this.diagram,
   });
 
   final String label;
   final CustomIconName icon;
+
+  /// Why the lock needs this permission, in plain words.
   final String why;
+
+  /// Exactly what cannot work without it. No vague warnings.
+  final String withoutIt;
+
+  /// What it can and cannot see. The trust line, per permission.
+  final String privacy;
+
+  /// Essential permissions come first, one by one: without
+  /// these the lock cannot work at all.
+  final bool essential;
   final bool Function(BlockerStatus status) granted;
   final Future<void> Function(BlockerPlatform platform) request;
 
@@ -116,6 +131,9 @@ class _PermissionSetupState extends State<PermissionSetup>
       icon: CustomIconName.eye,
       diagram: _DiagramKind.accessibility,
       why: 'Watches which app is open. In locked time it puts the lock screen over blocked apps.',
+      essential: true,
+      withoutIt: 'Blocked apps, Reels/Shorts and locked-time shields cannot be enforced. The lock would be only words.',
+      privacy: 'It checks which app and which surface (Reels, Shorts, a blocked site) is open. It does not read your messages, passwords or photos.',
       granted: (BlockerStatus s) => s.accessibilityEnabled,
       request: (BlockerPlatform p) => p.requestAccessibility(),
       steps: <String>[
@@ -130,6 +148,9 @@ class _PermissionSetupState extends State<PermissionSetup>
       icon: CustomIconName.bellOff,
       diagram: _DiagramKind.notificationAccess,
       why: 'Keeps notifications silent in locked time. Emergency, alarm and bank codes always come through.',
+      essential: true,
+      withoutIt: 'Notifications keep buzzing through prayer and locked time. Nothing can keep them silent.',
+      privacy: 'Silent-time notifications are kept encrypted on this phone so you can review them later. Emergency, alarm and bank-code notifications are never stored.',
       granted: (BlockerStatus s) => s.notificationAccessEnabled,
       request: (BlockerPlatform p) => p.requestNotificationAccess(),
       steps: <String>[
@@ -144,6 +165,9 @@ class _PermissionSetupState extends State<PermissionSetup>
       icon: CustomIconName.chart,
       diagram: _DiagramKind.usageAccess,
       why: 'Counts how long each game runs, so your daily and weekly gaming limit is exact.',
+      essential: true,
+      withoutIt: 'Gaming and social time cannot be counted, so those caps lock shut instead of guessing.',
+      privacy: 'It counts minutes per app on this phone. It does not see what you do inside any app.',
       granted: (BlockerStatus s) => s.usageAccessEnabled,
       request: (BlockerPlatform p) => p.requestUsageAccess(),
       steps: <String>[
@@ -157,7 +181,12 @@ class _PermissionSetupState extends State<PermissionSetup>
       label: 'Overlay permission',
       icon: CustomIconName.layers,
       diagram: _DiagramKind.overlay,
-      why: 'Lets the calm lock screen appear on top of a blocked app.',
+      why: 'Lets the calm lock screen appear on top of a blocked app, '
+          'and the small reel-counter eye sit at the side of feed apps.',
+      withoutIt: 'The calm lock screen, break reminders, gaming grace box '
+          'and reel-counter eye cannot appear over other apps. '
+          'Reels are still counted in Analytics.',
+      privacy: 'It only draws Military Proton screens. It cannot see or touch other apps.',
       granted: (BlockerStatus s) => s.overlayEnabled,
       request: (BlockerPlatform p) => p.requestOverlay(),
       steps: <String>[
@@ -172,6 +201,8 @@ class _PermissionSetupState extends State<PermissionSetup>
       icon: CustomIconName.shield,
       diagram: _DiagramKind.deviceAdmin,
       why: 'While this is on, the app cannot be uninstalled. Turning it off is a deliberate trip to Settings, not a weak-moment tap. Emergency use is never affected.',
+      withoutIt: 'A weak moment could uninstall the app and end the contract early.',
+      privacy: 'It only stops uninstall while it is on. It cannot wipe, lock or read your phone.',
       granted: (BlockerStatus s) => s.deviceAdminEnabled,
       request: (BlockerPlatform p) => p.requestDeviceAdmin(),
       steps: <String>[
@@ -185,6 +216,8 @@ class _PermissionSetupState extends State<PermissionSetup>
       icon: CustomIconName.alarm,
       diagram: _DiagramKind.exactAlarms,
       why: 'Starts and ends every lock window at the exact minute, even when the phone sleeps.',
+      withoutIt: 'Lock windows may start or end late while the phone sleeps.',
+      privacy: 'It only sets Military Proton lock times. No other alarms are touched.',
       granted: (BlockerStatus s) => s.exactAlarmEnabled,
       request: (BlockerPlatform p) => p.requestExactAlarm(),
       steps: <String>[
@@ -199,6 +232,8 @@ class _PermissionSetupState extends State<PermissionSetup>
       icon: CustomIconName.bell,
       diagram: _DiagramKind.notifications,
       why: 'Warns you a little before lock time starts, so nothing surprises you.',
+      withoutIt: 'No warning before lock time starts. Locks can surprise you mid-task.',
+      privacy: 'Military Proton only sends its own lock warnings. Nothing is sent anywhere.',
       granted: (BlockerStatus s) => s.notificationsEnabled,
       request: (BlockerPlatform p) => p.requestNotifications(),
       steps: <String>[
@@ -213,6 +248,8 @@ class _PermissionSetupState extends State<PermissionSetup>
       icon: CustomIconName.battery,
       diagram: _DiagramKind.battery,
       why: 'Keeps the lock working after a restart and stops battery saving from killing it.',
+      withoutIt: 'Battery saving may kill the blocker after a restart, and locks stop working silently.',
+      privacy: 'It only keeps Military Proton awake. It does not change other apps.',
       granted: (BlockerStatus s) => s.batteryExempt,
       request: (BlockerPlatform p) => p.requestBatteryExemption(),
       steps: <String>[
@@ -381,7 +418,11 @@ class _PermissionSetupState extends State<PermissionSetup>
     }
   }
 
-  Widget _permissionCard(_PermissionStep step, BlockerStatus status) {
+  Widget _permissionCard(
+    _PermissionStep step,
+    BlockerStatus status, {
+    bool isNext = false,
+  }) {
     final bool granted = step.granted(status);
     final bool checking = _checking.contains(step.label);
     final bool locked = !_gateOpen;
@@ -421,12 +462,51 @@ class _PermissionSetupState extends State<PermissionSetup>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(
-                      step.label,
-                      style: AppType.body.copyWith(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 16.5,
-                      ),
+                    Row(
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(
+                            step.label,
+                            style: AppType.body.copyWith(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 16.5,
+                            ),
+                          ),
+                        ),
+                        if (isNext && !granted) ...<Widget>[
+                          const SizedBox(width: AppSpacing.sm),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.pastelYellow,
+                              borderRadius: BorderRadius.circular(
+                                AppRadii.pill,
+                              ),
+                            ),
+                            child: const Text(
+                              'Do this next',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ] else if (step.essential && !granted) ...<Widget>[
+                          const SizedBox(width: AppSpacing.sm),
+                          const Text(
+                            'Essential',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.danger,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 3),
                     Text(
@@ -661,11 +741,72 @@ class _PermissionSetupState extends State<PermissionSetup>
         ? 0
         : _steps.where((_PermissionStep step) => step.granted(status)).length;
     final bool isIos = defaultTargetPlatform == TargetPlatform.iOS;
+    _PermissionStep? nextStep;
+    if (status != null) {
+      for (final _PermissionStep step in _steps) {
+        if (!step.granted(status)) {
+          nextStep = step;
+          break;
+        }
+      }
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         if (defaultTargetPlatform != TargetPlatform.iOS)
           _restrictedGateSection(),
+        // Trust first (Nur): why so many permissions, what is
+        // never seen, and that emergency is always free. One
+        // by one, essential first — never a wall of switches.
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          decoration: BoxDecoration(
+            color: AppColors.pastelMint,
+            borderRadius: BorderRadius.circular(AppRadii.xl),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                'Your phone, your rules',
+                style: TextStyle(
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              SizedBox(height: AppSpacing.sm),
+              Text(
+                'Android needs one permission per lock job, so '
+                'there are a few. Do them one by one, essential '
+                'first. You turn each one on yourself in system '
+                'settings; the app cannot grant itself anything.',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.5,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              SizedBox(height: AppSpacing.sm),
+              Text(
+                'Everything stays on this phone, encrypted. '
+                'Military Proton does not read your messages, '
+                'passwords or photos, and sends nothing to a '
+                'server. Emergency calls, alarms and bank codes '
+                'are never blocked.',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
         Text(
           _gateOpen
               ? 'Tap a permission. Its page shows exactly how to '
@@ -708,9 +849,67 @@ class _PermissionSetupState extends State<PermissionSetup>
             ],
           ),
           const SizedBox(height: AppSpacing.md),
+          // Progress you can see: bar, count, and the one next
+          // step. Essential first, then protection, then comfort.
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadii.pill),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween<double>(
+                begin: 0,
+                end: _steps.isEmpty ? 0 : accepted / _steps.length,
+              ),
+              duration: const Duration(milliseconds: 450),
+              curve: Curves.easeOutCubic,
+              builder:
+                  (BuildContext context, double value, Widget? child) =>
+                      LinearProgressIndicator(
+                        value: value,
+                        minHeight: 10,
+                        backgroundColor: AppColors.surfaceRaised,
+                        color: AppColors.acceptedBlue,
+                      ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            nextStep == null
+                ? 'All permissions are on. Your lock is fully armed.'
+                : 'Next: ${nextStep.label}. '
+                      '${nextStep.essential ? 'Essential: without it the lock cannot work.' : 'One tap, then come back here.'}',
+            style: AppType.bodySecondary.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
           const Divider(height: 0.7, thickness: 0.7),
-          for (final _PermissionStep step in _steps)
-            _permissionCard(step, status),
+          for (int i = 0; i < _steps.length; i++) ...<Widget>[
+            if (i == 0 ||
+                i == 3 ||
+                i == 6)
+              Padding(
+                padding: const EdgeInsets.only(
+                  top: AppSpacing.lg,
+                  bottom: AppSpacing.xs,
+                ),
+                child: Text(
+                  i == 0
+                      ? 'Essential first'
+                      : i == 3
+                      ? 'Then protection'
+                      : 'Then comfort',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            _permissionCard(
+              _steps[i],
+              status,
+              isNext: _gateOpen && _steps[i] == nextStep,
+            ),
+          ],
         ],
         if (isIos) ...<Widget>[
           const SizedBox(height: AppSpacing.md),
@@ -854,7 +1053,7 @@ class _PermissionDetailPageState extends State<_PermissionDetailPage>
                   const SizedBox(height: AppSpacing.md),
                   Text(
                     'Military Proton needs this. ${step.why} '
-                    'Without it, that part of your lock cannot work.',
+                    'Without it: ${step.withoutIt}',
                     style: const TextStyle(
                       fontSize: 15,
                       height: 1.5,
@@ -893,17 +1092,15 @@ class _PermissionDetailPageState extends State<_PermissionDetailPage>
                       ),
                     ),
                   const SizedBox(height: AppSpacing.md),
-                  const Row(
+                  Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      CustomIcon(CustomIconName.lock, size: 18),
-                      SizedBox(width: AppSpacing.sm),
+                      const CustomIcon(CustomIconName.lock, size: 18),
+                      const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
-                          'Military Proton does not collect, send or '
-                          'store your data on a server. Everything '
-                          'stays on your phone, encrypted.',
-                          style: TextStyle(
+                          step.privacy,
+                          style: const TextStyle(
                             fontSize: 13.5,
                             height: 1.45,
                             fontWeight: FontWeight.w600,
@@ -1140,6 +1337,26 @@ class _PermissionDetailPageState extends State<_PermissionDetailPage>
                     _PermissionDiagram(step.diagram!),
                     const SizedBox(height: AppSpacing.xl),
                   ],
+                  const Text('Why', style: AppType.sectionTitle),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(step.why, style: AppType.body),
+                  const SizedBox(height: AppSpacing.lg),
+                  const Text('Without it', style: AppType.sectionTitle),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(step.withoutIt, style: AppType.body),
+                  const SizedBox(height: AppSpacing.lg),
+                  const Text(
+                    'Privacy',
+                    style: AppType.sectionTitle,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    '${step.privacy} Everything stays on this '
+                    'phone, encrypted. Emergency calls, alarms '
+                    'and bank codes are never blocked.',
+                    style: AppType.body,
+                  ),
+                  const SizedBox(height: AppSpacing.xl),
                   const Text('How to turn it on', style: AppType.sectionTitle),
                   const SizedBox(height: AppSpacing.lg),
                   for (int i = 0; i < step.steps.length; i++)

@@ -71,6 +71,9 @@ enum RatchetViolationCode {
   /// Unlock task rank lowered (none/math/sentence).
   unlockTaskWeakened,
 
+  /// Delay-to-open lowered, or a hard block turned into a delay.
+  delayWeakened,
+
   /// Daily reels cap raised or removed.
   reelsDailyLimitIncreased,
 
@@ -329,6 +332,23 @@ RatchetResult validateTightening(
       'Unlock task can only get harder: '
       '${signed.unlockTask.label} -> ${candidate.unlockTask.label} '
       'is not allowed.',
+    );
+  }
+  // Delay-to-open: 0 is a hard block, so 0 -> positive weakens
+  // even though the number rises. A signed delay may only rise;
+  // lowering it (including back to 0 by number alone is a
+  // tightening in effect, but the one-way rule keeps the plan
+  // exactly as signed-or-longer, never re-chosen mid-contract).
+  final bool delayWeakened =
+      (signed.delaySeconds == 0 && candidate.delaySeconds != 0) ||
+      (signed.delaySeconds > 0 &&
+          candidate.delaySeconds < signed.delaySeconds);
+  if (delayWeakened) {
+    reject(
+      RatchetViolationCode.delayWeakened,
+      'Delay can only get longer: '
+      '${delayLabel(signed.delaySeconds)} -> '
+      '${delayLabel(candidate.delaySeconds)} is not allowed.',
     );
   }
   // 0 = no cap (infinity): setting a cap tightens, raising or

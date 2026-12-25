@@ -106,6 +106,25 @@ class BlockerAccessibilityService : AccessibilityService() {
         val policy = PolicyStore.load(this) ?: return
         if (!policy.signed || policy.isExpired(this)) return
         if (policy.keyUnlockActive(this)) return
+        // Delay session auto-kick: the short session ended while
+        // inside the app, so the shield returns by itself. A
+        // locked/custom window shields through the normal path.
+        if (policy.delaySeconds > 0 && pkg in policy.blockedPackages &&
+            !policy.customLockActive(this) &&
+            policy.activeLockedWindow(this) == null
+        ) {
+            val until = DelayState.sessionUntilEpochMs(this, policy, pkg)
+            val now = policy.effectiveNowMs(this)
+            if (until > 0L && now != null && now >= until) {
+                ShieldLauncher.launch(
+                    this, pkg,
+                    "Your ${DelayPlan.SESSION_MINUTES} minutes are up. " +
+                        "Breathe again, or walk away.",
+                )
+                return
+            }
+            if (until > 0L) scheduleCapCheck()
+        }
         if (pkg !in policy.gamingPackages) {
             // Curious plan: 5 min allowance ended while inside.
             if (policy.blockShortVideo &&
@@ -204,6 +223,22 @@ class BlockerAccessibilityService : AccessibilityService() {
             event.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED
         ) return
         val pkg = event.packageName?.toString().orEmpty()
+        // Reel eye belongs to feed apps only: hide it when a
+        // different app's window comes forward. Window-state
+        // events only — content/scroll events from a keyboard or
+        // from the eye's own overlay window (our package, a
+        // LinearLayout class) must not hide it.
+        if (event.eventType ==
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            pkg.isNotBlank() &&
+            pkg != "com.android.systemui" &&
+            pkg !in FeedScrollGuard.feedPackages &&
+            (pkg != packageName ||
+                event.className?.toString()
+                    ?.endsWith("Activity") == true)
+        ) {
+            ReelEyeOverlay.hide()
+        }
         if (pkg.isBlank() || pkg == packageName) return
 
         // Notification shade during a locked window: close it at once
@@ -248,7 +283,8 @@ class BlockerAccessibilityService : AccessibilityService() {
         }
         foregroundPkg = pkg
         if (pkg in policy.gamingPackages ||
-            (policy.blockShortVideo && pkg in FeedScrollGuard.feedPackages)
+            (policy.blockShortVideo && pkg in FeedScrollGuard.feedPackages) ||
+            (policy.delaySeconds > 0 && pkg in policy.blockedPackages)
         ) {
             scheduleCapCheck()
         } else {
@@ -267,6 +303,20 @@ class BlockerAccessibilityService : AccessibilityService() {
             if (Whitelist.isCustomLockWhitelisted(this, pkg)) return
         } else if (Whitelist.isWhitelisted(this, policy, pkg)) {
             return
+        }
+
+        // Reel eye is present inside feed apps from entry, not
+        // only after the first scroll; scrolls tick it up. Not
+        // during a lock (the shield owns the screen then).
+        if (event.eventType ==
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            !customLock && lockedWindow == null &&
+            pkg in FeedScrollGuard.feedPackages
+        ) {
+            ReelEyeOverlay.show(
+                this,
+                ReelScrollCounter.todayCount(this, policy, pkg),
+            )
         }
 
         // Study mode (Nur): YouTube watch permission for one
@@ -331,20 +381,16 @@ class BlockerAccessibilityService : AccessibilityService() {
             // Count every feed/reel scroll for Analytics (Nur),
             // free time included, toggle on or off.
             if (pkg in FeedScrollGuard.feedPackages) {
-                ReelScrollCounter.recordScroll(this, policy, pkg)
-                // Mindful overlay: today's count for this app,
-                // visible while scrolling (auto-hides, no touch).
-                val label = try {
-                    packageManager.getApplicationLabel(
-                        packageManager.getApplicationInfo(pkg, 0),
-                    ).toString()
-                } catch (_: Exception) {
-                    pkg
-                }
-                MindfulOverlay.show(
-                    this, label,
-                    ReelScrollCounter.todayCount(this, policy, pkg),
+                // Reel eye: small side capsule, today's count for
+                // this app under an eye, ticking on each counted
+                // scroll. Overlay-permission gated inside; drag
+                // it to move it, it snaps back to a side.
+                val counted = ReelScrollCounter.recordScroll(
+                    this, policy, pkg,
                 )
+                if (counted != null) {
+                    ReelEyeOverlay.show(this, counted)
+                }
             }
             // Daily reels cap (idea adapted from Curbox's daily
             // reel limit): once today's scrolls reach the cap,
@@ -455,7 +501,13 @@ class BlockerAccessibilityService : AccessibilityService() {
                     "Only emergency and whitelisted apps are available."
             pkg in policy.blockedPackages && policy.inBlockWindow(this) != null &&
                 !study &&
-                !(policy.blockShortVideo && pkg in FeedScrollGuard.feedPackages) ->
+                !DelayState.sessionActive(this, policy, pkg) &&
+                // Legacy entry-allowed feed apps stay entry-allowed
+                // only under a hard block (delay 0). A signed delay
+                // plan puts the breathing shield on entry too; the
+                // scroll guard still blocks scrolling inside.
+                !(policy.delaySeconds == 0 && policy.blockShortVideo &&
+                    pkg in FeedScrollGuard.feedPackages) ->
                 "This app is inside a locked block window."
             !study && policy.socialDailyLimitMinutes > 0 &&
                 pkg in policy.blockedPackages &&

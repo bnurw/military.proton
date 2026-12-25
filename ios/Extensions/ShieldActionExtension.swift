@@ -1,8 +1,9 @@
 import ManagedSettings
 
-/// Shield button handling. "Return" closes the shielded app.
-/// There is deliberately no defer/skip/unlock action: a signed contract
-/// cannot be weakened from the shield, matching the Android shield.
+/// Shield button handling. "Walk away" counts the deliberate
+/// choice and closes the shielded app. There is deliberately
+/// no defer/skip/unlock action: a signed contract cannot be
+/// weakened from the shield, matching the Android shield.
 class ShieldActionExtension: ShieldActionDelegate {
 
     override func handle(
@@ -10,6 +11,9 @@ class ShieldActionExtension: ShieldActionDelegate {
         for application: ApplicationToken,
         completionHandler: @escaping (ShieldActionResponse) -> Void
     ) {
+        if action == .primaryButtonPressed {
+            MilitaryProtonPolicy.recordWalkedAway()
+        }
         completionHandler(.close)
     }
 
@@ -18,6 +22,9 @@ class ShieldActionExtension: ShieldActionDelegate {
         for webDomain: WebDomainToken,
         completionHandler: @escaping (ShieldActionResponse) -> Void
     ) {
+        if action == .primaryButtonPressed {
+            MilitaryProtonPolicy.recordWalkedAway()
+        }
         completionHandler(.close)
     }
 
@@ -26,6 +33,9 @@ class ShieldActionExtension: ShieldActionDelegate {
         for category: ActivityCategoryToken,
         completionHandler: @escaping (ShieldActionResponse) -> Void
     ) {
+        if action == .primaryButtonPressed {
+            MilitaryProtonPolicy.recordWalkedAway()
+        }
         completionHandler(.close)
     }
 }

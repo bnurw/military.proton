@@ -25,6 +25,7 @@ import 'package:flutter/services.dart'
 import '../data/contract_store.dart';
 import '../domain/anchors.dart';
 import '../domain/contract.dart';
+import '../domain/rules_export.dart';
 import '../domain/timezone.dart';
 import '../foundation/constants.dart';
 import '../foundation/custom_icons.dart';
@@ -33,6 +34,7 @@ import '../foundation/widgets.dart';
 import 'intro_pages.dart';
 import 'login_screen.dart';
 import 'permission_setup.dart';
+import 'rules_transfer_widgets.dart';
 import 'scroll_plan_widgets.dart';
 
 /// Callback invoked with the built contract when the user signs.
@@ -166,6 +168,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ..clear()
           ..addAll(draft.blockedWebsites);
         _unlockTask = draft.unlockTask;
+        _delaySeconds = draft.delaySeconds;
         _reelsDailyLimit = draft.reelsDailyLimit;
         _socialDailyLimitMinutes = draft.socialDailyLimitMinutes;
         _presetApps
@@ -249,6 +252,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   ScrollPlan _scrollPlan = ScrollPlan.curious;
   final Set<String> _blockedWebsites = <String>{};
   UnlockTask _unlockTask = UnlockTask.math;
+  int _delaySeconds = 0;
   int _reelsDailyLimit = 20;
   int _socialDailyLimitMinutes = 60;
   final Set<String> _presetApps = <String>{};
@@ -949,6 +953,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         scrollPlan: _scrollPlan,
         blockedWebsites: _blockedWebsites,
         unlockTask: _unlockTask,
+        delaySeconds: _delaySeconds,
         reelsDailyLimit: _reelsDailyLimit,
         socialDailyLimitMinutes: _socialDailyLimitMinutes,
         notificationBlockWindows: _notificationWindows,
@@ -1952,6 +1957,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
       ),
       SettingsRow(
+        icon: CustomIconName.timer,
+        title: 'Delay to open',
+        subtitle: _delaySeconds == 0
+            ? 'Off. Blocked apps never open'
+            : 'Breathe $_delaySeconds seconds, then '
+                  '$delaySessionMinutes minutes',
+        onTap: () => _openSection(
+          icon: CustomIconName.timer,
+          title: 'Delay to open',
+          subtitle: 'A breathing pause before a blocked app opens.',
+          content: _delaySection,
+        ),
+      ),
+      SettingsRow(
         icon: CustomIconName.lock,
         title: 'Blocked websites',
         subtitle: _blockedWebsites.isEmpty
@@ -2049,6 +2068,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           title: 'Strictness',
           subtitle: 'How hard the lock will be. 5 is the hardest.',
           content: _strictnessSection,
+        ),
+      ),
+      SettingsRow(
+        icon: CustomIconName.layers,
+        title: 'Import my rules',
+        subtitle: 'Paste rules from another phone. Review before signing',
+        onTap: () => _openSection(
+          icon: CustomIconName.layers,
+          title: 'Import my rules',
+          subtitle: 'Rules only. Nothing signs itself.',
+          content: _importSection,
         ),
       ),
       SettingsRow(
@@ -2445,6 +2475,170 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
       ],
     ];
+  }
+
+  /// Delay-to-open plan (idea adapted from Nudge; original
+  /// code): chosen here, before signing. Off is the hard block.
+  /// After signing the delay can only get longer, and a hard
+  /// block can never become a delay.
+  List<Widget> _delaySection() {
+    return <Widget>[
+      const Text(
+        'When you tap a blocked app, the lock screen makes you '
+        'breathe and wait. Then you may open it for '
+        '$delaySessionMinutes minutes, or walk away. When the '
+        'minutes end, the lock screen returns by itself. '
+        'Prayer, deep work, my lock time and night lock never '
+        'open this way. Choose carefully: after signing, the '
+        'wait can only get longer.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      FixedSelectGrid(
+        labels: const <String>[
+          'Off, hard block',
+          'Wait 10 seconds',
+          'Wait 30 seconds',
+          'Wait 60 seconds',
+        ],
+        selected: <bool>[
+          for (final int option in delaySecondOptions)
+            _delaySeconds == option,
+        ],
+        onTap: (int i) =>
+            _mutate(() => _delaySeconds = delaySecondOptions[i]),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      Text(
+        _delaySeconds == 0
+            ? 'Blocked apps never open during the contract.'
+            : 'Breathe $_delaySeconds seconds, then open for '
+                  '$delaySessionMinutes minutes. Walking away is '
+                  'counted as a win on Today.',
+        style: AppType.bodySecondary,
+      ),
+    ];
+  }
+
+  /// Import rules exported from another phone. This only
+  /// prefills the draft: every value stays reviewable and
+  /// changeable until signing, and nothing signs itself.
+  List<Widget> _importSection() {
+    return <Widget>[
+      ImportRulesSection(
+        explanation:
+            'Paste a rules text exported from Military Proton. '
+            'It fills this setup with those rules. Check every '
+            'section after importing: what you sign is what '
+            'locks for 90 days.',
+        buttonLabel: 'Import these rules',
+        onImport: _applyImportedRules,
+      ),
+    ];
+  }
+
+  Future<String?> _applyImportedRules(ImportedRules rules) async {
+    final Set<String> blocked = rules.blockedApps ?? _blockedApps;
+    final Set<String> gaming = rules.gamingApps ?? _gamingApps;
+    final Set<String> whitelist = rules.whitelistApps ?? _whitelistApps;
+    if (whitelist.intersection(blocked).isNotEmpty ||
+        whitelist.intersection(gaming).isNotEmpty) {
+      return 'An always-allowed app is also blocked in those '
+          'rules. Nothing was imported.';
+    }
+    _mutate(() {
+      _blockSelectionTouched = true;
+      if (rules.faithMode != null) _faithMode = rules.faithMode!;
+      if (rules.blockedApps != null) {
+        _presetApps
+          ..clear()
+          ..addAll(
+            rules.blockedApps!.where(socialPresetApps.values.contains),
+          );
+        _customBlockedApps
+          ..clear()
+          ..addAll(
+            rules.blockedApps!.where(
+              (String app) =>
+                  !socialPresetApps.values.contains(app) &&
+                  !isProtectedPackage(app),
+            ),
+          );
+      }
+      if (rules.gamingApps != null) {
+        _customGamingApps
+          ..clear()
+          ..addAll(
+            rules.gamingApps!.where(
+              (String app) => !isProtectedPackage(app),
+            ),
+          );
+      }
+      if (rules.whitelistApps != null) {
+        _customWhitelistApps
+          ..clear()
+          ..addAll(
+            rules.whitelistApps!.where(
+              (String app) => !isProtectedPackage(app),
+            ),
+          );
+      }
+      if (rules.gamingLimitMinutes != null) {
+        _gamingLimitMinutes = rules.gamingLimitMinutes!;
+      }
+      if (rules.gamingWeeklyLimitMinutes != null) {
+        _gamingWeeklyLimitMinutes = rules.gamingWeeklyLimitMinutes!;
+      }
+      if (rules.blockShortVideo != null) {
+        _blockShortVideo = rules.blockShortVideo!;
+      }
+      if (rules.scrollPlan != null) _scrollPlan = rules.scrollPlan!;
+      if (rules.blockedWebsites != null) {
+        _blockedWebsites
+          ..clear()
+          ..addAll(rules.blockedWebsites!);
+      }
+      if (rules.unlockTask != null) _unlockTask = rules.unlockTask!;
+      if (rules.delaySeconds != null) _delaySeconds = rules.delaySeconds!;
+      if (rules.reelsDailyLimit != null) {
+        _reelsDailyLimit = rules.reelsDailyLimit!;
+      }
+      if (rules.socialDailyLimitMinutes != null) {
+        _socialDailyLimitMinutes = rules.socialDailyLimitMinutes!;
+      }
+      if (rules.notificationBlockWindows != null) {
+        _notificationWindows
+          ..clear()
+          ..addAll(rules.notificationBlockWindows!);
+      }
+      if (rules.deepWorkBlocks != null) {
+        _deepWorkBlocks
+          ..clear()
+          ..addAll(rules.deepWorkBlocks!);
+      }
+      if (rules.customLockWindows != null) {
+        _customLockWindows
+          ..clear()
+          ..addAll(rules.customLockWindows!);
+      }
+      if (rules.strictness != null) _strictness = rules.strictness!;
+      if (rules.seasonalObservance != null) {
+        _seasonalObservance = rules.seasonalObservance!;
+      }
+      if (rules.islamicMethod != null) {
+        _islamicMethod = rules.islamicMethod!;
+      }
+      if (rules.asrShadowFactor != null) {
+        _hanafiAsr = rules.asrShadowFactor == 2;
+      }
+    });
+    if (mounted) {
+      showAppMessage(
+        context,
+        'Rules imported. Review every section before signing.',
+      );
+    }
+    return null;
   }
 
   List<Widget> _gamingSection() {
@@ -3076,6 +3270,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               : (contract.blockedWebsites.toList()..sort()).join(', '),
         ),
         RuleRow(label: 'Unlock task', value: contract.unlockTask.label),
+        RuleRow(
+          label: 'Delay to open',
+          value: delayLabel(contract.delaySeconds),
+        ),
         RuleRow(
           label: 'Social time a day',
           value: contract.socialDailyLimitMinutes == 0

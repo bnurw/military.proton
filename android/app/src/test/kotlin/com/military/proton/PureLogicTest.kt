@@ -258,6 +258,7 @@ class PureLogicTest {
         keysUsed: Int = 0,
         keyUseEpochsMs: List<Long> = emptyList(),
         keyUnlockUntilEpochMs: Long = 0L,
+        delaySeconds: Int = 0,
     ): Policy = Policy(
         signed = true,
         contractId = "contract-1",
@@ -281,6 +282,7 @@ class PureLogicTest {
         keysUsed = keysUsed,
         keyUseEpochsMs = keyUseEpochsMs,
         keyUnlockUntilEpochMs = keyUnlockUntilEpochMs,
+        delaySeconds = delaySeconds,
     )
 
     @Test
@@ -937,5 +939,54 @@ class PureLogicTest {
                 ),
             ),
         )
+    }
+
+    @Test
+    fun delayPlanRatchetAndEligibility() {
+        // Hard block can never become a delay; signed delay
+        // only rises.
+        assertTrue(
+            policyWeakeningViolations(
+                signedPolicy(), signedPolicy(delaySeconds = 10),
+            ).isNotEmpty(),
+        )
+        assertTrue(
+            isPolicyTighteningOrEqual(
+                signedPolicy(delaySeconds = 10),
+                signedPolicy(delaySeconds = 30),
+            ),
+        )
+        assertTrue(
+            policyWeakeningViolations(
+                signedPolicy(delaySeconds = 30),
+                signedPolicy(delaySeconds = 10),
+            ).isNotEmpty(),
+        )
+        assertTrue(
+            policyWeakeningViolations(
+                signedPolicy(delaySeconds = 10),
+                signedPolicy(delaySeconds = 0),
+            ).isNotEmpty(),
+        )
+        // Eligibility: plain blocked entry only. Locked kinds,
+        // custom lock and used-up caps never delay-open.
+        fun eligible(
+            delay: Int = 30,
+            blocked: Boolean = true,
+            custom: Boolean = false,
+            kind: String? = null,
+            social: Boolean = false,
+            gaming: Boolean = false,
+        ) = DelayPlan.eligible(delay, blocked, custom, kind, social, gaming)
+        assertTrue(eligible())
+        assertFalse(eligible(delay = 0))
+        assertFalse(eligible(blocked = false))
+        assertFalse(eligible(custom = true))
+        assertFalse(eligible(kind = "anchor"))
+        assertFalse(eligible(kind = "deep_work"))
+        assertFalse(eligible(kind = "custom_lock"))
+        assertFalse(eligible(kind = "night"))
+        assertFalse(eligible(social = true))
+        assertFalse(eligible(gaming = true))
     }
 }

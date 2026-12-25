@@ -258,6 +258,37 @@ class MainActivity : FlutterActivity() {
                     "getScrollStats" -> result.success(
                         ScrollPlanState.stats(this, PolicyStore.load(this))
                     )
+                    "getWalkedAwayStats" -> result.success(
+                        DelayState.walkedAwayStats(
+                            this, PolicyStore.load(this),
+                        )
+                    )
+                    "shareText" -> {
+                        // Rules export: system share sheet, plain
+                        // text only. The user picks where it goes;
+                        // nothing is sent by the app itself.
+                        val text = call.argument<String>("text").orEmpty()
+                        val title = call.argument<String>("title")
+                            ?: "My rules"
+                        if (text.isBlank()) {
+                            result.success(false)
+                        } else {
+                            try {
+                                val send = Intent(Intent.ACTION_SEND)
+                                    .apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, title)
+                                        putExtra(Intent.EXTRA_TEXT, text)
+                                    }
+                                startActivity(
+                                    Intent.createChooser(send, title),
+                                )
+                                result.success(true)
+                            } catch (_: Exception) {
+                                result.success(false)
+                            }
+                        }
+                    }
                     "getReelsScrolled" -> result.success(
                         ReelScrollCounter.summary(
                             this, PolicyStore.load(this),

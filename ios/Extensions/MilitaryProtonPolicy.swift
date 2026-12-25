@@ -155,6 +155,12 @@ struct MilitaryProtonPolicy: Decodable {
     var scrollPlan: String = "blockAll"
     var blockedWebsites: [String] = []
     var unlockTask: String = "none"
+    /// Delay-to-open seconds: 0 = hard block, else 10/30/60.
+    /// Only rises after signing (ratchet below). iOS shields
+    /// cannot count down or open anyway (ManagedSettings), so
+    /// on iOS this stays a hard shield with breathing wording;
+    /// the value is still ratchet-locked exactly like Android.
+    var delaySeconds: Int = 0
     var reelsDailyLimit: Int = 0
     var socialDailyLimitMinutes: Int = 0
     var lockedWindows: [LockedWindow] = []
@@ -176,7 +182,8 @@ struct MilitaryProtonPolicy: Decodable {
         case gamingPackages, whitelistPackages, blockWindows
         case notificationBlockWindows, gamingDailyLimitMinutes
         case gamingWeeklyLimitMinutes, blockShortVideo, scrollPlan, lockedWindows
-        case blockedWebsites, unlockTask, reelsDailyLimit, socialDailyLimitMinutes
+        case blockedWebsites, unlockTask, delaySeconds, reelsDailyLimit
+        case socialDailyLimitMinutes
         case emergencyContacts, serverTimeAnchor
         case keysUsed, keyUseEpochsMs, keyUnlockUntilEpochMs
     }
@@ -219,6 +226,11 @@ struct MilitaryProtonPolicy: Decodable {
             try c.decodeIfPresent([String].self, forKey: .blockedWebsites) ?? []
         unlockTask =
             try c.decodeIfPresent(String.self, forKey: .unlockTask) ?? "none"
+        // Unknown values decode to the hard block, never a delay
+        // the contract did not sign.
+        let rawDelay =
+            try c.decodeIfPresent(Int.self, forKey: .delaySeconds) ?? 0
+        delaySeconds = [0, 10, 30, 60].contains(rawDelay) ? rawDelay : 0
         reelsDailyLimit =
             try c.decodeIfPresent(Int.self, forKey: .reelsDailyLimit) ?? 0
         socialDailyLimitMinutes =
@@ -569,6 +581,13 @@ struct MilitaryProtonPolicy: Decodable {
         if taskRank(new.unlockTask) < taskRank(old.unlockTask) {
             violations.append("unlock task weakened")
         }
+        // Delay: hard block (0) never becomes a delay; a signed
+        // delay only rises.
+        if (old.delaySeconds == 0 && new.delaySeconds != 0)
+            || (old.delaySeconds > 0
+                && new.delaySeconds < old.delaySeconds) {
+            violations.append("delay-to-open weakened")
+        }
         if old.reelsDailyLimit > 0
             && (new.reelsDailyLimit == 0
                 || new.reelsDailyLimit > old.reelsDailyLimit) {
@@ -665,6 +684,7 @@ struct MilitaryProtonPolicy: Decodable {
     static let guardKey = "time_guard_json"
     static let blockedSelectionKey = "family_activity_selection"
     static let gamingSelectionKey = "family_activity_selection_gaming"
+    static let walkedAwayKey = "walked_away_json"
 
     private static var defaults: UserDefaults? {
         UserDefaults(suiteName: appGroup)
@@ -793,6 +813,48 @@ struct MilitaryProtonPolicy: Decodable {
         synthetic.emergencyContacts = markerEmergencyContacts ?? []
         synthetic.serverTimeAnchor = loadAnchorRecord()
         return synthetic
+    }
+
+    /// Walked-away counter (shield "Walk away" taps), bucketed
+    /// by contract-local date in the App Group. Statistic only;
+    /// enforcement never reads it.
+    static func recordWalkedAway() {
+        let policy = load()
+        var calendar = Calendar.current
+        if let zoneId = policy?.timezoneId,
+           let zone = TimeZone(identifier: zoneId) {
+            calendar.timeZone = zone
+        }
+        let nowMs = policy?.effectiveNowMs
+            ?? Date().timeIntervalSince1970 * 1000
+        let date = Date(timeIntervalSince1970: nowMs / 1000)
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        let key = String(
+            format: "%04d-%02d-%02d",
+            parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        var days = walkedAwayDays()
+        days[key, default: 0] += 1
+        if let data = try? JSONSerialization.data(
+            withJSONObject: ["days": days]) {
+            defaults?.set(
+                String(data: data, encoding: .utf8), forKey: walkedAwayKey)
+        }
+    }
+
+    static func walkedAwayDays() -> [String: Int] {
+        guard let json = defaults?.string(forKey: walkedAwayKey),
+              let data = json.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data)
+                as? [String: Any],
+              let days = object["days"] as? [String: Any]
+        else { return [:] }
+        var result: [String: Int] = [:]
+        for (day, value) in days {
+            if let count = (value as? NSNumber)?.intValue, count > 0 {
+                result[day] = count
+            }
+        }
+        return result
     }
 
     static var policyCorrupt: Bool {

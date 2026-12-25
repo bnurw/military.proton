@@ -71,6 +71,10 @@ final class MilitaryProtonBridge {
                 result(Int64(MilitaryProtonPolicy.monotonicMs()))
             case "getPolicyState":
                 result(self.policyState())
+            case "getWalkedAwayStats":
+                result(self.walkedAwayStats())
+            case "shareText":
+                self.shareText(call.arguments, presenter: presenter, result)
             case "clearSession":
                 self.keychainDelete("saveSession")
                 result(nil)
@@ -112,6 +116,44 @@ final class MilitaryProtonBridge {
                 result(FlutterMethodNotImplemented)
             }
         }
+    }
+
+    private func walkedAwayStats() -> [String: Int] {
+        let days = MilitaryProtonPolicy.walkedAwayDays()
+        let policy = MilitaryProtonPolicy.load()
+        var calendar = Calendar.current
+        if let zoneId = policy?.timezoneId,
+           let zone = TimeZone(identifier: zoneId) {
+            calendar.timeZone = zone
+        }
+        let nowMs = policy?.effectiveNowMs
+            ?? Date().timeIntervalSince1970 * 1000
+        let parts = calendar.dateComponents(
+            [.year, .month, .day],
+            from: Date(timeIntervalSince1970: nowMs / 1000))
+        let today = String(
+            format: "%04d-%02d-%02d",
+            parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        return ["today": days[today] ?? 0, "total": days.values.reduce(0, +)]
+    }
+
+    /// Rules export share sheet (plain text; user picks where).
+    private func shareText(
+        _ arguments: Any?,
+        presenter: @escaping () -> UIViewController?,
+        _ result: @escaping FlutterResult
+    ) {
+        guard let args = arguments as? [String: Any],
+              let text = args["text"] as? String, !text.isEmpty,
+              let host = presenter()
+        else {
+            result(false)
+            return
+        }
+        let sheet = UIActivityViewController(
+            activityItems: [text], applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = host.view
+        host.present(sheet, animated: true) { result(true) }
     }
 
     // MARK: - Policy persistence (signed can never be cleared)

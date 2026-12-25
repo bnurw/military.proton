@@ -107,6 +107,7 @@ Map<String, Object?> backendPolicy(DisciplineContract contract) {
     'gaming_apps': sortedGamingApps,
     'gaming_weekly_limit_minutes': contract.gamingWeeklyLimitMinutes,
     'block_short_video': contract.effectiveBlockShortVideo,
+    'delay_seconds': contract.delaySeconds,
     'whitelist_apps':
         contract.whitelistApps
             .where((String p) => !isProtectedPackage(p))
@@ -486,6 +487,7 @@ Map<String, Object?> nativePolicyProjection(
         : contract.scrollPlan.name,
     'blockedWebsites': contract.blockedWebsites.toList()..sort(),
     'unlockTask': contract.unlockTask.name,
+    'delaySeconds': contract.delaySeconds,
     'reelsDailyLimit': contract.reelsDailyLimit,
     'socialDailyLimitMinutes': contract.socialDailyLimitMinutes,
     'whitelistPackages':
@@ -710,6 +712,15 @@ DisciplineContract contractFromBackendPayload(Map<String, Object?> payload) {
     },
     gamingWeeklyLimitMinutes: gamingWeekly,
     blockShortVideo: policy['block_short_video'] == true,
+    scrollPlan: ScrollPlan.fromWireName(_asString(policy['scroll_plan'])),
+    blockedWebsites: _stringSet(policy['blocked_websites']),
+    unlockTask: UnlockTask.fromWireName(_asString(policy['unlock_task'])),
+    delaySeconds: delaySecondOptions.contains(_asInt(policy['delay_seconds']))
+        ? _asInt(policy['delay_seconds'])!
+        : 0,
+    reelsDailyLimit: _asInt(policy['reels_daily_limit']) ?? 0,
+    socialDailyLimitMinutes:
+        _asInt(policy['social_daily_limit_minutes']) ?? 0,
     notificationBlockWindows: notificationWindows,
     deepWorkBlocks: deepWorkBlocks,
     customLockWindows: customLockWindows,

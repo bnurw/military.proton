@@ -49,6 +49,15 @@ class ShieldConfigurationExtension: ShieldConfigurationDataSource {
         } else if let anchor = policy?.anchorName, !anchor.isEmpty {
             subtitle = "Next anchor: \(anchor). " + subtitle
         }
+        // Delay plan on iOS: the system shield cannot count
+        // down or open anyway, so it stays a hard shield and
+        // only the breathing wording is honest here.
+        if let policy, policy.delaySeconds > 0,
+           policy.activeLockedWindow() == nil {
+            subtitle = "Breathe for \(policy.delaySeconds) seconds. "
+                + "On this phone the shield stays closed; "
+                + "walk away, or open Military Proton."
+        }
         return ShieldConfiguration(
             backgroundBlurStyle: .systemMaterialDark,
             backgroundColor: UIColor(red: 0.043, green: 0.059, blue: 0.047, alpha: 1),
@@ -61,7 +70,7 @@ class ShieldConfigurationExtension: ShieldConfigurationDataSource {
                 color: UIColor(red: 0.66, green: 0.71, blue: 0.67, alpha: 1)
             ),
             primaryButtonLabel: ShieldConfiguration.Label(
-                text: "Return",
+                text: "Walk away",
                 color: .white
             ),
             primaryButtonBackgroundColor:

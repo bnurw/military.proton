@@ -16,6 +16,8 @@ import android.text.InputType
 import android.view.MotionEvent
 import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -67,10 +69,20 @@ class ShieldActivity : Activity() {
         val blockedPkg = intent.getStringExtra(EXTRA_BLOCKED_PACKAGE).orEmpty()
         val reason = intent.getStringExtra(EXTRA_REASON).orEmpty()
 
+        // Pastel multi-colour (Nur): one calm tint per contract
+        // day, dark text on top. Colour never carries meaning.
+        val pastel = listOf(
+            "#E8F0E9", "#E9EEF7", "#F7EFE3", "#F3E9F7", "#E6F2F2",
+        )
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#F7F7F5"))
+            setBackgroundColor(
+                Color.parseColor(
+                    pastel[((policy?.contractDay ?: 1) - 1)
+                        .coerceAtLeast(0) % pastel.size],
+                ),
+            )
             setPadding(64, 64, 64, 64)
         }
         fun text(value: String, size: Float, color: String, bold: Boolean = false) =
@@ -138,6 +150,29 @@ class ShieldActivity : Activity() {
                 16f, "#5C5C58",
             )
         )
+        // Usage line (idea adapted from Nudge; original code):
+        // honest minutes for this app today, only when usage
+        // access actually knows. Unknown shows nothing.
+        if (policy != null && blockedPkg.isNotBlank() &&
+            UsageStatsHelper.hasUsageAccess(this)
+        ) {
+            val used = UsageStatsHelper.foregroundMinutesToday(
+                this, policy, setOf(blockedPkg),
+            )
+            val label = try {
+                packageManager.getApplicationLabel(
+                    packageManager.getApplicationInfo(blockedPkg, 0),
+                ).toString()
+            } catch (_: Exception) {
+                "This app"
+            }
+            val usedText = if (used < 60) {
+                "$used min"
+            } else {
+                "${used / 60}h ${used % 60}m"
+            }
+            root.addView(text("$label: used $usedText today", 15f, "#5C5C58"))
+        }
         // Breathing pause (original): calm circle, in 4s out 4s.
         val breath = text("Breathe in…", 18f, "#111111", bold = true)
         breath.gravity = android.view.Gravity.CENTER
@@ -192,6 +227,19 @@ class ShieldActivity : Activity() {
                     }
                 }
             })
+        }
+        // Delay-to-open (signed plan only): breathing countdown,
+        // then press-and-hold Open anyway for one short session.
+        // Locked/prayer/custom/night windows and used-up caps
+        // never reach here (DelayPlan.eligible).
+        if (policy != null && delayEligibleNow(policy, blockedPkg)) {
+            addDelaySection(root, policy, blockedPkg)
+        }
+        // Redirect bubbles: go somewhere good instead. Hidden
+        // during custom/my lock time, where only the emergency
+        // path opens.
+        if (policy != null) {
+            addRedirectBubbles(root, policy)
         }
         // Emergency key (Nur): 3 keys for the 90 days.
         // Emergency calls above are always free, never a key.
@@ -255,10 +303,17 @@ class ShieldActivity : Activity() {
                 }
             }
         }
+        // Walked away (idea adapted from Nudge; original code):
+        // the deliberate choice not to open, counted per day.
         root.addView(Button(this).apply {
-            text = "Return"
-            textSize = 16f
-            setOnClickListener { goHome() }
+            text = "Walk away"
+            textSize = 17f
+            setOnClickListener {
+                DelayState.recordWalkedAway(
+                    this@ShieldActivity, PolicyStore.load(this@ShieldActivity),
+                )
+                goHome()
+            }
         })
         setContentView(root)
         watchForLockEnd(policy?.customLockActive(this) == true)
@@ -268,7 +323,7 @@ class ShieldActivity : Activity() {
      *  2 seconds re-check, and leave by itself when the contract
      *  expired, a key cancelled this session, or the custom lock
      *  ended with no locked window behind it. Emergency and
-     *  Return stay available the whole time regardless. */
+     *  Walk away stay available the whole time regardless. */
     private fun watchForLockEnd(wasCustomLock: Boolean) {
         val handler = Handler(Looper.getMainLooper())
         val tick = object : Runnable {
@@ -650,6 +705,261 @@ class ShieldActivity : Activity() {
             in 12..16 -> "Afternoon"
             in 17..20 -> "Evening"
             else -> "Night"
+        }
+    }
+
+    /** Fresh delay eligibility from live policy state. */
+    private fun delayEligibleNow(policy: Policy, pkg: String): Boolean {
+        if (!policy.signed || policy.synthetic || pkg.isBlank()) {
+            return false
+        }
+        val socialExceeded = policy.socialDailyLimitMinutes > 0 &&
+            UsageStatsHelper.foregroundMinutesToday(
+                this, policy, policy.blockedPackages,
+            ) >= policy.socialDailyLimitMinutes
+        val gamingExceeded = pkg in policy.gamingPackages &&
+            UsageStatsHelper.gamingCaps(this, policy).exceeded
+        return DelayPlan.eligible(
+            delaySeconds = policy.delaySeconds,
+            packageBlocked = pkg in policy.blockedPackages,
+            customLockActive = policy.customLockActive(this),
+            lockedWindowKind = policy.activeLockedWindow(this)?.kind,
+            socialCapExceeded = socialExceeded,
+            gamingCapExceeded = gamingExceeded,
+        )
+    }
+
+    /** Countdown, then press-and-hold to open one short session. */
+    private fun addDelaySection(
+        root: LinearLayout,
+        policy: Policy,
+        pkg: String,
+    ) {
+        val total = policy.delaySeconds
+        val countdown = TextView(this).apply {
+            text = "$total"
+            textSize = 44f
+            setTextColor(Color.parseColor("#111111"))
+            gravity = Gravity.CENTER
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        root.addView(countdown)
+        root.addView(TextView(this).apply {
+            text = "Breathe. Wait $total seconds. " +
+                "Then you may open it for " +
+                "${DelayPlan.SESSION_MINUTES} minutes."
+            textSize = 15f
+            setTextColor(Color.parseColor("#5C5C58"))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = 16 }
+        })
+        val open = Button(this).apply {
+            text = "Open anyway ($total)"
+            textSize = 16f
+            isEnabled = false
+        }
+        root.addView(open)
+        val handler = Handler(Looper.getMainLooper())
+        val startedAt = System.currentTimeMillis()
+        var ready = false
+        val tick = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed) return
+                val left = total -
+                    ((System.currentTimeMillis() - startedAt) / 1000).toInt()
+                if (left > 0) {
+                    countdown.text = "$left"
+                    open.text = "Open anyway ($left)"
+                    handler.postDelayed(this, 250L)
+                } else {
+                    ready = true
+                    countdown.text = "0"
+                    open.isEnabled = true
+                    open.text = "Press and hold to open anyway"
+                }
+            }
+        }
+        handler.post(tick)
+        var holdStartMs = 0L
+        val holdTick = object : Runnable {
+            override fun run() {
+                val held = System.currentTimeMillis() - holdStartMs
+                if (held >= 2_000L) {
+                    openAfterDelay(pkg)
+                    return
+                }
+                open.text = "Keep holding... ${2 - held / 1000}"
+                handler.postDelayed(this, 200L)
+            }
+        }
+        open.setOnTouchListener { _, event ->
+            if (!ready) {
+                false
+            } else {
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        holdStartMs = System.currentTimeMillis()
+                        handler.post(holdTick)
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        handler.removeCallbacks(holdTick)
+                        open.text = "Press and hold to open anyway"
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+    }
+
+    /** Grant the short session, re-checking live rules first:
+     *  a prayer/locked window that started during the countdown
+     *  wins, and no session is granted into it. */
+    private fun openAfterDelay(pkg: String) {
+        val policy = PolicyStore.load(this)
+        if (policy == null || !delayEligibleNow(policy, pkg)) {
+            recreate()
+            return
+        }
+        val until = DelayState.grantSession(this, policy, pkg)
+        if (until <= 0L) {
+            recreate()
+            return
+        }
+        try {
+            stopLockTask()
+        } catch (_: Exception) {
+        }
+        val launch = packageManager.getLaunchIntentForPackage(pkg)
+        if (launch != null) {
+            launch.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            startActivity(launch)
+        }
+        finish()
+    }
+
+    /**
+     * Redirect bubbles (idea adapted from Nudge; original code):
+     * always-allowed apps first, then known study/Quran/notes
+     * apps on this phone when no locked window is active.
+     * Blocked and gaming apps never appear. Tapping opens that
+     * app; the blocked app stays blocked.
+     */
+    private fun addRedirectBubbles(root: LinearLayout, policy: Policy) {
+        if (policy.customLockActive(this)) return
+        val locked = policy.activeLockedWindow(this)
+        if (locked?.kind == "custom_lock") return
+        val studyPackages = listOf(
+            "com.quran.labs.androidquran",
+            "com.google.android.keep",
+            "com.samsung.android.app.notes",
+            "com.miui.notes",
+            "com.coloros.note",
+            "org.mozilla.firefox",
+            "com.google.android.apps.books",
+            "com.amazon.kindle",
+        )
+        val candidates = LinkedHashSet<String>()
+        candidates.addAll(policy.whitelistPackages)
+        if (locked == null) candidates.addAll(studyPackages)
+        val bubbles = candidates.filter { pkg ->
+            pkg != packageName &&
+                pkg !in policy.blockedPackages &&
+                pkg !in policy.gamingPackages &&
+                packageManager.getLaunchIntentForPackage(pkg) != null
+        }.take(6)
+        if (bubbles.isEmpty()) return
+        root.addView(TextView(this).apply {
+            text = "Go here instead"
+            textSize = 15f
+            setTextColor(Color.parseColor("#5C5C58"))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = 16; bottomMargin = 8 }
+        })
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val bubbleColors = listOf(
+            "#DCEBDD", "#DCE6F5", "#F5E8D3", "#EBDFF5", "#D3EEEE", "#F5DCDC",
+        )
+        bubbles.forEachIndexed { index, pkg ->
+            val label = try {
+                packageManager.getApplicationLabel(
+                    packageManager.getApplicationInfo(pkg, 0),
+                ).toString()
+            } catch (_: Exception) {
+                pkg
+            }
+            val bubble = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                background = android.graphics.drawable.GradientDrawable()
+                    .apply {
+                        cornerRadius = dp(24).toFloat()
+                        setColor(
+                            Color.parseColor(
+                                bubbleColors[index % bubbleColors.size],
+                            ),
+                        )
+                    }
+                layoutParams = LinearLayout.LayoutParams(
+                    dp(84), LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { marginEnd = dp(10) }
+                isClickable = true
+                isFocusable = true
+                contentDescription = "Open $label instead"
+                setOnClickListener { openRedirect(pkg) }
+            }
+            bubble.addView(ImageView(this).apply {
+                try {
+                    setImageDrawable(packageManager.getApplicationIcon(pkg))
+                } catch (_: Exception) {
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            })
+            bubble.addView(TextView(this).apply {
+                text = label
+                textSize = 12f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                setTextColor(Color.parseColor("#111111"))
+            })
+            row.addView(bubble)
+        }
+        root.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row)
+        })
+    }
+
+    private fun openRedirect(pkg: String) {
+        // Re-check: a custom lock that started meanwhile wins.
+        val policy = PolicyStore.load(this)
+        if (policy != null && policy.customLockActive(this)) {
+            recreate()
+            return
+        }
+        try {
+            stopLockTask()
+        } catch (_: Exception) {
+        }
+        val launch = packageManager.getLaunchIntentForPackage(pkg)
+        if (launch != null) {
+            launch.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            startActivity(launch)
+            finish()
         }
     }
 

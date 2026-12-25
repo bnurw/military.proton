@@ -1182,6 +1182,27 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           style: AppType.bodySecondary,
         ),
       ),
+      if (widget.platform != null)
+        FutureBuilder<({int today, int total})?>(
+          future: widget.platform!.getWalkedAwayStats(),
+          builder:
+              (
+                BuildContext context,
+                AsyncSnapshot<({int today, int total})?> snap,
+              ) {
+                final ({int today, int total})? walked = snap.data;
+                if (walked == null) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.sm),
+                  child: Text(
+                    'Walked away ${walked.today} '
+                    '${walked.today == 1 ? 'time' : 'times'} today, '
+                    '${walked.total} in this contract.',
+                    style: AppType.bodySecondary,
+                  ),
+                );
+              },
+        ),
       const SectionHeader(
         'Right now',
         icon: CustomIconName.clock,
@@ -1275,6 +1296,14 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
                   : 'On (strictness 5)'
             : 'Off',
         note: 'Short videos and reels stay blocked.',
+        onTap: widget.onOpenLocked,
+      ),
+      _RuleLink(
+        label: 'Delay to open',
+        value: delayLabel(contract.delaySeconds),
+        note: contract.delaySeconds == 0
+            ? 'Blocked apps never open.'
+            : 'Breathe first. Prayer and locked time never open this way.',
         onTap: widget.onOpenLocked,
       ),
       _RuleLink(

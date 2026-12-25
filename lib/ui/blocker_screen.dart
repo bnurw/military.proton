@@ -16,6 +16,7 @@ import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 import 'permission_setup.dart';
+import 'rules_transfer_widgets.dart';
 import 'scroll_plan_widgets.dart';
 
 /// Native blocker status and permission controls.
@@ -737,6 +738,22 @@ class _BlockerScreenState extends State<BlockerScreen>
             title: 'Internet block',
             subtitle: 'No internet for blocked apps.',
             children: _internetChildren,
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.layers,
+          title: 'Export my rules',
+          subtitle: 'Copy or share your rules text. Import lives in Locked',
+          onTap: () => _open(
+            icon: CustomIconName.layers,
+            title: 'Export my rules',
+            subtitle: 'Rules only, nothing personal.',
+            children: (BuildContext pageContext) => <Widget>[
+              ExportRulesSection(
+                contract: contract,
+                platform: widget.platform,
+              ),
+            ],
           ),
         ),
         SettingsRow(

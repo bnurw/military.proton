@@ -18,6 +18,8 @@ import 'package:flutter/material.dart';
 import '../data/contract_store.dart';
 import '../domain/analytics.dart';
 import '../domain/contract.dart';
+import '../domain/focus.dart';
+import '../domain/weekly_xp.dart';
 import '../foundation/custom_icons.dart';
 import '../foundation/dot_widgets.dart';
 import '../foundation/tokens.dart';
@@ -39,6 +41,10 @@ enum AnalyticsPart {
 
   /// Smart groups by average daily use (needs 3 recorded days).
   smartGroups,
+
+  /// Weekly XP leaderboard: this week by day and subject, ranked
+  /// against your own past weeks. Offline, no other people.
+  weeklyXp,
 }
 
 /// One analytics part (graph / top apps / caps / scorecard),
@@ -80,8 +86,10 @@ class AnalyticsSection extends StatefulWidget {
 class _AnalyticsSectionState extends State<AnalyticsSection> {
   List<UsageEntry>? _entries;
   int? _blockedNotificationsToday;
+  ({int today, int total})? _walkedAway;
   List<UsageHistoryDay> _history = const <UsageHistoryDay>[];
   int _rangeDays = 1;
+  List<FocusSession>? _focusSessions;
   Map<String, InstalledApp> _installed = const <String, InstalledApp>{};
   final Map<String, Uint8List?> _iconCache = <String, Uint8List?>{};
 
@@ -93,6 +101,14 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
 
   Future<void> _load() async {
     if (widget.part == AnalyticsPart.scorecard) return;
+    if (widget.part == AnalyticsPart.weeklyXp) {
+      // Local focus sessions only: no usage access, no server.
+      final List<FocusSession> sessions = await widget.store
+          .loadFocusSessions();
+      if (!mounted) return;
+      setState(() => _focusSessions = sessions);
+      return;
+    }
     try {
       await _loadInner();
     } catch (_) {
@@ -108,6 +124,9 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
     // readable even when UsageStats is not granted.
     final int? blockedToday = await widget.platform
         .getBlockedNotificationsToday();
+    final ({int today, int total})? walkedAway = await widget.platform
+        .getWalkedAwayStats();
+    _walkedAway = walkedAway;
     // Keep it even if the usage load below fails: the catch in
     // _load still renders the row from this field.
     _blockedNotificationsToday = blockedToday;
@@ -126,6 +145,7 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
     setState(() {
       _entries = entries;
       _blockedNotificationsToday = blockedToday;
+      _walkedAway = walkedAway;
       _history = history;
       _installed = <String, InstalledApp>{
         for (final InstalledApp app in apps) app.packageName: app,
@@ -293,6 +313,384 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
             ),
           ),
       ],
+    ];
+  }
+
+  static const List<String> _monthNames = <String>[
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  static const List<String> _dayNames = <String>[
+    'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun',
+  ];
+
+  String _shortDate(DateTime date) =>
+      '${date.day} ${_monthNames[date.month - 1]}';
+
+  /// Weekly XP leaderboard (offline): this week by day and by
+  /// subject, ranked only against your own past weeks. Pastel
+  /// fills with dark text; every number comes from the focus
+  /// sessions stored on this phone.
+  List<Widget> _weeklyXpPart() {
+    final WeeklyXpBoard board = deriveWeeklyXpBoard(
+      _focusSessions ?? const <FocusSession>[],
+      widget.today,
+    );
+    final DateTime weekEnd = board.weekStart.add(
+      const Duration(days: 6),
+    );
+    final int delta = board.deltaVsPreviousWeek;
+    final int maxDayXp = board.days.fold<int>(
+      1,
+      (int m, WeeklyXpDay d) => math.max(m, d.xp),
+    );
+    final int maxSubjectXp = board.subjects.fold<int>(
+      1,
+      (int m, WeeklyXpSubject s) => math.max(m, s.xp),
+    );
+    const TextStyle tabular = TextStyle(
+      fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+    );
+    return <Widget>[
+      Container(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        decoration: BoxDecoration(
+          color: AppColors.pastelLavender,
+          borderRadius: BorderRadius.circular(AppRadii.lg),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              'This week · ${_shortDate(board.weekStart)} – '
+              '${_shortDate(weekEnd)}',
+              style: AppType.bodySecondary.copyWith(
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: <Widget>[
+                Text(
+                  '${board.totalXp}',
+                  style: AppType.numeral.copyWith(fontSize: 44),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    'XP',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm,
+                  ),
+                  decoration: BoxDecoration(
+                    color: delta >= 0
+                        ? AppColors.pastelMint
+                        : AppColors.pastelPink,
+                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                  ),
+                  child: Text(
+                    delta >= 0
+                        ? '+$delta vs last week'
+                        : '$delta vs last week',
+                    style: tabular.copyWith(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              board.hasSessionsThisWeek
+                  ? '${board.sessionCount} '
+                        '${board.sessionCount == 1 ? 'session' : 'sessions'} · '
+                        '${formatDurationMinutes(board.totalMinutes)} '
+                        'focused · rank ${board.currentWeekRank} of '
+                        'your last ${board.weeks.length} weeks'
+                  : 'No focus sessions yet this week. '
+                        'Finish one and your XP lands here.',
+              style: AppType.bodySecondary.copyWith(
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      const Text(
+        'Only you on this board. It is worked out on this phone '
+        'from your focus sessions — no server, no other people.',
+        style: AppType.caption,
+      ),
+      const SectionHeader(
+        'XP by day',
+        icon: CustomIconName.chart,
+        subtitle: 'Monday to Sunday. Today is outlined.',
+      ),
+      SizedBox(
+        height: 150,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: <Widget>[
+            for (int i = 0; i < board.days.length; i++)
+              Expanded(
+                child: Semantics(
+                  label:
+                      '${_dayNames[i]} ${_shortDate(board.days[i].date)}: '
+                      '${board.days[i].isFuture ? 'still to come' : '${board.days[i].xp} XP'}',
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: <Widget>[
+                      Text(
+                        board.days[i].isFuture
+                            ? '·'
+                            : '${board.days[i].xp}',
+                        style: tabular.copyWith(
+                          fontSize: 12,
+                          fontWeight: board.days[i].isToday
+                              ? FontWeight.w800
+                              : FontWeight.w600,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Container(
+                        width: 26,
+                        height: board.days[i].isFuture
+                            ? 8
+                            : math
+                                  .max(
+                                    8,
+                                    92 * board.days[i].xp / maxDayXp,
+                                  )
+                                  .toDouble(),
+                        decoration: BoxDecoration(
+                          color: board.days[i].isFuture
+                              ? AppColors.surface
+                              : AppColors.sectionHues[i %
+                                    AppColors.sectionHues.length],
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(6),
+                          ),
+                          border: Border.all(
+                            color: board.days[i].isToday
+                                ? AppColors.textPrimary
+                                : AppColors.border,
+                            width: board.days[i].isToday ? 1.6 : 0.7,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        _dayNames[i],
+                        style: AppType.caption.copyWith(
+                          fontWeight: board.days[i].isToday
+                              ? FontWeight.w800
+                              : FontWeight.w500,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        '${board.days[i].date.day}',
+                        style: tabular.copyWith(
+                          fontSize: 11,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      const SectionHeader(
+        'XP by subject',
+        icon: CustomIconName.timer,
+        subtitle: 'This week, most XP first.',
+      ),
+      if (board.subjects.isEmpty)
+        const Text(
+          'No subject XP yet this week.',
+          style: AppType.bodySecondary,
+        )
+      else
+        for (int i = 0; i < board.subjects.length; i++)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+            child: Row(
+              children: <Widget>[
+                Container(
+                  width: 30,
+                  height: 30,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppColors.sectionHues[i %
+                        AppColors.sectionHues.length],
+                    shape: BoxShape.circle,
+                  ),
+                  child: Text(
+                    '${i + 1}',
+                    style: tabular.copyWith(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              board.subjects[i].subject,
+                              style: AppType.body.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Text(
+                            '${board.subjects[i].xp} XP',
+                            style: tabular.copyWith(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                        child: LinearProgressIndicator(
+                          value: board.subjects[i].xp / maxSubjectXp,
+                          minHeight: 9,
+                          backgroundColor: AppColors.surfaceRaised,
+                          color: AppColors.sectionHues[i %
+                              AppColors.sectionHues.length],
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${formatDurationMinutes(board.subjects[i].minutes)} · '
+                        '${board.subjects[i].sessions} '
+                        '${board.subjects[i].sessions == 1 ? 'session' : 'sessions'}',
+                        style: AppType.caption,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      const SectionHeader(
+        'Your weeks',
+        icon: CustomIconName.calculator,
+        subtitle: 'This week ranked against your own past weeks.',
+      ),
+      for (int i = 0; i < board.weeks.length; i++)
+        Container(
+          margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.md,
+          ),
+          decoration: BoxDecoration(
+            color: board.weeks[i].isCurrent
+                ? AppColors.pastelYellow
+                : AppColors.surface,
+            borderRadius: BorderRadius.circular(AppRadii.lg),
+            border: Border.all(
+              color: board.weeks[i].isCurrent
+                  ? AppColors.textPrimary
+                  : AppColors.border,
+              width: board.weeks[i].isCurrent ? 1.2 : 0.7,
+            ),
+          ),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 30,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.sectionHues[i %
+                      AppColors.sectionHues.length],
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  '${i + 1}',
+                  style: tabular.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      board.weeks[i].isCurrent
+                          ? 'This week'
+                          : 'Week of ${_shortDate(board.weeks[i].weekStart)}',
+                      style: AppType.body.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      board.weeks[i].sessions == 0
+                          ? 'No sessions recorded'
+                          : '${formatDurationMinutes(board.weeks[i].minutes)} · '
+                                '${board.weeks[i].sessions} '
+                                '${board.weeks[i].sessions == 1 ? 'session' : 'sessions'}'
+                                '${board.weeks[i].isCurrent ? ' · still running' : ''}',
+                      style: AppType.caption.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                '${board.weeks[i].xp} XP',
+                style: tabular.copyWith(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      const Text(
+        'Completed minute = 2 XP plus a 10 XP finish bonus. '
+        'Stopped early = 1 XP a minute. Same XP as your level.',
+        style: AppType.caption,
+      ),
     ];
   }
 
@@ -497,6 +895,17 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
     );
   }
 
+  Widget _walkedAwayRow() {
+    final ({int today, int total})? walked = _walkedAway;
+    return RuleRow(
+      label: 'Walked away',
+      value: walked == null
+          ? 'Not available on this phone'
+          : '${walked.today} today, ${walked.total} in this contract',
+      note: 'Times you saw the lock screen and chose not to open.',
+    );
+  }
+
   List<Widget> _capsPart(List<UsageEntry> entries) {
     final DisciplineContract contract = widget.contract;
     return <Widget>[
@@ -522,6 +931,7 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
         note: 'At 100%, gaming apps lock for the rest of the week.',
       ),
       _blockedNotificationsRow(),
+      _walkedAwayRow(),
       const SizedBox(height: AppSpacing.sm),
       if (contract.gamingApps.isEmpty) ...<Widget>[
         const SizedBox(height: AppSpacing.sm),
@@ -596,6 +1006,8 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
           ));
     final List<Widget> children = switch (widget.part) {
       AnalyticsPart.scorecard => _scorecardPart(),
+      AnalyticsPart.weeklyXp =>
+        _focusSessions == null ? <Widget>[_loading()] : _weeklyXpPart(),
       AnalyticsPart.smartGroups =>
         entries == null ? <Widget>[_loading()] : _smartGroupsPart(),
       AnalyticsPart.graph =>
@@ -616,7 +1028,11 @@ class _AnalyticsSectionState extends State<AnalyticsSection> {
             : entries.isEmpty
             // No usage access hides the meters, not the blocked
             // count: that counter does not depend on UsageStats.
-            ? <Widget>[_blockedNotificationsRow(), _noData()]
+            ? <Widget>[
+                _blockedNotificationsRow(),
+                _walkedAwayRow(),
+                _noData(),
+              ]
             : _capsPart(entries),
     };
     return Column(

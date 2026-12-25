@@ -22,10 +22,12 @@ import '../data/contract_store.dart';
 import '../domain/anchors.dart';
 import '../domain/contract.dart';
 import '../domain/ratchet.dart';
+import '../domain/rules_export.dart';
 import '../foundation/constants.dart';
 import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
+import 'rules_transfer_widgets.dart';
 import 'scroll_plan_widgets.dart';
 
 /// Callback that persists/syncs an already ratchet-validated tightening.
@@ -189,6 +191,7 @@ class _ContractScreenState extends State<ContractScreen> {
     ScrollPlan? scrollPlan,
     Set<String>? blockedWebsites,
     UnlockTask? unlockTask,
+    int? delaySeconds,
     int? reelsDailyLimit,
     int? socialDailyLimitMinutes,
     List<BlockWindow>? notificationBlockWindows,
@@ -206,6 +209,7 @@ class _ContractScreenState extends State<ContractScreen> {
       scrollPlan: scrollPlan,
       blockedWebsites: blockedWebsites,
       unlockTask: unlockTask,
+      delaySeconds: delaySeconds,
       reelsDailyLimit: reelsDailyLimit,
       socialDailyLimitMinutes: socialDailyLimitMinutes,
       notificationBlockWindows: notificationBlockWindows,
@@ -958,6 +962,18 @@ class _ContractScreenState extends State<ContractScreen> {
           ),
         ),
         SettingsRow(
+          icon: CustomIconName.layers,
+          title: 'Export / import rules',
+          subtitle: 'Copy or share your rules. Import can only tighten',
+          locked: true,
+          onTap: () => _openSection(
+            icon: CustomIconName.layers,
+            title: 'Export / import rules',
+            subtitle: 'Rules only, nothing personal.',
+            children: _rulesTransferChildren,
+          ),
+        ),
+        SettingsRow(
           icon: CustomIconName.phone,
           title: 'Emergency contacts',
           subtitle: contract.emergencyContacts.isEmpty
@@ -1007,6 +1023,10 @@ class _ContractScreenState extends State<ContractScreen> {
         label: 'Seasonal observance',
         value: contract.seasonalObservance ? 'On' : 'Off',
       ),
+      RuleRow(
+        label: 'Delay to open',
+        value: delayLabel(contract.delaySeconds),
+      ),
       RuleRow(label: 'Policy version', value: '${contract.version}'),
       if (!contract.seasonalObservance) ...<Widget>[
         _subhead('Seasonal observance'),
@@ -1048,6 +1068,41 @@ class _ContractScreenState extends State<ContractScreen> {
         busy: busy,
         onPressed: busy ? null : () => _addBlockedApp(pageContext),
       ),
+      _subhead('Delay to open'),
+      RuleRow(
+        label: 'Breathing wait before a blocked app opens',
+        value: delayLabel(contract.delaySeconds),
+      ),
+      if (contract.delaySeconds == 0)
+        const Text(
+          'Hard block: blocked apps never open. A delay plan '
+          'is chosen before signing; it cannot be added now, '
+          'because that would weaken your contract.',
+          style: AppType.bodySecondary,
+        )
+      else ...<Widget>[
+        const Text(
+          'The wait can only get longer. Prayer, deep work, '
+          'my lock time and night lock never open this way.',
+          style: AppType.bodySecondary,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        for (final int option in delaySecondOptions)
+          if (option > contract.delaySeconds) ...<Widget>[
+            SecondaryButton(
+              label: 'Make the wait $option seconds',
+              onPressed: busy
+                  ? null
+                  : () => _submit(
+                      pageContext,
+                      _candidate(delaySeconds: option),
+                      successMessage:
+                          'Delay is now $option seconds.',
+                    ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+          ],
+      ],
       _subhead('Short video'),
       RuleRow(
         label: 'Reels / Shorts block',
@@ -1129,6 +1184,52 @@ class _ContractScreenState extends State<ContractScreen> {
   }
 
   final TextEditingController _websiteController = TextEditingController();
+
+  /// Export / import page: export is rules-only text; import
+  /// merges tighten-only and still passes the ratchet in
+  /// [_submit], so it can never weaken the signed contract.
+  List<Widget> _rulesTransferChildren(
+    BuildContext pageContext,
+    DisciplineContract contract,
+    bool busy,
+  ) {
+    return <Widget>[
+      const Text('Export', style: AppType.sectionHeader),
+      const SizedBox(height: AppSpacing.sm),
+      ExportRulesSection(contract: contract, platform: widget.platform),
+      _subhead('Import'),
+      ImportRulesSection(
+        explanation:
+            'Paste rules exported from Military Proton. Import '
+            'here can only make this contract stricter: more '
+            'blocked apps, lower limits, longer delay. Faith, '
+            'deep work and always-allowed apps never change.',
+        buttonLabel: 'Import and tighten',
+        onImport: (ImportedRules rules) async {
+          final DisciplineContract candidate;
+          try {
+            candidate = mergeImportedRules(_contract, rules);
+          } on ArgumentError catch (error) {
+            return 'Those rules do not fit this contract: '
+                '${error.message}';
+          }
+          final RatchetResult check = validateTightening(
+            _contract,
+            candidate,
+          );
+          if (check.isRejected) return check.summary;
+          await _submit(
+            pageContext,
+            candidate,
+            successMessage:
+                'Rules imported. Contract tightened to '
+                'version ${candidate.version}.',
+          );
+          return null;
+        },
+      ),
+    ];
+  }
 
   List<Widget> _websiteChildren(
     BuildContext pageContext,

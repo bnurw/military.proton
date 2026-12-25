@@ -204,6 +204,17 @@ abstract final class PolicyMethod {
   /// Scroll plan stats today: sessions/blocked/scrollSeconds/plan.
   static const String getScrollStats = 'getScrollStats';
 
+  /// Walked-away counter (shield "Walk away" taps), encrypted
+  /// natively, bucketed by contract-local day:
+  /// `{today: int, total: int}`. Null means unknown (iOS /
+  /// older build), never zero.
+  static const String getWalkedAwayStats = 'getWalkedAwayStats';
+
+  /// Open the system share sheet with plain text (rules export).
+  /// Args `{text: String, title: String}`. Returns bool; false /
+  /// unimplemented means the caller falls back to Copy.
+  static const String shareText = 'shareText';
+
   static const String getNotificationInbox = 'getNotificationInbox';
 
   /// Star/unstar one inbox entry. Args `{id: String, kept: bool}`.

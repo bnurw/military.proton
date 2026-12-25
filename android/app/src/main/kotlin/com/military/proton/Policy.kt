@@ -59,6 +59,9 @@ data class Policy(
     val scrollPlan: String = "blockAll",
     val blockedWebsites: Set<String> = emptySet(),
     val unlockTask: String = "none",
+    /** Delay-to-open seconds for blocked apps: 0 = hard block
+     *  (every pre-delay contract), else 10/30/60. Only rises. */
+    val delaySeconds: Int = 0,
     /** Max feed/reel scrolls per day; 0 = no cap. */
     val reelsDailyLimit: Int = 0,
     /** Shared daily minutes across blocked social apps; 0 = none. */
@@ -335,6 +338,10 @@ data class Policy(
                 unlockTask = root.optString("unlockTask", "none")
                     .takeIf { it in setOf("none", "math", "sentence") }
                     ?: "none",
+                // Unknown values parse to the hard block, never
+                // to a delay the contract did not sign.
+                delaySeconds = root.optInt("delaySeconds", 0)
+                    .takeIf { it in setOf(0, 10, 30, 60) } ?: 0,
                 reelsDailyLimit = root.optInt("reelsDailyLimit", 0)
                     .coerceAtLeast(0),
                 socialDailyLimitMinutes =

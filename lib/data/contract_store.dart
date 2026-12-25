@@ -768,6 +768,8 @@ class ReelsScrolled {
     required this.packageName,
     required this.today,
     required this.week,
+    this.todaySeconds = 0,
+    this.weekSeconds = 0,
   });
 
   /// App package (internal; UI shows the real name).
@@ -778,6 +780,14 @@ class ReelsScrolled {
 
   /// Scrolls in the last 7 days.
   final int week;
+
+  /// Scrolling seconds today (gaps between counted scrolls,
+  /// each capped at 30s natively). 0 can mean unknown for
+  /// counts recorded before duration existed.
+  final int todaySeconds;
+
+  /// Scrolling seconds in the last 7 days.
+  final int weekSeconds;
 }
 
 /// Scroll plan stats today (Nur): sessions, blocked, scroll time.
@@ -1129,6 +1139,8 @@ class BlockerPlatform {
               packageName: raw['packageName'] as String? ?? '',
               today: (raw['today'] as num?)?.toInt() ?? 0,
               week: (raw['week'] as num?)?.toInt() ?? 0,
+              todaySeconds: (raw['todaySeconds'] as num?)?.toInt() ?? 0,
+              weekSeconds: (raw['weekSeconds'] as num?)?.toInt() ?? 0,
             ),
       ];
     } on ContractStoreException {
@@ -1151,6 +1163,39 @@ class BlockerPlatform {
       );
     } on ContractStoreException {
       return null;
+    }
+  }
+
+  /// Walked-away taps on the shield: today + contract total,
+  /// counted natively in the encrypted blob store. Null when
+  /// the native side cannot answer: unknown, never zero.
+  Future<({int today, int total})?> getWalkedAwayStats() async {
+    try {
+      final Map<Object?, Object?>? raw = await _invoke<Map<Object?, Object?>>(
+        PolicyMethod.getWalkedAwayStats,
+      );
+      if (raw == null) return null;
+      return (
+        today: (raw['today'] as num?)?.toInt() ?? 0,
+        total: (raw['total'] as num?)?.toInt() ?? 0,
+      );
+    } on ContractStoreException {
+      return null;
+    }
+  }
+
+  /// System share sheet for plain text (rules export). False
+  /// when unavailable (iOS bridge without it / older build):
+  /// the caller falls back to Copy, never a dead button.
+  Future<bool> shareText(String text, {String title = 'My rules'}) async {
+    try {
+      final bool? shared = await _invoke<bool>(
+        PolicyMethod.shareText,
+        <String, Object?>{'text': text, 'title': title},
+      );
+      return shared ?? false;
+    } on ContractStoreException {
+      return false;
     }
   }
 

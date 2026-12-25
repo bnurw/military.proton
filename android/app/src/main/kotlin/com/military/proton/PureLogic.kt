@@ -37,6 +37,40 @@ fun emergencyKeyAllowedForWindowKind(kind: String?): Boolean =
     kind != "anchor"
 
 /**
+ * Delay-to-open (idea adapted from Nudge's delay-to-open;
+ * original code): 0 = hard block, 10/30/60 = breathing/hold
+ * countdown on the shield, then one short session.
+ * Ratchet: a hard block can never become a delay, and a signed
+ * delay can only rise.
+ */
+object DelayPlan {
+    val OPTIONS: Set<Int> = setOf(0, 10, 30, 60)
+    const val SESSION_MINUTES: Int = 5
+
+    fun weakened(oldSeconds: Int, newSeconds: Int): Boolean =
+        (oldSeconds == 0 && newSeconds != 0) ||
+            (oldSeconds > 0 && newSeconds < oldSeconds)
+
+    /**
+     * Delay-open is ONLY for plain blocked-app entry. Locked
+     * windows of every kind (prayer/anchor, deep work, my lock
+     * time, night), the custom-lock session, a used-up social
+     * cap and a used-up gaming cap never delay-open.
+     */
+    fun eligible(
+        delaySeconds: Int,
+        packageBlocked: Boolean,
+        customLockActive: Boolean,
+        lockedWindowKind: String?,
+        socialCapExceeded: Boolean,
+        gamingCapExceeded: Boolean,
+    ): Boolean =
+        delaySeconds > 0 && packageBlocked && !customLockActive &&
+            lockedWindowKind == null && !socialCapExceeded &&
+            !gamingCapExceeded
+}
+
+/**
  * Night lock (Nur): phone locked 12:30 AM–3:00 AM contract time
  * every night. Not a total trap: after repeated tries in one
  * night the user may take ONE short grace, shown with a small
@@ -906,6 +940,9 @@ fun policyWeakeningViolations(old: Policy, new: Policy): List<String> {
     }
     if (taskRank(new.unlockTask) < taskRank(old.unlockTask)) {
         violations += "unlock task weakened"
+    }
+    if (DelayPlan.weakened(old.delaySeconds, new.delaySeconds)) {
+        violations += "delay-to-open weakened"
     }
     // Daily reels cap: 0 = no cap; raising/removing weakens.
     if (old.reelsDailyLimit > 0 &&
