@@ -196,6 +196,11 @@ abstract final class PolicyMethod {
   /// `[{id, packageName, title, text, postTimeMs, kept}]`,
   /// newest first, encrypted on-device only. Whitelisted
   /// bank/OTP/alarm/emergency notifications are never stored.
+  /// Reels/Shorts scrolls per app, today + this week (Nur):
+  /// `[{packageName, today, week}]`, counted natively from
+  /// scroll events, encrypted, free time included.
+  static const String getReelsScrolled = 'getReelsScrolled';
+
   static const String getNotificationInbox = 'getNotificationInbox';
 
   /// Star/unstar one inbox entry. Args `{id: String, kept: bool}`.

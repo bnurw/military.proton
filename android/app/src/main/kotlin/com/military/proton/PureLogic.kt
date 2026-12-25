@@ -224,14 +224,14 @@ object ShortVideoRegistry {
             // only matching shielded YouTube home (false positive).
             // Tradeoff: a Shorts player whose class name carries no
             // Shorts/ReelWatch hint is now missed.
-            listOf("Shorts", "ReelWatch"),
-            emptyList(),
+            listOf("Shorts", "ReelWatch", "ShortsPlayer", "ReelPlayer"),
+            listOf("youtube shorts", "#shorts", "shorts player"),
         ),
         ShortVideoSurface(
             // YouTube Go.
             "com.google.android.apps.youtube.mango", "YouTube Shorts",
-            listOf("Shorts", "ReelWatch"),
-            emptyList(),
+            listOf("Shorts", "ReelWatch", "ShortsPlayer", "ReelPlayer"),
+            listOf("youtube shorts", "#shorts", "shorts player"),
         ),
         ShortVideoSurface(
             "com.instagram.android", "Instagram Reels",
@@ -343,7 +343,7 @@ object FeedScrollGuard {
         "com.facebook.mlite",
     )
     const val SCROLL_LIMIT: Int = 3
-    const val WINDOW_MS: Long = 10_000L
+    const val WINDOW_MS: Long = 30_000L
     fun reasonFor(packageName: String): String =
         if (packageName.startsWith("com.facebook.")) {
             "Feed scrolling is blocked. Go back and open Messenger directly."

@@ -175,6 +175,68 @@ class ProgressScreen extends StatelessWidget {
     );
   }
 
+  Widget _reelsScrolledPage() {
+    return FutureBuilder<List<ReelsScrolled>>(
+      future: platform.getReelsScrolled(),
+      builder: (BuildContext context, AsyncSnapshot<List<ReelsScrolled>> snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
+            child: Text('Counting…', style: AppType.bodySecondary),
+          );
+        }
+        final List<ReelsScrolled> rows = snap.data ?? const <ReelsScrolled>[];
+        if (rows.isEmpty) {
+          return const Text(
+            'No reels scrolled counted yet. When you scroll '
+            'Reels or Shorts, it is counted here, free time too.',
+            style: AppType.bodySecondary,
+          );
+        }
+        return FutureBuilder<List<InstalledApp>>(
+          future: platform.getInstalledApps(),
+          builder:
+              (
+                BuildContext context,
+                AsyncSnapshot<List<InstalledApp>> appsSnap,
+              ) {
+                final Map<String, String> names = <String, String>{
+                  for (final InstalledApp a
+                      in appsSnap.data ?? const <InstalledApp>[])
+                    a.packageName: a.label,
+                };
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    // Separate section per app (Nur).
+                    for (final ReelsScrolled row in rows) ...<Widget>[
+                      SectionHeader(
+                        names[row.packageName] ?? row.packageName,
+                        icon: CustomIconName.eye,
+                        subtitle: 'Feed and reel scrolls in this app.',
+                      ),
+                      RuleRow(label: 'Today', value: '${row.today} scrolls'),
+                      RuleRow(
+                        label: 'This week',
+                        value: '${row.week} scrolls',
+                        note: 'Last 7 days, free time included.',
+                      ),
+                    ],
+                    const SizedBox(height: AppSpacing.md),
+                    const Text(
+                      'Counted from scroll signals on this phone. '
+                      'An app that sends no scroll signal can '
+                      'count low, never high.',
+                      style: AppType.bodySecondary,
+                    ),
+                  ],
+                );
+              },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final List<ProgressCell> cells = buildProgressGrid(
@@ -372,6 +434,18 @@ class ProgressScreen extends StatelessWidget {
             title: 'Top apps',
             subtitle: 'Most used first. Tap an app to see its graph.',
             children: <Widget>[_part(AnalyticsPart.topApps)],
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.eye,
+          title: 'Reels scrolled',
+          subtitle: 'How many reels you scrolled, today and this week',
+          onTap: () => _open(
+            context,
+            icon: CustomIconName.eye,
+            title: 'Reels scrolled',
+            subtitle: 'Per app. Free time counts too.',
+            children: <Widget>[_reelsScrolledPage()],
           ),
         ),
         SettingsRow(

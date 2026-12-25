@@ -24,8 +24,8 @@ class PureLogicTest {
         // Old scrolls fall out of the window.
         FeedScrollGuard.reset("com.instagram.android")
         assertFalse(FeedScrollGuard.recordScroll("com.instagram.android", 0))
-        assertFalse(FeedScrollGuard.recordScroll("com.instagram.android", 20000))
-        assertFalse(FeedScrollGuard.recordScroll("com.instagram.android", 21000))
+        assertFalse(FeedScrollGuard.recordScroll("com.instagram.android", 31000))
+        assertFalse(FeedScrollGuard.recordScroll("com.instagram.android", 32000))
     }
 
     @Test

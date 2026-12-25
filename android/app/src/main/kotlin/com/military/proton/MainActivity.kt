@@ -226,6 +226,11 @@ class MainActivity : FlutterActivity() {
                             this, PolicyStore.load(this),
                         )
                     )
+                    "getReelsScrolled" -> result.success(
+                        ReelScrollCounter.summary(
+                            this, PolicyStore.load(this),
+                        )
+                    )
                     "getNotificationInbox" -> result.success(
                         NotificationInboxStore.list(this)
                     )

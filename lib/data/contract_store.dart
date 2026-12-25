@@ -739,6 +739,26 @@ class BlockerStatus {
 /// when available.
 typedef InstalledApp = ({String label, String packageName, String? iconBase64});
 
+/// Reels/Shorts scrolls for one app (Nur): today + this week,
+/// counted natively from scroll events, free time included.
+class ReelsScrolled {
+  /// Creates a scroll-count row.
+  const ReelsScrolled({
+    required this.packageName,
+    required this.today,
+    required this.week,
+  });
+
+  /// App package (internal; UI shows the real name).
+  final String packageName;
+
+  /// Scrolls today (contract timezone).
+  final int today;
+
+  /// Scrolls in the last 7 days.
+  final int week;
+}
+
 /// One suppressed notification kept for free-time review.
 class NotificationInboxEntry {
   /// Creates an inbox entry.
@@ -1023,6 +1043,28 @@ class BlockerPlatform {
       return count == null || count < 0 ? null : count;
     } on ContractStoreException {
       return null;
+    }
+  }
+
+  /// Reels/Shorts scrolls per app, today + week. Empty on
+  /// iOS / failure; empty means none counted, shown honestly.
+  Future<List<ReelsScrolled>> getReelsScrolled() async {
+    try {
+      final List<Object?>? result = await _invoke<List<Object?>>(
+        PolicyMethod.getReelsScrolled,
+      );
+      if (result == null) return const <ReelsScrolled>[];
+      return <ReelsScrolled>[
+        for (final Object? raw in result)
+          if (raw is Map<Object?, Object?>)
+            ReelsScrolled(
+              packageName: raw['packageName'] as String? ?? '',
+              today: (raw['today'] as num?)?.toInt() ?? 0,
+              week: (raw['week'] as num?)?.toInt() ?? 0,
+            ),
+      ];
+    } on ContractStoreException {
+      return const <ReelsScrolled>[];
     }
   }
 

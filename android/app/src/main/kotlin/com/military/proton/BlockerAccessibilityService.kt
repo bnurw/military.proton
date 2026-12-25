@@ -5,6 +5,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
+import android.os.Build
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 
@@ -141,6 +142,7 @@ class BlockerAccessibilityService : AccessibilityService() {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
             event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED &&
+            event.eventType != AccessibilityEvent.TYPE_VIEW_FOCUSED &&
             event.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED
         ) return
         val pkg = event.packageName?.toString().orEmpty()
@@ -242,10 +244,51 @@ class BlockerAccessibilityService : AccessibilityService() {
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED &&
             !customLock && lockedWindow == null
         ) {
-            if ((policy.blockShortVideo || study) &&
-                FeedScrollGuard.recordScroll(pkg, System.currentTimeMillis())
+            // Accuracy (Nur): ignore scroll events with no real
+            // movement (layout passes, comment-list settling) so
+            // other places never false-block. When the platform
+            // gives no delta/index, accept the event.
+            val realScroll = if (Build.VERSION.SDK_INT >= 28 &&
+                (event.scrollDeltaX != 0 || event.scrollDeltaY != 0)
             ) {
-                ShieldLauncher.launch(this, pkg, FeedScrollGuard.reasonFor(pkg))
+                true
+            } else if (event.fromIndex >= 0 && event.toIndex >= 0 &&
+                event.fromIndex != event.toIndex
+            ) {
+                true
+            } else {
+                // No movement signal at all: trust only when no
+                // index signal exists either (some OEM builds).
+                event.fromIndex < 0 || event.toIndex < 0
+            }
+            if (!realScroll) return
+            // Count every feed/reel scroll for Analytics (Nur),
+            // free time included, toggle on or off.
+            if (pkg in FeedScrollGuard.feedPackages) {
+                ReelScrollCounter.recordScroll(this, policy, pkg)
+            }
+            if (policy.blockShortVideo || study) {
+                // Shorts/Reels surface on the scroll event itself
+                // shields at once (Nur device: YouTube Shorts
+                // scroll never shielded — this handler used to
+                // return before any surface check).
+                val surface = ShortVideoRegistry.match(
+                    pkg,
+                    event.className?.toString(),
+                    event.contentDescription?.toString(),
+                )
+                if (surface != null) {
+                    ShieldLauncher.launch(
+                        this, pkg, "$surface is blocked by your contract.",
+                    )
+                } else if (FeedScrollGuard.recordScroll(
+                        pkg, System.currentTimeMillis(),
+                    )
+                ) {
+                    ShieldLauncher.launch(
+                        this, pkg, FeedScrollGuard.reasonFor(pkg),
+                    )
+                }
             }
             return
         }
