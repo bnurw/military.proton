@@ -333,22 +333,35 @@ void main() {
     });
 
     test('weekly gaming cap: lower allowed, raise rejected', () {
+      // Base weekly cap below the daily * 7 ceiling (30 * 7 = 210), so a
+      // raise is a real candidate value, not clamped back to the ceiling.
+      final DisciplineContract base = buildContract(
+        gamingWeeklyLimitMinutes: 180,
+      );
       expect(
         isLegalTightening(
-          signed,
-          signed.copyWith(
-            gamingWeeklyLimitMinutes: signed.gamingWeeklyLimitMinutes - 30,
-            version: 2,
-          ),
+          base,
+          base.copyWith(gamingWeeklyLimitMinutes: 150, version: 2),
         ),
         isTrue,
       );
-      expectRejected(
-        signed.copyWith(
-          gamingWeeklyLimitMinutes: signed.gamingWeeklyLimitMinutes + 1,
-          version: 2,
-        ),
-        RatchetViolationCode.gamingWeeklyLimitIncreased,
+      final RatchetResult raised = validateTightening(
+        base,
+        base.copyWith(gamingWeeklyLimitMinutes: 181, version: 2),
+      );
+      expect(raised.isRejected, isTrue, reason: '$raised');
+      expect(
+        raised.violations.map((RatchetViolation v) => v.code),
+        contains(RatchetViolationCode.gamingWeeklyLimitIncreased),
+      );
+      // At the ceiling, asking for more clamps to daily * 7: no weakening
+      // is ever constructed.
+      expect(signed.gamingWeeklyLimitMinutes, 210);
+      expect(
+        signed
+            .copyWith(gamingWeeklyLimitMinutes: 211, version: 2)
+            .gamingWeeklyLimitMinutes,
+        210,
       );
     });
 
