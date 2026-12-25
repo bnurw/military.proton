@@ -29,6 +29,22 @@ const int emergencyKeyCooldownDays = 7;
 /// Phrase typed as the first confirm before a key is spent.
 const String emergencyKeyPhrase = 'KEY';
 
+/// Sentence task (unlockTask=sentence): typed exactly.
+/// Mirrored in ShieldActivity.
+const String unlockTaskSentence =
+    'I am breaking my own lock and I accept the cost';
+
+/// Math task (unlockTask=math): harder with each key spent.
+/// Returns (question, answer). Deterministic per seed so the
+/// page and shield agree on difficulty, not on the numbers.
+(String, int) unlockMathProblem(int keysUsed, int seed) {
+  final int level = keysUsed.clamp(0, 2);
+  final int a = 12 + (seed.abs() % (20 + level * 30));
+  final int b = 3 + (seed.abs() ~/ 7 % (6 + level * 6));
+  final int c = 5 + (seed.abs() ~/ 13 % 40);
+  return ('$a x $b + $c = ?', a * b + c);
+}
+
 /// Persisted emergency-key state for one contract.
 ///
 /// [useEpochsMs] is the audit trail: one epoch per key spent.

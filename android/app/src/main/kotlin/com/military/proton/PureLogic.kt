@@ -838,6 +838,15 @@ fun policyWeakeningViolations(old: Policy, new: Policy): List<String> {
     if (planRank(new.scrollPlan) < planRank(old.scrollPlan)) {
         violations += "scroll plan weakened"
     }
+    if (!new.blockedWebsites.containsAll(old.blockedWebsites)) {
+        violations += "blocked website removed"
+    }
+    fun taskRank(t: String) = when (t) {
+        "math" -> 1; "sentence" -> 2; else -> 0
+    }
+    if (taskRank(new.unlockTask) < taskRank(old.unlockTask)) {
+        violations += "unlock task weakened"
+    }
     if (old.contractStartEpochMs > 0 &&
         new.contractStartEpochMs != old.contractStartEpochMs
     ) {
@@ -1201,4 +1210,80 @@ object ProtectedPackages {
 
     fun strip(packages: Set<String>): Set<String> =
         packages.filterNot { isProtected(it) }.toSet()
+}
+
+
+/**
+ * Website/domain blocking (idea adapted from Curbox; original
+ * code). Entries are `domain` (whole site + subdomains) or
+ * `domain/path` (only that path prefix, e.g. youtube.com/shorts
+ * while youtube.com stays open). Matching runs on the browser
+ * address-bar text / event description only — never page body.
+ */
+object WebsiteBlock {
+    val browserPackages: Set<String> = setOf(
+        "com.android.chrome", "com.chrome.beta", "com.brave.browser",
+        "org.mozilla.firefox", "org.mozilla.firefox_beta",
+        "com.sec.android.app.sbrowser", "com.opera.browser",
+        "com.opera.mini.native", "com.microsoft.emmx",
+        "com.duckduckgo.mobile.android", "com.vivaldi.browser",
+        "org.torproject.torbrowser", "com.kiwibrowser.browser",
+    )
+
+    fun normalize(raw: String): String? {
+        var v = raw.trim().lowercase()
+        v = v.removePrefix("https://").removePrefix("http://")
+        v = v.removePrefix("www.")
+        v = v.substringBefore('?').substringBefore('#')
+        while (v.endsWith("/")) v = v.dropLast(1)
+        if (v.isEmpty() || v.contains(' ') || v.contains('@')) return null
+        val domain = v.substringBefore('/')
+        val domainOk = Regex(
+            "^[a-z0-9]([a-z0-9-]*[a-z0-9])?" +
+                "(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$",
+        ).matches(domain)
+        if (!domainOk || domain.substringAfterLast('.').length < 2) {
+            return null
+        }
+        val path = if (v.length > domain.length) {
+            v.substring(domain.length)
+        } else {
+            ""
+        }
+        if (path.isNotEmpty() &&
+            !Regex("^/[a-z0-9/_\\-.~%]*$").matches(path)
+        ) {
+            return null
+        }
+        return domain + path
+    }
+
+    /** Extract a normalised host/path from address-bar text. */
+    fun hostPathFromText(text: String?): String? {
+        val raw = text?.trim()?.lowercase().orEmpty()
+        if (raw.isEmpty() || raw.contains(' ')) return null
+        return normalize(raw)
+    }
+
+    /** Entry that [hostPath] violates, or null. */
+    fun match(blocked: Set<String>, hostPath: String?): String? {
+        val hp = hostPath ?: return null
+        val host = hp.substringBefore('/')
+        val path = if (hp.length > host.length) {
+            hp.substring(host.length)
+        } else {
+            ""
+        }
+        return blocked.firstOrNull { entry ->
+            val domain = entry.substringBefore('/')
+            val entryPath = if (entry.length > domain.length) {
+                entry.substring(domain.length)
+            } else {
+                ""
+            }
+            val hostHit = host == domain || host.endsWith(".$domain")
+            hostHit && (entryPath.isEmpty() ||
+                path == entryPath || path.startsWith("$entryPath/"))
+        }
+    }
 }

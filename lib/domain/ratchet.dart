@@ -65,6 +65,12 @@ enum RatchetViolationCode {
   /// Scroll plan rank lowered (curious/oneReel/blockAll).
   scrollPlanWeakened,
 
+  /// A previously blocked website is missing from the candidate.
+  blockedWebsiteRemoved,
+
+  /// Unlock task rank lowered (none/math/sentence).
+  unlockTaskWeakened,
+
   /// Notification-block coverage shrank somewhere in the day.
   notificationCoverageReduced,
 
@@ -297,6 +303,25 @@ RatchetResult validateTightening(
       RatchetViolationCode.scrollPlanWeakened,
       'Scroll plan can only get stricter: '
       '${signed.scrollPlan.label} -> ${candidate.scrollPlan.label} '
+      'is not allowed.',
+    );
+  }
+  final Set<String> removedWebsites = signed.blockedWebsites.difference(
+    candidate.blockedWebsites,
+  );
+  if (removedWebsites.isNotEmpty) {
+    final List<String> sorted = removedWebsites.toList()..sort();
+    reject(
+      RatchetViolationCode.blockedWebsiteRemoved,
+      'Blocked websites can never be removed during the contract: '
+      '${sorted.join(', ')}.',
+    );
+  }
+  if (candidate.unlockTask.rank < signed.unlockTask.rank) {
+    reject(
+      RatchetViolationCode.unlockTaskWeakened,
+      'Unlock task can only get harder: '
+      '${signed.unlockTask.label} -> ${candidate.unlockTask.label} '
       'is not allowed.',
     );
   }

@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Build
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 
 /**
  * Foreground enforcement. Rules, in order:
@@ -50,6 +51,7 @@ class BlockerAccessibilityService : AccessibilityService() {
     private var cachedCapsAtMs: Long = 0L
     private var cachedCapsPkg: String = ""
     private var lastHeartbeatAtMs: Long = 0L
+    private var lastUrlCheckAtMs: Long = 0L
     private var lastShadeCloseAtMs: Long = 0L
 
     // In-session gaming cap (Nur): cap checks used to run only on
@@ -287,6 +289,19 @@ class BlockerAccessibilityService : AccessibilityService() {
             // free time included, toggle on or off.
             if (pkg in FeedScrollGuard.feedPackages) {
                 ReelScrollCounter.recordScroll(this, policy, pkg)
+                // Mindful overlay: today's count for this app,
+                // visible while scrolling (auto-hides, no touch).
+                val label = try {
+                    packageManager.getApplicationLabel(
+                        packageManager.getApplicationInfo(pkg, 0),
+                    ).toString()
+                } catch (_: Exception) {
+                    pkg
+                }
+                MindfulOverlay.show(
+                    this, label,
+                    ReelScrollCounter.todayCount(this, policy, pkg),
+                )
             }
             if (policy.blockShortVideo || study) {
                 // Shorts/Reels surface on the scroll event itself
@@ -316,6 +331,24 @@ class BlockerAccessibilityService : AccessibilityService() {
                 }
             }
             return
+        }
+
+        // Website/domain blocking: address-bar text only.
+        if (!customLock && lockedWindow == null &&
+            policy.blockedWebsites.isNotEmpty() &&
+            pkg in WebsiteBlock.browserPackages
+        ) {
+            val hit = WebsiteBlock.match(
+                policy.blockedWebsites, browserHostPath(event),
+            )
+            if (hit != null) {
+                MindfulOverlay.hide()
+                ShieldLauncher.launch(
+                    this, pkg,
+                    "$hit is blocked by your contract.",
+                )
+                return
+            }
         }
 
         val locked = lockedWindow
@@ -384,6 +417,51 @@ class BlockerAccessibilityService : AccessibilityService() {
             TamperQueue.touchHeartbeat(this)
         }
         ShieldLauncher.launch(this, pkg, reason)
+    }
+
+    /**
+     * Current browser host/path from the address bar only:
+     * event text/description first, then the URL-bar node
+     * (view id containing url/omnibox/address). Page body is
+     * never read. Node search throttled to twice a second.
+     */
+    private fun browserHostPath(event: AccessibilityEvent): String? {
+        for (candidate in listOf(
+            event.text.firstOrNull()?.toString(),
+            event.contentDescription?.toString(),
+        )) {
+            WebsiteBlock.hostPathFromText(candidate)?.let { return it }
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastUrlCheckAtMs < 500L) return null
+        lastUrlCheckAtMs = now
+        val root = rootInActiveWindow ?: return null
+        try {
+            return findUrlBarText(root)?.let {
+                WebsiteBlock.hostPathFromText(it)
+            }
+        } finally {
+            root.recycle()
+        }
+    }
+
+    private fun findUrlBarText(node: AccessibilityNodeInfo): String? {
+        val id = node.viewIdResourceName?.lowercase().orEmpty()
+        if (id.contains("url") || id.contains("omnibox") ||
+            id.contains("address")
+        ) {
+            val text = node.text?.toString()
+            if (!text.isNullOrBlank()) return text
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            try {
+                findUrlBarText(child)?.let { return it }
+            } finally {
+                child.recycle()
+            }
+        }
+        return null
     }
 
     override fun onInterrupt() = Unit

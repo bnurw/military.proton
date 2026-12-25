@@ -345,12 +345,38 @@ class ShieldActivity : Activity() {
                 16f,
             )
         )
+        // Unlock task (contract): math / sentence / type KEY.
+        val task = policy.unlockTask
+        val keysUsed = EmergencyKeys.mergedState(this, policy).keysUsed
+        val seed = (System.currentTimeMillis() / 1000).toInt()
+        val level = keysUsed.coerceIn(0, 2)
+        val ma = 12 + kotlin.math.abs(seed) % (20 + level * 30)
+        val mb = 3 + kotlin.math.abs(seed) / 7 % (6 + level * 6)
+        val mc = 5 + kotlin.math.abs(seed) / 13 % 40
+        val mathAnswer = ma * mb + mc
+        val sentence =
+            "I am breaking my own lock and I accept the cost"
+        if (task == "math") {
+            root.addView(keyText("$ma x $mb + $mc = ?", 24f, bold = true))
+        } else if (task == "sentence") {
+            root.addView(
+                keyText("Type this exactly:\n$sentence", 16f),
+            )
+        }
         val input = EditText(this).apply {
-            hint = "Type KEY"
+            hint = when (task) {
+                "math" -> "Your answer"
+                "sentence" -> "Type the sentence"
+                else -> "Type KEY"
+            }
             textSize = 20f
             gravity = Gravity.CENTER
-            inputType = InputType.TYPE_CLASS_TEXT or
-                InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            inputType = when (task) {
+                "math" -> InputType.TYPE_CLASS_NUMBER
+                "sentence" -> InputType.TYPE_CLASS_TEXT
+                else -> InputType.TYPE_CLASS_TEXT or
+                    InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -363,10 +389,21 @@ class ShieldActivity : Activity() {
             text = "Continue"
             textSize = 16f
             setOnClickListener {
-                if (input.text.toString().trim().uppercase() == "KEY") {
+                val typed = input.text.toString().trim()
+                val passed = when (task) {
+                    "math" -> typed.toIntOrNull() == mathAnswer
+                    "sentence" -> typed == sentence
+                    else -> typed.uppercase() == "KEY"
+                }
+                if (passed) {
                     showKeyConfirmHold()
                 } else {
-                    error.text = "Type KEY exactly to continue."
+                    error.text = when (task) {
+                        "math" -> "Wrong answer. Solve it to continue."
+                        "sentence" ->
+                            "Type the sentence exactly to continue."
+                        else -> "Type KEY exactly to continue."
+                    }
                 }
             }
         })

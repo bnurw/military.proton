@@ -36,8 +36,11 @@ the parts that are less comfortable to read.
   description are compared in memory against a fixed list of
   short-video hints (for example "Shorts", "Reels", "Clips",
   "Spotlight") solely to decide whether to show the lock screen. The
-  service does **not** traverse the accessibility node tree, does not
-  read screen text, message content, passwords, or keystrokes, does
+  service does **not** read page body, message content, passwords, or
+  keystrokes. One narrow exception: for blocked-website enforcement
+  in browsers it reads only the browser address-bar text (the URL
+  you typed) and compares it in memory against your blocked list;
+  it is never stored or uploaded. It does
   not perform taps or actions for you, and none of what it observes —
   package, class name, or content description — is stored or uploaded.
   The only trace kept is in memory while the service runs (the last

@@ -243,6 +243,8 @@ class _LockOverlayScreenState extends State<LockOverlayScreen> {
                                         builder: (BuildContext context) =>
                                             EmergencyKeyPage(
                                               keysLeft: widget.keysLeft,
+                                              unlockTask:
+                                                  widget.contract.unlockTask,
                                               onUseKey: () =>
                                                   widget.onUseKey!(_remaining),
                                             ),

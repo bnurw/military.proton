@@ -153,6 +153,8 @@ struct MilitaryProtonPolicy: Decodable {
     var gamingWeeklyLimitMinutes: Int = 0
     var blockShortVideo: Bool = false
     var scrollPlan: String = "blockAll"
+    var blockedWebsites: [String] = []
+    var unlockTask: String = "none"
     var lockedWindows: [LockedWindow] = []
     var emergencyContacts: [EmergencyContact] = []
     /// Emergency keys (Nur): 3 for the 90 days, no refill.
@@ -172,6 +174,7 @@ struct MilitaryProtonPolicy: Decodable {
         case gamingPackages, whitelistPackages, blockWindows
         case notificationBlockWindows, gamingDailyLimitMinutes
         case gamingWeeklyLimitMinutes, blockShortVideo, scrollPlan, lockedWindows
+        case blockedWebsites, unlockTask
         case emergencyContacts, serverTimeAnchor
         case keysUsed, keyUseEpochsMs, keyUnlockUntilEpochMs
     }
@@ -210,6 +213,10 @@ struct MilitaryProtonPolicy: Decodable {
             try c.decodeIfPresent(Bool.self, forKey: .blockShortVideo) ?? false
         scrollPlan =
             try c.decodeIfPresent(String.self, forKey: .scrollPlan) ?? "blockAll"
+        blockedWebsites =
+            try c.decodeIfPresent([String].self, forKey: .blockedWebsites) ?? []
+        unlockTask =
+            try c.decodeIfPresent(String.self, forKey: .unlockTask) ?? "none"
         lockedWindows =
             try c.decodeIfPresent([LockedWindow].self, forKey: .lockedWindows) ?? []
         emergencyContacts =
@@ -546,6 +553,15 @@ struct MilitaryProtonPolicy: Decodable {
         }
         if planRank(new.scrollPlan) < planRank(old.scrollPlan) {
             violations.append("scroll plan weakened")
+        }
+        if !Set(new.blockedWebsites).isSuperset(of: old.blockedWebsites) {
+            violations.append("blocked website removed")
+        }
+        func taskRank(_ t: String) -> Int {
+            switch t { case "math": return 1; case "sentence": return 2; default: return 0 }
+        }
+        if taskRank(new.unlockTask) < taskRank(old.unlockTask) {
+            violations.append("unlock task weakened")
         }
         if old.contractStartEpochMs > 0
             && new.contractStartEpochMs != old.contractStartEpochMs {

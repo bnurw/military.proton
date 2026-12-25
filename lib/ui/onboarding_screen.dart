@@ -156,6 +156,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _gamingWeeklyLimitMinutes = draft.gamingWeeklyLimitMinutes;
         _blockShortVideo = draft.blockShortVideo;
         _scrollPlan = draft.scrollPlan;
+        _blockedWebsites
+          ..clear()
+          ..addAll(draft.blockedWebsites);
+        _unlockTask = draft.unlockTask;
         _presetApps
           ..clear()
           ..addAll(draft.blockedApps.where(socialPresetApps.values.contains));
@@ -234,6 +238,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   int _gamingWeeklyLimitMinutes = 120;
   bool _blockShortVideo = true;
   ScrollPlan _scrollPlan = ScrollPlan.curious;
+  final Set<String> _blockedWebsites = <String>{};
+  UnlockTask _unlockTask = UnlockTask.math;
   final Set<String> _presetApps = <String>{};
 
   /// Apps picked from the phone list (blocked / gaming), merged into
@@ -930,6 +936,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         gamingWeeklyLimitMinutes: _gamingWeeklyLimitMinutes,
         blockShortVideo: _blockShortVideo,
         scrollPlan: _scrollPlan,
+        blockedWebsites: _blockedWebsites,
+        unlockTask: _unlockTask,
         notificationBlockWindows: _notificationWindows,
         deepWorkBlocks: _deepWorkBlocks,
         customLockWindows: _customLockWindows,
@@ -1821,6 +1829,67 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
+  final TextEditingController _websiteController = TextEditingController();
+
+  /// Blocked websites + unlock task section.
+  List<Widget> _websiteSection() {
+    final List<String> sites = _blockedWebsites.toList()..sort();
+    return <Widget>[
+      const Text(
+        'Block a whole site, or only part of it. '
+        'youtube.com/shorts blocks Shorts, youtube.com stays open.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.md),
+      for (final String site in sites)
+        RuleRow(label: 'Blocked website', value: site),
+      TextField(
+        controller: _websiteController,
+        keyboardType: TextInputType.url,
+        decoration: const InputDecoration(
+          labelText: 'Website',
+          hintText: 'youtube.com/shorts',
+        ),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      SecondaryButton(
+        label: 'Add blocked website',
+        onPressed: () {
+          final String? site = normalizeBlockedWebsite(_websiteController.text);
+          if (site == null) {
+            showAppMessage(
+              context,
+              'Write a real website, like youtube.com/shorts.',
+            );
+            return;
+          }
+          _mutate(() {
+            _blockedWebsites.add(site);
+            _websiteController.clear();
+          });
+        },
+      ),
+      const SizedBox(height: AppSpacing.xl),
+      const Text('Unlock task', style: AppType.sectionHeader),
+      const SizedBox(height: AppSpacing.sm),
+      const Text(
+        'Before an emergency key can be spent. '
+        'After signing it can only get harder.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.md),
+      for (final UnlockTask task in UnlockTask.values)
+        SettingsRow(
+          icon: CustomIconName.key,
+          title: task.label,
+          subtitle: task.description,
+          last: task == UnlockTask.sentence,
+          onTap: () => _mutate(() => _unlockTask = task),
+        ),
+      RuleRow(label: 'Chosen unlock task', value: _unlockTask.label),
+    ];
+  }
+
   /// Step 2 list page (Nur): clean settings-style rows only —
   /// symbol, title, short current-value subtitle, chevron. Every
   /// section's details and controls live inside its own page.
@@ -1862,6 +1931,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           title: 'Block social / short-form apps',
           subtitle: 'These apps stay blocked in locked time.',
           content: _blockSection,
+        ),
+      ),
+      SettingsRow(
+        icon: CustomIconName.lock,
+        title: 'Blocked websites',
+        subtitle: _blockedWebsites.isEmpty
+            ? 'No websites blocked'
+            : '${_blockedWebsites.length} blocked, '
+                  'unlock task: ${_unlockTask.label}',
+        onTap: () => _openSection(
+          icon: CustomIconName.lock,
+          title: 'Blocked websites',
+          subtitle: 'Sites blocked in browsers, unlock task.',
+          content: _websiteSection,
         ),
       ),
       SettingsRow(
@@ -2899,6 +2982,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       'calculated, moves daily)',
           ),
         RuleRow(label: 'Blocked apps', value: _appNames(contract.blockedApps)),
+        RuleRow(
+          label: 'Blocked websites',
+          value: contract.blockedWebsites.isEmpty
+              ? 'None'
+              : (contract.blockedWebsites.toList()..sort()).join(', '),
+        ),
+        RuleRow(label: 'Unlock task', value: contract.unlockTask.label),
         RuleRow(label: 'Gaming apps', value: _appNames(contract.gamingApps)),
         RuleRow(
           label: 'Always-allowed apps',

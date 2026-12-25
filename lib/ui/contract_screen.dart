@@ -187,6 +187,8 @@ class _ContractScreenState extends State<ContractScreen> {
     int? gamingWeeklyLimitMinutes,
     bool? blockShortVideo,
     ScrollPlan? scrollPlan,
+    Set<String>? blockedWebsites,
+    UnlockTask? unlockTask,
     List<BlockWindow>? notificationBlockWindows,
     List<BlockWindow>? customLockWindows,
     int? strictness,
@@ -200,6 +202,8 @@ class _ContractScreenState extends State<ContractScreen> {
       gamingWeeklyLimitMinutes: gamingWeeklyLimitMinutes,
       blockShortVideo: blockShortVideo,
       scrollPlan: scrollPlan,
+      blockedWebsites: blockedWebsites,
+      unlockTask: unlockTask,
       notificationBlockWindows: notificationBlockWindows,
       customLockWindows: customLockWindows,
       strictness: strictness,
@@ -855,6 +859,21 @@ class _ContractScreenState extends State<ContractScreen> {
           ),
         ),
         SettingsRow(
+          icon: CustomIconName.lock,
+          title: 'Blocked websites',
+          subtitle: contract.blockedWebsites.isEmpty
+              ? 'No websites blocked'
+              : '${contract.blockedWebsites.length} blocked, '
+                    'unlock task: ${contract.unlockTask.label}',
+          locked: true,
+          onTap: () => _openSection(
+            icon: CustomIconName.lock,
+            title: 'Blocked websites',
+            subtitle: 'Add sites only. None can come off.',
+            children: _websiteChildren,
+          ),
+        ),
+        SettingsRow(
           icon: CustomIconName.gamepad,
           title: 'Gaming',
           subtitle:
@@ -1061,6 +1080,79 @@ class _ContractScreenState extends State<ContractScreen> {
               : () => _submit(pageContext, _candidate(blockShortVideo: true)),
         ),
       ],
+    ];
+  }
+
+  final TextEditingController _websiteController = TextEditingController();
+
+  List<Widget> _websiteChildren(
+    BuildContext pageContext,
+    DisciplineContract contract,
+    bool busy,
+  ) {
+    final List<String> sites = contract.blockedWebsites.toList()..sort();
+    return <Widget>[
+      const Text(
+        'youtube.com/shorts blocks only Shorts. '
+        'facebook.com blocks the whole site in browsers.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.md),
+      if (sites.isEmpty) _emptyLine('No websites blocked.'),
+      for (final String site in sites)
+        RuleRow(label: 'Blocked website', value: site),
+      TextField(
+        controller: _websiteController,
+        keyboardType: TextInputType.url,
+        decoration: const InputDecoration(
+          labelText: 'Website',
+          hintText: 'youtube.com/shorts',
+        ),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      PrimaryButton(
+        label: 'Add blocked website',
+        busy: busy,
+        onPressed: busy
+            ? null
+            : () {
+                final String? site = normalizeBlockedWebsite(
+                  _websiteController.text,
+                );
+                if (site == null) {
+                  showAppMessage(
+                    pageContext,
+                    'Write a real website, like youtube.com/shorts.',
+                  );
+                  return;
+                }
+                _websiteController.clear();
+                _submit(
+                  pageContext,
+                  _candidate(
+                    blockedWebsites: <String>{
+                      ...contract.blockedWebsites,
+                      site,
+                    },
+                  ),
+                  successMessage: '$site blocked.',
+                );
+              },
+      ),
+      _subhead('Unlock task'),
+      RuleRow(label: 'Chosen unlock task', value: contract.unlockTask.label),
+      for (final UnlockTask task in UnlockTask.values)
+        if (task.rank > contract.unlockTask.rank)
+          SecondaryButton(
+            label: 'Make unlock task: ${task.label}',
+            onPressed: busy
+                ? null
+                : () => _submit(
+                    pageContext,
+                    _candidate(unlockTask: task),
+                    successMessage: 'Unlock task is now ${task.label}.',
+                  ),
+          ),
     ];
   }
 

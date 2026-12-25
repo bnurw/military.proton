@@ -410,6 +410,41 @@ void main() {
         contains(RatchetViolationCode.scrollPlanWeakened),
       );
     });
+    test('blocked websites: add allowed, remove rejected', () {
+      expect(
+        normalizeBlockedWebsite('https://www.YouTube.com/shorts/'),
+        'youtube.com/shorts',
+      );
+      expect(normalizeBlockedWebsite('not a site'), isNull);
+      final DisciplineContract withSite = signed.copyWith(
+        blockedWebsites: <String>{'youtube.com/shorts'},
+        version: 2,
+      );
+      expect(isLegalTightening(signed, withSite), isTrue);
+      final RatchetResult result = validateTightening(
+        withSite,
+        withSite.copyWith(blockedWebsites: <String>{}, version: 3),
+      );
+      expect(
+        result.violations.map((RatchetViolation v) => v.code),
+        contains(RatchetViolationCode.blockedWebsiteRemoved),
+      );
+    });
+    test('unlock task: harder allowed, weaker rejected', () {
+      final DisciplineContract math = signed.copyWith(
+        unlockTask: UnlockTask.math,
+        version: 2,
+      );
+      expect(isLegalTightening(signed, math), isTrue);
+      final RatchetResult result = validateTightening(
+        math,
+        math.copyWith(unlockTask: UnlockTask.none, version: 3),
+      );
+      expect(
+        result.violations.map((RatchetViolation v) => v.code),
+        contains(RatchetViolationCode.unlockTaskWeakened),
+      );
+    });
   });
 
   group('my lock time overlap warnings', () {

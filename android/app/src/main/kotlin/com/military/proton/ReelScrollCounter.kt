@@ -61,6 +61,16 @@ object ReelScrollCounter {
         PolicyStore.saveBlob(context, BLOB_NAME, root.toString())
     }
 
+    /** Today's count for one app (mindful overlay). */
+    @Synchronized
+    fun todayCount(context: Context, policy: Policy, pkg: String): Int {
+        val nowMs = policy.effectiveNowMs(context)
+            ?: System.currentTimeMillis()
+        val cal = contractCalendar(policy.timezoneId, nowMs)
+        return load(context).optJSONObject(dateKey(cal))
+            ?.optInt(pkg, 0) ?: 0
+    }
+
     /** [{packageName, today, week}] for every app with scrolls. */
     @Synchronized
     fun summary(context: Context, policy: Policy?): List<Map<String, Any>> {

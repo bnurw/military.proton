@@ -57,6 +57,8 @@ data class Policy(
     val gamingWeeklyLimitMinutes: Int,
     val blockShortVideo: Boolean,
     val scrollPlan: String = "blockAll",
+    val blockedWebsites: Set<String> = emptySet(),
+    val unlockTask: String = "none",
     val emergencyContacts: List<EmergencyContact>,
     val serverTimeAnchor: ServerTimeAnchor? = null,
     /** Custom lock end (epoch ms), 0 = none. Tighten-only. */
@@ -324,6 +326,11 @@ data class Policy(
                 scrollPlan = root.optString("scrollPlan", "blockAll")
                     .takeIf { it in setOf("curious", "oneReel", "blockAll") }
                     ?: "blockAll",
+                blockedWebsites = strings("blockedWebsites")
+                    .mapNotNull { WebsiteBlock.normalize(it) }.toSet(),
+                unlockTask = root.optString("unlockTask", "none")
+                    .takeIf { it in setOf("none", "math", "sentence") }
+                    ?: "none",
                 emergencyContacts = contacts("emergencyContacts"),
                 customLockEndEpochMs = root.optLong("customLockEndEpochMs", 0L),
                 studyModeEndEpochMs = root.optLong("studyModeEndEpochMs", 0L),

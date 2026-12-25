@@ -13,6 +13,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../domain/contract.dart';
 import '../domain/emergency_keys.dart';
 import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
@@ -27,8 +28,12 @@ class EmergencyKeyPage extends StatefulWidget {
   const EmergencyKeyPage({
     required this.keysLeft,
     required this.onUseKey,
+    this.unlockTask = UnlockTask.none,
     super.key,
   });
+
+  /// Task chosen in the contract before a key can be spent.
+  final UnlockTask unlockTask;
 
   /// Keys left for the 90 days, shown before anything is spent.
   final int keysLeft;
@@ -55,14 +60,31 @@ class _EmergencyKeyPageState extends State<EmergencyKeyPage> {
     super.dispose();
   }
 
+  late final (String, int) _math = unlockMathProblem(
+    3 - widget.keysLeft,
+    DateTime.now().millisecondsSinceEpoch ~/ 1000,
+  );
+
+  bool get _taskPassed => switch (widget.unlockTask) {
+    UnlockTask.none => _phrase.text.trim().toUpperCase() == emergencyKeyPhrase,
+    UnlockTask.math => int.tryParse(_phrase.text.trim()) == _math.$2,
+    UnlockTask.sentence => _phrase.text.trim() == unlockTaskSentence,
+  };
+
+  String get _taskError => switch (widget.unlockTask) {
+    UnlockTask.none => 'Type KEY exactly to continue.',
+    UnlockTask.math => 'Wrong answer. Solve it to continue.',
+    UnlockTask.sentence => 'Type the sentence exactly to continue.',
+  };
+
   void _continue() {
-    if (_phrase.text.trim().toUpperCase() == emergencyKeyPhrase) {
+    if (_taskPassed) {
       setState(() {
         _step = 1;
         _error = null;
       });
     } else {
-      setState(() => _error = 'Type KEY exactly to continue.');
+      setState(() => _error = _taskError);
     }
   }
 
@@ -135,16 +157,36 @@ class _EmergencyKeyPageState extends State<EmergencyKeyPage> {
         ),
         const SizedBox(height: AppSpacing.xl),
         if (_step == 0) ...<Widget>[
+          if (widget.unlockTask == UnlockTask.math)
+            Text(_math.$1, style: AppType.title),
+          if (widget.unlockTask == UnlockTask.sentence)
+            const Text(
+              'Type this exactly:\n$unlockTaskSentence',
+              style: AppType.body,
+            ),
+          if (widget.unlockTask != UnlockTask.none)
+            const SizedBox(height: AppSpacing.md),
           TextField(
             controller: _phrase,
-            textCapitalization: TextCapitalization.characters,
-            inputFormatters: <TextInputFormatter>[
-              FilteringTextInputFormatter.allow(RegExp('[a-zA-Z]')),
-              LengthLimitingTextInputFormatter(3),
-            ],
-            decoration: const InputDecoration(
-              labelText: 'Type KEY',
-              hintText: 'KEY',
+            keyboardType: widget.unlockTask == UnlockTask.math
+                ? TextInputType.number
+                : TextInputType.text,
+            textCapitalization: widget.unlockTask == UnlockTask.none
+                ? TextCapitalization.characters
+                : TextCapitalization.none,
+            inputFormatters: widget.unlockTask == UnlockTask.none
+                ? <TextInputFormatter>[
+                    FilteringTextInputFormatter.allow(RegExp('[a-zA-Z]')),
+                    LengthLimitingTextInputFormatter(3),
+                  ]
+                : null,
+            decoration: InputDecoration(
+              labelText: switch (widget.unlockTask) {
+                UnlockTask.none => 'Type KEY',
+                UnlockTask.math => 'Your answer',
+                UnlockTask.sentence => 'Type the sentence',
+              },
+              hintText: widget.unlockTask == UnlockTask.none ? 'KEY' : null,
             ),
             onSubmitted: (_) => _continue(),
           ),

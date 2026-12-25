@@ -432,6 +432,60 @@ enum ScrollPlan {
   );
 }
 
+/// Unlock task before an emergency key can be spent (idea adapted
+/// from Curbox's unlock tasks; original implementation).
+/// Rank only rises after signing: none -> math -> sentence.
+enum UnlockTask {
+  none,
+  math,
+  sentence;
+
+  String get label => switch (this) {
+    UnlockTask.none => 'Type KEY only',
+    UnlockTask.math => 'Math problem',
+    UnlockTask.sentence => 'Type a sentence',
+  };
+  String get description => switch (this) {
+    UnlockTask.none => 'Type KEY, then press and hold.',
+    UnlockTask.math => 'Solve a math problem, then press and hold.',
+    UnlockTask.sentence => 'Type a long sentence exactly, then press and hold.',
+  };
+  int get rank => index;
+  static UnlockTask fromWireName(String? name) => UnlockTask.values.firstWhere(
+    (UnlockTask t) => t.name == name,
+    orElse: () => UnlockTask.none,
+  );
+}
+
+/// Normalises a blocked website entry to `domain` or
+/// `domain/path` (no scheme, no www, lowercase). Returns null
+/// when it is not a real domain. Examples: `youtube.com/shorts`
+/// blocks only Shorts; `facebook.com` blocks the whole site.
+String? normalizeBlockedWebsite(String raw) {
+  String value = raw.trim().toLowerCase();
+  value = value.replaceFirst(RegExp('^https?://'), '');
+  value = value.replaceFirst(RegExp(r'^www\.'), '');
+  value = value.split('?').first.split('#').first;
+  while (value.endsWith('/')) {
+    value = value.substring(0, value.length - 1);
+  }
+  if (value.isEmpty || value.contains(' ') || value.contains('@')) {
+    return null;
+  }
+  final String domain = value.split('/').first;
+  final bool domainOk = RegExp(
+    r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$',
+  ).hasMatch(domain);
+  if (!domainOk || domain.split('.').last.length < 2) return null;
+  final String path = value.length > domain.length
+      ? value.substring(domain.length)
+      : '';
+  if (path.isNotEmpty && !RegExp(r'^/[a-z0-9/_\-.~%]*$').hasMatch(path)) {
+    return null;
+  }
+  return '$domain$path';
+}
+
 /// The signed 90-day discipline contract.
 ///
 /// All fields are final and all collections are unmodifiable copies.
@@ -457,6 +511,8 @@ class DisciplineContract {
     int? gamingWeeklyLimitMinutes,
     this.blockShortVideo = false,
     this.scrollPlan = ScrollPlan.blockAll,
+    Set<String> blockedWebsites = const <String>{},
+    this.unlockTask = UnlockTask.none,
     required List<BlockWindow> notificationBlockWindows,
     required List<DeepWorkBlock> deepWorkBlocks,
     List<BlockWindow> customLockWindows = const <BlockWindow>[],
@@ -482,6 +538,9 @@ class DisciplineContract {
          gamingApps
              .map((String app) => app.trim().toLowerCase())
              .where((String app) => app.isNotEmpty),
+       ),
+       blockedWebsites = Set<String>.unmodifiable(
+         blockedWebsites.map(normalizeBlockedWebsite).whereType<String>(),
        ),
        whitelistApps = Set<String>.unmodifiable(
          whitelistApps
@@ -630,6 +689,8 @@ class DisciplineContract {
       gamingWeeklyLimitMinutes: _optionalInt(json, 'gamingWeeklyLimitMinutes'),
       blockShortVideo: _optionalBool(json, 'blockShortVideo') ?? false,
       scrollPlan: ScrollPlan.fromWireName(_optionalString(json, 'scrollPlan')),
+      blockedWebsites: _optionalStringList(json, 'blockedWebsites').toSet(),
+      unlockTask: UnlockTask.fromWireName(_optionalString(json, 'unlockTask')),
       notificationBlockWindows: _requireMapList(
         json,
         'notificationBlockWindows',
@@ -701,6 +762,13 @@ class DisciplineContract {
 
   /// Scroll plan; rank may only rise after signing.
   final ScrollPlan scrollPlan;
+
+  /// Blocked websites (`domain` or `domain/path`), enforced in
+  /// browsers. The set may only grow after signing.
+  final Set<String> blockedWebsites;
+
+  /// Task required before an emergency key; rank may only rise.
+  final UnlockTask unlockTask;
 
   /// Windows during which notifications are blocked.
   ///
@@ -886,6 +954,8 @@ class DisciplineContract {
     int? gamingWeeklyLimitMinutes,
     bool? blockShortVideo,
     ScrollPlan? scrollPlan,
+    Set<String>? blockedWebsites,
+    UnlockTask? unlockTask,
     List<BlockWindow>? notificationBlockWindows,
     List<BlockWindow>? customLockWindows,
     int? strictness,
@@ -906,6 +976,8 @@ class DisciplineContract {
           gamingWeeklyLimitMinutes ?? this.gamingWeeklyLimitMinutes,
       blockShortVideo: blockShortVideo ?? this.blockShortVideo,
       scrollPlan: scrollPlan ?? this.scrollPlan,
+      blockedWebsites: blockedWebsites ?? this.blockedWebsites,
+      unlockTask: unlockTask ?? this.unlockTask,
       notificationBlockWindows:
           notificationBlockWindows ?? this.notificationBlockWindows,
       deepWorkBlocks: deepWorkBlocks,
@@ -929,6 +1001,7 @@ class DisciplineContract {
     final List<String> sortedApps = blockedApps.toList()..sort();
     final List<String> sortedGamingApps = gamingApps.toList()..sort();
     final List<String> sortedWhitelist = whitelistApps.toList()..sort();
+    final List<String> sortedWebsites = blockedWebsites.toList()..sort();
     return <String, Object?>{
       'id': id,
       'faithMode': faithMode.name,
@@ -942,6 +1015,8 @@ class DisciplineContract {
       'gamingWeeklyLimitMinutes': gamingWeeklyLimitMinutes,
       'blockShortVideo': blockShortVideo,
       'scrollPlan': scrollPlan.name,
+      'blockedWebsites': sortedWebsites,
+      'unlockTask': unlockTask.name,
       'notificationBlockWindows': notificationBlockWindows
           .map((BlockWindow window) => window.toJson())
           .toList(),
@@ -981,6 +1056,8 @@ class DisciplineContract {
         other.gamingWeeklyLimitMinutes == gamingWeeklyLimitMinutes &&
         other.blockShortVideo == blockShortVideo &&
         other.scrollPlan == scrollPlan &&
+        _setEquals(other.blockedWebsites, blockedWebsites) &&
+        other.unlockTask == unlockTask &&
         _listEquals(other.notificationBlockWindows, notificationBlockWindows) &&
         _listEquals(other.deepWorkBlocks, deepWorkBlocks) &&
         _listEquals(other.customLockWindows, customLockWindows) &&
@@ -999,7 +1076,7 @@ class DisciplineContract {
 
   @override
   int get hashCode {
-    return Object.hash(
+    return Object.hashAll(<Object?>[
       id,
       faithMode,
       goal,
@@ -1011,6 +1088,8 @@ class DisciplineContract {
       gamingWeeklyLimitMinutes,
       blockShortVideo,
       scrollPlan,
+      Object.hashAllUnordered(blockedWebsites),
+      unlockTask,
       Object.hashAll(notificationBlockWindows),
       Object.hashAll(deepWorkBlocks),
       Object.hashAll(customLockWindows),
@@ -1021,7 +1100,7 @@ class DisciplineContract {
       latitude,
       longitude,
       version,
-    );
+    ]);
   }
 
   @override

@@ -484,6 +484,8 @@ Map<String, Object?> nativePolicyProjection(
     'scrollPlan': contract.strictness >= 5
         ? 'blockAll'
         : contract.scrollPlan.name,
+    'blockedWebsites': contract.blockedWebsites.toList()..sort(),
+    'unlockTask': contract.unlockTask.name,
     'whitelistPackages':
         contract.whitelistApps
             .where((String p) => !isProtectedPackage(p))
