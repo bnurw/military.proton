@@ -288,7 +288,7 @@ class _PlanCard extends StatelessWidget {
                     const SizedBox(height: AppSpacing.sm),
                     Text(
                       plan.label,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
                         color: AppColors.textPrimary,
@@ -297,7 +297,7 @@ class _PlanCard extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       plan.description,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 12,
                         height: 1.35,
                         color: AppColors.textSecondary,

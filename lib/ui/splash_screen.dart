@@ -71,16 +71,17 @@ class _SplashScreenState extends State<SplashScreen>
                                 width: 84,
                                 height: 84,
                                 fit: BoxFit.cover,
-                                errorBuilder: (_, _, _) => Container(
-                                  width: 84,
-                                  height: 84,
-                                  color: AppColors.pastelLavender,
-                                  alignment: Alignment.center,
-                                  child: const CustomIcon(
-                                    CustomIconName.shieldPlain,
-                                    size: 64,
-                                  ),
-                                ),
+                                errorBuilder: (context, error, stack) =>
+                                    Container(
+                                      width: 84,
+                                      height: 84,
+                                      color: AppColors.pastelLavender,
+                                      alignment: Alignment.center,
+                                      child: const CustomIcon(
+                                        CustomIconName.shieldPlain,
+                                        size: 64,
+                                      ),
+                                    ),
                               ),
                             ),
                           ),

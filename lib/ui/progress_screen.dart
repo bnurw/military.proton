@@ -18,9 +18,9 @@ import '../domain/streak.dart';
 import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
+import 'analytics_screen.dart';
 import 'focus_screen.dart';
 import 'scroll_plan_widgets.dart';
-import 'analytics_screen.dart';
 
 /// The 90-day matrix screen.
 /// Scrolling duration label: `45s`, `12m 30s`, `1h 5m`.
@@ -480,9 +480,10 @@ class ProgressScreen extends StatelessWidget {
             context,
             icon: CustomIconName.eye,
             title: 'Reels scrolled',
-            subtitle: 'Per app. Free time counts too. The small eye '
-              'at the side of feed apps shows today\'s count — '
-              'drag it to move it. Needs overlay permission.',
+            subtitle:
+                'Per app. Free time counts too. The small eye '
+                'at the side of feed apps shows today\'s count — '
+                'drag it to move it. Needs overlay permission.',
             children: <Widget>[_reelsScrolledPage()],
           ),
         ),

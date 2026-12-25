@@ -169,7 +169,9 @@ class ContractStore {
       await _invoke<void>(PolicyMethod.saveFocus, <String, Object?>{
         'json': jsonEncode(v.map((e) => e.toJson()).toList()),
       });
-    } on ContractStoreException {}
+    } on ContractStoreException {
+      // Focus history is best-effort; never block the app.
+    }
   }
 
   /// Loads the native emergency-key state for [contractId] into

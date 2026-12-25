@@ -284,7 +284,7 @@ class _BlockerScreenState extends State<BlockerScreen>
             base64Decode(icon),
             width: 36,
             height: 36,
-            errorBuilder: (_, _, _) => _letterIcon(fallback),
+            errorBuilder: (context, error, stack) => _letterIcon(fallback),
           ),
         );
       } catch (_) {
@@ -749,10 +749,7 @@ class _BlockerScreenState extends State<BlockerScreen>
             title: 'Export my rules',
             subtitle: 'Rules only, nothing personal.',
             children: (BuildContext pageContext) => <Widget>[
-              ExportRulesSection(
-                contract: contract,
-                platform: widget.platform,
-              ),
+              ExportRulesSection(contract: contract, platform: widget.platform),
             ],
           ),
         ),

@@ -53,7 +53,9 @@ int totalXp(List<FocusSession> s) => s.fold(0, (a, b) => a + b.xp);
 /// Level n needs 100*(n-1)^2 XP.
 int levelForXp(int xp) {
   int l = 1;
-  while (100 * l * l <= xp) l++;
+  while (100 * l * l <= xp) {
+    l++;
+  }
   return l;
 }
 

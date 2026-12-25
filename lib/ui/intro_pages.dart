@@ -250,7 +250,7 @@ class _OnboardingIntroState extends State<OnboardingIntro> {
                       shape: BoxShape.circle,
                       border: Border.all(color: AppColors.border),
                     ),
-                    child: CustomIcon(row.$1, size: 22),
+                    child: CustomIcon(row.$1),
                   ),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(

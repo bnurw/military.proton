@@ -1167,7 +1167,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         subtitle: 'Sessions, blocked and scroll time today.',
       ),
       if (widget.platform == null)
-        ScrollStatsRow(stats: null)
+        const ScrollStatsRow(stats: null)
       else
         FutureBuilder<ScrollStats?>(
           future: widget.platform!.getScrollStats(),
