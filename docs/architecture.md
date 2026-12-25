@@ -279,8 +279,11 @@ the Android accessibility config declares
 `canRetrieveWindowContent="true"` with window-state-changed +
 window-content-changed events; the service reads only foreground
 package, activity class and event content description in memory
-(Reels/Shorts hint matching), never node trees, screen text or
-keystrokes, and stores/uploads none of it. The notification listener
+(Reels/Shorts hint matching, node view ids in feed apps, browser
+address-bar text), never screen text or keystrokes, and
+stores/uploads none of it. The optional local-VPN internet block
+routes only blocked/gaming apps into a tunnel that forwards
+nothing; no packet is read or stored. The notification listener
 reads only package/ongoing/category and cancels; content is never read
 or stored. UsageStats per-app foreground minutes stay on-device; only
 daily deep-work/gaming totals sync. Device Admin is optional, declares

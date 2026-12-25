@@ -314,6 +314,66 @@ object ShortVideoRegistry {
 }
 
 /**
+ * View-id short-video detection (idea adapted from Curbox's
+ * accessibility approach; original registry/code): hybrid apps
+ * name their Reels/Shorts player views with internal ids (e.g.
+ * Instagram's clips viewer pager). Event class/description alone
+ * misses players whose class is generic, so the service also
+ * scans node view-ids (ids only, never text) in feed apps.
+ * Ids are narrow player fragments, never tab/shelf ids, so a
+ * passive Reels tab on home cannot shield. App updates can
+ * rename ids; class/description + feed-scroll guards remain.
+ */
+object ShortVideoViewIds {
+    private val fragments: Map<String, List<String>> = mapOf(
+        "com.instagram.android" to listOf(
+            "clips_viewer", "reels_viewer", "reel_viewer",
+        ),
+        "com.instagram.lite" to listOf(
+            "clips_viewer", "reels_viewer", "reel_viewer",
+        ),
+        "com.facebook.katana" to listOf(
+            "reels_viewer", "reel_viewer", "video_reels_player",
+        ),
+        "com.facebook.lite" to listOf(
+            "reels_viewer", "reel_viewer", "video_reels_player",
+        ),
+        "com.google.android.youtube" to listOf(
+            "reel_player", "shorts_player", "reel_recycler",
+            "shorts_recycler", "reel_watch_player",
+        ),
+        "com.google.android.apps.youtube.mango" to listOf(
+            "reel_player", "shorts_player", "reel_recycler",
+            "shorts_recycler", "reel_watch_player",
+        ),
+        "com.twitter.android" to listOf("immersive_reels_player"),
+        "com.snapchat.android" to listOf("spotlight_player"),
+    )
+    private val labels: Map<String, String> = mapOf(
+        "com.instagram.android" to "Instagram Reels",
+        "com.instagram.lite" to "Instagram Reels",
+        "com.facebook.katana" to "Facebook Reels",
+        "com.facebook.lite" to "Facebook Reels",
+        "com.google.android.youtube" to "YouTube Shorts",
+        "com.google.android.apps.youtube.mango" to "YouTube Shorts",
+        "com.twitter.android" to "X Reels",
+        "com.snapchat.android" to "Snapchat Spotlight",
+    )
+
+    /** Surface label when [viewId] names a short-video player. */
+    fun match(packageName: String, viewId: String?): String? {
+        val id = viewId?.lowercase().orEmpty()
+        if (id.isBlank()) return null
+        val hits = fragments[packageName] ?: return null
+        return if (hits.any { id.contains(it) }) {
+            labels[packageName]
+        } else {
+            null
+        }
+    }
+}
+
+/**
  * Feed-scroll guard (Nur): Facebook must stay enterable so the user
  * can reach Messenger (which has no Reels), but feed scrolling is
  * the addiction loop. Entry and taps are allowed; repeated scroll
@@ -846,6 +906,19 @@ fun policyWeakeningViolations(old: Policy, new: Policy): List<String> {
     }
     if (taskRank(new.unlockTask) < taskRank(old.unlockTask)) {
         violations += "unlock task weakened"
+    }
+    // Daily reels cap: 0 = no cap; raising/removing weakens.
+    if (old.reelsDailyLimit > 0 &&
+        (new.reelsDailyLimit == 0 ||
+            new.reelsDailyLimit > old.reelsDailyLimit)
+    ) {
+        violations += "daily reels limit raised"
+    }
+    if (old.socialDailyLimitMinutes > 0 &&
+        (new.socialDailyLimitMinutes == 0 ||
+            new.socialDailyLimitMinutes > old.socialDailyLimitMinutes)
+    ) {
+        violations += "social daily limit raised"
     }
     if (old.contractStartEpochMs > 0 &&
         new.contractStartEpochMs != old.contractStartEpochMs

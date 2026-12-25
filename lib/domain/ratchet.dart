@@ -71,6 +71,12 @@ enum RatchetViolationCode {
   /// Unlock task rank lowered (none/math/sentence).
   unlockTaskWeakened,
 
+  /// Daily reels cap raised or removed.
+  reelsDailyLimitIncreased,
+
+  /// Social group daily minutes raised or removed.
+  socialDailyLimitIncreased,
+
   /// Notification-block coverage shrank somewhere in the day.
   notificationCoverageReduced,
 
@@ -323,6 +329,30 @@ RatchetResult validateTightening(
       'Unlock task can only get harder: '
       '${signed.unlockTask.label} -> ${candidate.unlockTask.label} '
       'is not allowed.',
+    );
+  }
+  // 0 = no cap (infinity): setting a cap tightens, raising or
+  // removing one weakens.
+  if (signed.reelsDailyLimit > 0 &&
+      (candidate.reelsDailyLimit == 0 ||
+          candidate.reelsDailyLimit > signed.reelsDailyLimit)) {
+    reject(
+      RatchetViolationCode.reelsDailyLimitIncreased,
+      'Daily reels limit can only decrease '
+      '(${signed.reelsDailyLimit} -> '
+      '${candidate.reelsDailyLimit == 0 ? 'no limit' : candidate.reelsDailyLimit} '
+      'is not allowed).',
+    );
+  }
+  if (signed.socialDailyLimitMinutes > 0 &&
+      (candidate.socialDailyLimitMinutes == 0 ||
+          candidate.socialDailyLimitMinutes > signed.socialDailyLimitMinutes)) {
+    reject(
+      RatchetViolationCode.socialDailyLimitIncreased,
+      'Social daily limit can only decrease '
+      '(${signed.socialDailyLimitMinutes} -> '
+      '${candidate.socialDailyLimitMinutes == 0 ? 'no limit' : candidate.socialDailyLimitMinutes} '
+      'min is not allowed).',
     );
   }
   if (signed.blockShortVideo && !candidate.blockShortVideo) {

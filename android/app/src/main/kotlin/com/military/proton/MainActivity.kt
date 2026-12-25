@@ -15,6 +15,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
+import android.net.VpnService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -49,6 +50,17 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         AppShortcuts.capture(intent)
         AppShortcuts.publish(this)
+    }
+
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?,
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 7101 && resultCode == RESULT_OK) {
+            InternetBlockVpnService.start(this)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -121,6 +133,23 @@ class MainActivity : FlutterActivity() {
                     "consumePendingShortcut" ->
                         result.success(AppShortcuts.consumePending())
                     "getStatus" -> result.success(status())
+                    "getInternetBlock" -> result.success(
+                        InternetBlockVpnService.running,
+                    )
+                    "startInternetBlock" -> {
+                        val consent = VpnService.prepare(this)
+                        if (consent != null) {
+                            startActivityForResult(consent, 7101)
+                            result.success(false)
+                        } else {
+                            InternetBlockVpnService.start(this)
+                            result.success(true)
+                        }
+                    }
+                    "stopInternetBlock" -> {
+                        InternetBlockVpnService.stop(this)
+                        result.success(null)
+                    }
                     "requestAccessibility" -> {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         result.success(null)

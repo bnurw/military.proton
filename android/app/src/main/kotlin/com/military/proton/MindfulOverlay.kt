@@ -64,6 +64,14 @@ object MindfulOverlay {
         handler.postDelayed(hideRunnable, 4_000L)
     }
 
+    /** Plain nudge message pill (long-use break reminder). */
+    fun showMessage(context: Context, message: String) {
+        // Reuse the pill with an empty label trick: text is set
+        // after show() builds/updates the view.
+        show(context, message, -1)
+        view?.text = message
+    }
+
     fun hide() {
         val v = view ?: return
         view = null

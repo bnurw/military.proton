@@ -71,6 +71,17 @@ object ReelScrollCounter {
             ?.optInt(pkg, 0) ?: 0
     }
 
+    /** Today's scrolls across every feed app (daily cap). */
+    @Synchronized
+    fun totalToday(context: Context, policy: Policy): Int {
+        val nowMs = policy.effectiveNowMs(context)
+            ?: System.currentTimeMillis()
+        val cal = contractCalendar(policy.timezoneId, nowMs)
+        val day = load(context).optJSONObject(dateKey(cal))
+            ?: return 0
+        return day.keys().asSequence().sumOf { day.optInt(it, 0) }
+    }
+
     /** [{packageName, today, week}] for every app with scrolls. */
     @Synchronized
     fun summary(context: Context, policy: Policy?): List<Map<String, Any>> {

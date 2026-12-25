@@ -5,7 +5,9 @@
      package name, window class name and content description from events;
      it never reads page body/screen text; the one narrow exception
      is the browser address-bar node text, compared in memory
-     against the user's blocked-website list, never stored. This disclosure
+     against the user's blocked-website list, never stored; in
+     feed apps node view ids (names only, never text) are compared
+     against short-video player ids. This disclosure
      is mirrored in the store compliance texts. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled|typeViewClicked|typeViewFocused"

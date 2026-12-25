@@ -40,7 +40,13 @@ the parts that are less comfortable to read.
   keystrokes. One narrow exception: for blocked-website enforcement
   in browsers it reads only the browser address-bar text (the URL
   you typed) and compares it in memory against your blocked list;
-  it is never stored or uploaded. It does
+  it is never stored or uploaded. In Facebook, Instagram, YouTube
+  and X it also reads node **view ids** (internal view names such
+  as a Reels player id, never text) to recognise a short-video
+  player. The optional internet block uses a local VPN tunnel
+  that only blocked/gaming apps enter; their traffic is dropped,
+  never read, inspected, stored or forwarded, and every other
+  app keeps normal internet. It does
   not perform taps or actions for you, and none of what it observes —
   package, class name, or content description — is stored or uploaded.
   The only trace kept is in memory while the service runs (the last

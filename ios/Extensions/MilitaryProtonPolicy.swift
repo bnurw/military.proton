@@ -155,6 +155,8 @@ struct MilitaryProtonPolicy: Decodable {
     var scrollPlan: String = "blockAll"
     var blockedWebsites: [String] = []
     var unlockTask: String = "none"
+    var reelsDailyLimit: Int = 0
+    var socialDailyLimitMinutes: Int = 0
     var lockedWindows: [LockedWindow] = []
     var emergencyContacts: [EmergencyContact] = []
     /// Emergency keys (Nur): 3 for the 90 days, no refill.
@@ -174,7 +176,7 @@ struct MilitaryProtonPolicy: Decodable {
         case gamingPackages, whitelistPackages, blockWindows
         case notificationBlockWindows, gamingDailyLimitMinutes
         case gamingWeeklyLimitMinutes, blockShortVideo, scrollPlan, lockedWindows
-        case blockedWebsites, unlockTask
+        case blockedWebsites, unlockTask, reelsDailyLimit, socialDailyLimitMinutes
         case emergencyContacts, serverTimeAnchor
         case keysUsed, keyUseEpochsMs, keyUnlockUntilEpochMs
     }
@@ -217,6 +219,10 @@ struct MilitaryProtonPolicy: Decodable {
             try c.decodeIfPresent([String].self, forKey: .blockedWebsites) ?? []
         unlockTask =
             try c.decodeIfPresent(String.self, forKey: .unlockTask) ?? "none"
+        reelsDailyLimit =
+            try c.decodeIfPresent(Int.self, forKey: .reelsDailyLimit) ?? 0
+        socialDailyLimitMinutes =
+            try c.decodeIfPresent(Int.self, forKey: .socialDailyLimitMinutes) ?? 0
         lockedWindows =
             try c.decodeIfPresent([LockedWindow].self, forKey: .lockedWindows) ?? []
         emergencyContacts =
@@ -562,6 +568,16 @@ struct MilitaryProtonPolicy: Decodable {
         }
         if taskRank(new.unlockTask) < taskRank(old.unlockTask) {
             violations.append("unlock task weakened")
+        }
+        if old.reelsDailyLimit > 0
+            && (new.reelsDailyLimit == 0
+                || new.reelsDailyLimit > old.reelsDailyLimit) {
+            violations.append("daily reels limit raised")
+        }
+        if old.socialDailyLimitMinutes > 0
+            && (new.socialDailyLimitMinutes == 0
+                || new.socialDailyLimitMinutes > old.socialDailyLimitMinutes) {
+            violations.append("social daily limit raised")
         }
         if old.contractStartEpochMs > 0
             && new.contractStartEpochMs != old.contractStartEpochMs {

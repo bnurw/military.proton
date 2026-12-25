@@ -265,6 +265,16 @@ abstract final class PolicyMethod {
   /// Tighten-only: a later end replaces an earlier one, never reverse.
   static const String saveCustomLock = 'saveCustomLock';
 
+  /// Whether the local-VPN internet block is running.
+  static const String getInternetBlock = 'getInternetBlock';
+
+  /// Start it (system VPN consent first if needed; returns
+  /// false while consent is pending).
+  static const String startInternetBlock = 'startInternetBlock';
+
+  /// Stop the internet block.
+  static const String stopInternetBlock = 'stopInternetBlock';
+
   /// Load custom-lock end epoch ms, or null.
   static const String loadCustomLock = 'loadCustomLock';
 

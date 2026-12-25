@@ -163,6 +163,28 @@ class PureLogicTest {
         assertNull(
             ShortVideoRegistry.match("com.android.chrome", "WebView", "Shorts"),
         )
+        // View-id player detection: clips pager shields, tab id not.
+        assertEquals(
+            "Instagram Reels",
+            ShortVideoViewIds.match(
+                "com.instagram.android",
+                "com.instagram.android:id/clips_viewer_view_pager",
+            ),
+        )
+        assertNull(
+            ShortVideoViewIds.match(
+                "com.instagram.android",
+                "com.instagram.android:id/clips_tab",
+            ),
+        )
+        assertEquals(
+            "YouTube Shorts",
+            ShortVideoViewIds.match(
+                "com.google.android.youtube",
+                "com.google.android.youtube:id/reel_recycler",
+            ),
+        )
+        assertNull(ShortVideoViewIds.match("com.example.other", "clips_viewer"))
     }
 
     @Test

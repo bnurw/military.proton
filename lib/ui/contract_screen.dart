@@ -189,6 +189,8 @@ class _ContractScreenState extends State<ContractScreen> {
     ScrollPlan? scrollPlan,
     Set<String>? blockedWebsites,
     UnlockTask? unlockTask,
+    int? reelsDailyLimit,
+    int? socialDailyLimitMinutes,
     List<BlockWindow>? notificationBlockWindows,
     List<BlockWindow>? customLockWindows,
     int? strictness,
@@ -204,6 +206,8 @@ class _ContractScreenState extends State<ContractScreen> {
       scrollPlan: scrollPlan,
       blockedWebsites: blockedWebsites,
       unlockTask: unlockTask,
+      reelsDailyLimit: reelsDailyLimit,
+      socialDailyLimitMinutes: socialDailyLimitMinutes,
       notificationBlockWindows: notificationBlockWindows,
       customLockWindows: customLockWindows,
       strictness: strictness,
@@ -1070,6 +1074,47 @@ class _ContractScreenState extends State<ContractScreen> {
             }
           },
         ),
+        const SizedBox(height: AppSpacing.lg),
+        RuleRow(
+          label: 'Daily reels limit',
+          value: contract.reelsDailyLimit == 0
+              ? 'No limit'
+              : '${contract.reelsDailyLimit} scrolls a day',
+        ),
+        for (final int limit in const <int>[50, 20, 10, 5])
+          if (contract.reelsDailyLimit == 0 || limit < contract.reelsDailyLimit)
+            SecondaryButton(
+              label: 'Lower daily reels limit to $limit',
+              onPressed: busy
+                  ? null
+                  : () => _submit(
+                      pageContext,
+                      _candidate(reelsDailyLimit: limit),
+                      successMessage: 'Daily reels limit is now $limit.',
+                    ),
+            ),
+        RuleRow(
+          label: 'Social time a day',
+          value: contract.socialDailyLimitMinutes == 0
+              ? 'No limit'
+              : '${formatDurationMinutes(contract.socialDailyLimitMinutes)} '
+                    'across blocked social apps',
+        ),
+        for (final int limit in const <int>[120, 60, 30, 15])
+          if (contract.socialDailyLimitMinutes == 0 ||
+              limit < contract.socialDailyLimitMinutes)
+            SecondaryButton(
+              label: 'Lower social time to ${formatDurationMinutes(limit)}',
+              onPressed: busy
+                  ? null
+                  : () => _submit(
+                      pageContext,
+                      _candidate(socialDailyLimitMinutes: limit),
+                      successMessage:
+                          'Social time is now '
+                          '${formatDurationMinutes(limit)} a day.',
+                    ),
+            ),
       ],
       if (!contract.blockShortVideo) ...<Widget>[
         const SizedBox(height: AppSpacing.md),

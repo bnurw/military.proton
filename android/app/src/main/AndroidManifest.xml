@@ -86,6 +86,16 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
+        <!-- Local VPN internet block for blocked apps only. -->
+        <service
+            android:name=".InternetBlockVpnService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".NotificationBlockerService"
             android:exported="true"

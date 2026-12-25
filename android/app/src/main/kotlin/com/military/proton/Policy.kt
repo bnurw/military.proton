@@ -59,6 +59,10 @@ data class Policy(
     val scrollPlan: String = "blockAll",
     val blockedWebsites: Set<String> = emptySet(),
     val unlockTask: String = "none",
+    /** Max feed/reel scrolls per day; 0 = no cap. */
+    val reelsDailyLimit: Int = 0,
+    /** Shared daily minutes across blocked social apps; 0 = none. */
+    val socialDailyLimitMinutes: Int = 0,
     val emergencyContacts: List<EmergencyContact>,
     val serverTimeAnchor: ServerTimeAnchor? = null,
     /** Custom lock end (epoch ms), 0 = none. Tighten-only. */
@@ -331,6 +335,11 @@ data class Policy(
                 unlockTask = root.optString("unlockTask", "none")
                     .takeIf { it in setOf("none", "math", "sentence") }
                     ?: "none",
+                reelsDailyLimit = root.optInt("reelsDailyLimit", 0)
+                    .coerceAtLeast(0),
+                socialDailyLimitMinutes =
+                    root.optInt("socialDailyLimitMinutes", 0)
+                        .coerceAtLeast(0),
                 emergencyContacts = contacts("emergencyContacts"),
                 customLockEndEpochMs = root.optLong("customLockEndEpochMs", 0L),
                 studyModeEndEpochMs = root.optLong("studyModeEndEpochMs", 0L),

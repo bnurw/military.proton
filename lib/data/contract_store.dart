@@ -852,6 +852,33 @@ class BlockerPlatform {
     return BlockerStatus.fromMap(result ?? const <Object?, Object?>{});
   }
 
+  /// Whether the local-VPN internet block is running.
+  Future<bool> getInternetBlock() async {
+    try {
+      return await _invoke<bool>(PolicyMethod.getInternetBlock) ?? false;
+    } on ContractStoreException {
+      return false;
+    }
+  }
+
+  /// Starts the internet block; false while VPN consent pends.
+  Future<bool> startInternetBlock() async {
+    try {
+      return await _invoke<bool>(PolicyMethod.startInternetBlock) ?? false;
+    } on ContractStoreException {
+      return false;
+    }
+  }
+
+  /// Stops the internet block.
+  Future<void> stopInternetBlock() async {
+    try {
+      await _invoke<void>(PolicyMethod.stopInternetBlock);
+    } on ContractStoreException {
+      // Already stopped.
+    }
+  }
+
   /// Opens system accessibility settings (user enables the service).
   Future<void> requestAccessibility() {
     return _invoke<void>(PolicyMethod.requestAccessibility);

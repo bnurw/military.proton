@@ -430,6 +430,37 @@ void main() {
         contains(RatchetViolationCode.blockedWebsiteRemoved),
       );
     });
+    test('daily reels + social limits: lower allowed, raise rejected', () {
+      final DisciplineContract capped = signed.copyWith(
+        reelsDailyLimit: 20,
+        socialDailyLimitMinutes: 60,
+        version: 2,
+      );
+      expect(isLegalTightening(signed, capped), isTrue);
+      expect(
+        isLegalTightening(
+          capped,
+          capped.copyWith(reelsDailyLimit: 10, version: 3),
+        ),
+        isTrue,
+      );
+      final RatchetResult raised = validateTightening(
+        capped,
+        capped.copyWith(reelsDailyLimit: 50, version: 3),
+      );
+      expect(
+        raised.violations.map((RatchetViolation v) => v.code),
+        contains(RatchetViolationCode.reelsDailyLimitIncreased),
+      );
+      final RatchetResult removed = validateTightening(
+        capped,
+        capped.copyWith(socialDailyLimitMinutes: 0, version: 3),
+      );
+      expect(
+        removed.violations.map((RatchetViolation v) => v.code),
+        contains(RatchetViolationCode.socialDailyLimitIncreased),
+      );
+    });
     test('unlock task: harder allowed, weaker rejected', () {
       final DisciplineContract math = signed.copyWith(
         unlockTask: UnlockTask.math,

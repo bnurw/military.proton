@@ -513,6 +513,8 @@ class DisciplineContract {
     this.scrollPlan = ScrollPlan.blockAll,
     Set<String> blockedWebsites = const <String>{},
     this.unlockTask = UnlockTask.none,
+    int reelsDailyLimit = 0,
+    int socialDailyLimitMinutes = 0,
     required List<BlockWindow> notificationBlockWindows,
     required List<DeepWorkBlock> deepWorkBlocks,
     List<BlockWindow> customLockWindows = const <BlockWindow>[],
@@ -539,6 +541,10 @@ class DisciplineContract {
              .map((String app) => app.trim().toLowerCase())
              .where((String app) => app.isNotEmpty),
        ),
+       reelsDailyLimit = reelsDailyLimit < 0 ? 0 : reelsDailyLimit,
+       socialDailyLimitMinutes = socialDailyLimitMinutes < 0
+           ? 0
+           : socialDailyLimitMinutes,
        blockedWebsites = Set<String>.unmodifiable(
          blockedWebsites.map(normalizeBlockedWebsite).whereType<String>(),
        ),
@@ -691,6 +697,9 @@ class DisciplineContract {
       scrollPlan: ScrollPlan.fromWireName(_optionalString(json, 'scrollPlan')),
       blockedWebsites: _optionalStringList(json, 'blockedWebsites').toSet(),
       unlockTask: UnlockTask.fromWireName(_optionalString(json, 'unlockTask')),
+      reelsDailyLimit: _optionalInt(json, 'reelsDailyLimit') ?? 0,
+      socialDailyLimitMinutes:
+          _optionalInt(json, 'socialDailyLimitMinutes') ?? 0,
       notificationBlockWindows: _requireMapList(
         json,
         'notificationBlockWindows',
@@ -769,6 +778,14 @@ class DisciplineContract {
 
   /// Task required before an emergency key; rank may only rise.
   final UnlockTask unlockTask;
+
+  /// Max feed/reel scrolls per day across feed apps; 0 = no cap.
+  /// May only decrease (setting a cap where none was is tightening).
+  final int reelsDailyLimit;
+
+  /// Shared daily minutes across blocked social apps (group
+  /// limit); 0 = no cap. May only decrease.
+  final int socialDailyLimitMinutes;
 
   /// Windows during which notifications are blocked.
   ///
@@ -956,6 +973,8 @@ class DisciplineContract {
     ScrollPlan? scrollPlan,
     Set<String>? blockedWebsites,
     UnlockTask? unlockTask,
+    int? reelsDailyLimit,
+    int? socialDailyLimitMinutes,
     List<BlockWindow>? notificationBlockWindows,
     List<BlockWindow>? customLockWindows,
     int? strictness,
@@ -978,6 +997,9 @@ class DisciplineContract {
       scrollPlan: scrollPlan ?? this.scrollPlan,
       blockedWebsites: blockedWebsites ?? this.blockedWebsites,
       unlockTask: unlockTask ?? this.unlockTask,
+      reelsDailyLimit: reelsDailyLimit ?? this.reelsDailyLimit,
+      socialDailyLimitMinutes:
+          socialDailyLimitMinutes ?? this.socialDailyLimitMinutes,
       notificationBlockWindows:
           notificationBlockWindows ?? this.notificationBlockWindows,
       deepWorkBlocks: deepWorkBlocks,
@@ -1017,6 +1039,8 @@ class DisciplineContract {
       'scrollPlan': scrollPlan.name,
       'blockedWebsites': sortedWebsites,
       'unlockTask': unlockTask.name,
+      'reelsDailyLimit': reelsDailyLimit,
+      'socialDailyLimitMinutes': socialDailyLimitMinutes,
       'notificationBlockWindows': notificationBlockWindows
           .map((BlockWindow window) => window.toJson())
           .toList(),
@@ -1058,6 +1082,8 @@ class DisciplineContract {
         other.scrollPlan == scrollPlan &&
         _setEquals(other.blockedWebsites, blockedWebsites) &&
         other.unlockTask == unlockTask &&
+        other.reelsDailyLimit == reelsDailyLimit &&
+        other.socialDailyLimitMinutes == socialDailyLimitMinutes &&
         _listEquals(other.notificationBlockWindows, notificationBlockWindows) &&
         _listEquals(other.deepWorkBlocks, deepWorkBlocks) &&
         _listEquals(other.customLockWindows, customLockWindows) &&
@@ -1090,6 +1116,8 @@ class DisciplineContract {
       scrollPlan,
       Object.hashAllUnordered(blockedWebsites),
       unlockTask,
+      reelsDailyLimit,
+      socialDailyLimitMinutes,
       Object.hashAll(notificationBlockWindows),
       Object.hashAll(deepWorkBlocks),
       Object.hashAll(customLockWindows),

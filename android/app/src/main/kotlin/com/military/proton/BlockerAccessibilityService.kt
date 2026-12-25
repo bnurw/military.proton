@@ -37,6 +37,7 @@ import android.view.accessibility.AccessibilityNodeInfo
  * and authoritative time means airplane mode unlocks nothing.
  *
  * canRetrieveWindowContent=true is required to receive window class /
+ * view-id signals (Reels/Shorts player ids, browser address bar);
  * description signals for rule 5 on some OEM builds; we read ONLY the
  * event's package, class name and content description — never screen
  * text, never node trees. Justification documented for store review.
@@ -53,6 +54,9 @@ class BlockerAccessibilityService : AccessibilityService() {
     private var lastHeartbeatAtMs: Long = 0L
     private var lastUrlCheckAtMs: Long = 0L
     private var lastShadeCloseAtMs: Long = 0L
+    private var lastViewIdCheckAtMs: Long = 0L
+    private var foregroundSinceMs: Long = 0L
+    private var lastNudgeAtMs: Long = 0L
 
     // In-session gaming cap (Nur): cap checks used to run only on
     // accessibility events, so a game already in the foreground could
@@ -80,6 +84,24 @@ class BlockerAccessibilityService : AccessibilityService() {
 
     private fun checkGamingCapInSession() {
         val pkg = foregroundPkg
+        // Long-use nudge (idea adapted from Curbox's sip-and-
+        // stretch; original code): 20 continuous minutes in a
+        // feed app earns one break reminder pill, at most one
+        // per 20 minutes. A nudge, never a lock.
+        if (pkg in FeedScrollGuard.feedPackages &&
+            foregroundSinceMs > 0L
+        ) {
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - foregroundSinceMs >= 20 * 60_000L &&
+                nowMs - lastNudgeAtMs >= 20 * 60_000L
+            ) {
+                lastNudgeAtMs = nowMs
+                MindfulOverlay.showMessage(
+                    this,
+                    "20 minutes scrolling. Stand up, drink water.",
+                )
+            }
+        }
         if (pkg.isBlank() || pkg == packageName) return
         val policy = PolicyStore.load(this) ?: return
         if (!policy.signed || policy.isExpired(this)) return
@@ -142,6 +164,24 @@ class BlockerAccessibilityService : AccessibilityService() {
         ShieldLauncher.launch(this, pkg, reason)
     }
 
+    private var cachedSocialMinutes: Int = 0
+    private var cachedSocialAtMs: Long = 0L
+
+    /** Shared social-group minutes today, cached 10 s. Usage
+     *  access off reads 0 here; gaming fail-closed stays, and
+     *  locked windows still shield — revoking usage access is
+     *  logged as tamper elsewhere. */
+    private fun socialMinutesToday(policy: Policy): Int {
+        val now = System.currentTimeMillis()
+        if (now - cachedSocialAtMs < 10_000L) {
+            return cachedSocialMinutes
+        }
+        cachedSocialMinutes = UsageStatsHelper
+            .foregroundMinutesToday(this, policy, policy.blockedPackages)
+        cachedSocialAtMs = now
+        return cachedSocialMinutes
+    }
+
     private fun gamingCaps(policy: Policy, pkg: String): CapState {
         val now = System.currentTimeMillis()
         val hit = cachedCaps
@@ -202,6 +242,9 @@ class BlockerAccessibilityService : AccessibilityService() {
         if (policy.keyUnlockActive(this)) {
             stopCapCheck()
             return
+        }
+        if (pkg != foregroundPkg) {
+            foregroundSinceMs = System.currentTimeMillis()
         }
         foregroundPkg = pkg
         if (pkg in policy.gamingPackages ||
@@ -303,6 +346,21 @@ class BlockerAccessibilityService : AccessibilityService() {
                     ReelScrollCounter.todayCount(this, policy, pkg),
                 )
             }
+            // Daily reels cap (idea adapted from Curbox's daily
+            // reel limit): once today's scrolls reach the cap,
+            // scrolling shields whatever the plan says. Entry
+            // stays allowed so Messenger remains reachable.
+            if (policy.reelsDailyLimit > 0 &&
+                ReelScrollCounter.totalToday(this, policy) >=
+                policy.reelsDailyLimit
+            ) {
+                ShieldLauncher.launch(
+                    this, pkg,
+                    "Daily reels limit (${policy.reelsDailyLimit}) " +
+                        "is used up. It resets tomorrow.",
+                )
+                return
+            }
             if (policy.blockShortVideo || study) {
                 // Shorts/Reels surface on the scroll event itself
                 // shields at once (Nur device: YouTube Shorts
@@ -331,6 +389,37 @@ class BlockerAccessibilityService : AccessibilityService() {
                 }
             }
             return
+        }
+
+        // View-id short-video detection: node view-ids only
+        // (never text), feed apps only, throttled. Catches
+        // Reels/Shorts players whose event class is generic.
+        if (!customLock && lockedWindow == null &&
+            (policy.blockShortVideo || study) &&
+            pkg in FeedScrollGuard.feedPackages
+        ) {
+            val viewSurface = viewIdSurface(pkg)
+            if (viewSurface != null) {
+                val capped = policy.reelsDailyLimit > 0 &&
+                    ReelScrollCounter.totalToday(this, policy) >=
+                    policy.reelsDailyLimit
+                if (capped || study ||
+                    ScrollPlanState.onEvent(this, policy, pkg, false) ==
+                    ScrollPlanState.Decision.SHIELD
+                ) {
+                    ShieldLauncher.launch(
+                        this, pkg,
+                        if (capped) {
+                            "Daily reels limit " +
+                                "(${policy.reelsDailyLimit}) is used " +
+                                "up. It resets tomorrow."
+                        } else {
+                            "$viewSurface is blocked by your contract."
+                        },
+                    )
+                    return
+                }
+            }
         }
 
         // Website/domain blocking: address-bar text only.
@@ -368,6 +457,14 @@ class BlockerAccessibilityService : AccessibilityService() {
                 !study &&
                 !(policy.blockShortVideo && pkg in FeedScrollGuard.feedPackages) ->
                 "This app is inside a locked block window."
+            !study && policy.socialDailyLimitMinutes > 0 &&
+                pkg in policy.blockedPackages &&
+                socialMinutesToday(policy) >=
+                policy.socialDailyLimitMinutes ->
+                "Social time for today " +
+                    "(${policy.socialDailyLimitMinutes} min across " +
+                    "blocked social apps) is used up. " +
+                    "It resets tomorrow."
             !study && pkg in policy.gamingPackages &&
                 !GamingGrace.active(this, policy) &&
                 gamingCaps(policy, pkg).exceeded -> {
@@ -390,7 +487,10 @@ class BlockerAccessibilityService : AccessibilityService() {
                     event.className?.toString(),
                     event.contentDescription?.toString(),
                 ) ?: return
-                if (!study && ScrollPlanState.onEvent(
+                val capped = policy.reelsDailyLimit > 0 &&
+                    ReelScrollCounter.totalToday(this, policy) >=
+                    policy.reelsDailyLimit
+                if (!capped && !study && ScrollPlanState.onEvent(
                         this, policy, pkg, false,
                     ) == ScrollPlanState.Decision.ALLOW
                 ) return
@@ -417,6 +517,42 @@ class BlockerAccessibilityService : AccessibilityService() {
             TamperQueue.touchHeartbeat(this)
         }
         ShieldLauncher.launch(this, pkg, reason)
+    }
+
+    /**
+     * Short-video surface from node view-ids, or null. Scans at
+     * most twice a second, caps visited nodes, reads ids only.
+     */
+    private fun viewIdSurface(pkg: String): String? {
+        val now = System.currentTimeMillis()
+        if (now - lastViewIdCheckAtMs < 500L) return null
+        lastViewIdCheckAtMs = now
+        val root = rootInActiveWindow ?: return null
+        try {
+            return findViewIdSurface(root, pkg, intArrayOf(0))
+        } finally {
+            root.recycle()
+        }
+    }
+
+    private fun findViewIdSurface(
+        node: AccessibilityNodeInfo,
+        pkg: String,
+        visited: IntArray,
+    ): String? {
+        if (++visited[0] > 300) return null
+        ShortVideoViewIds.match(pkg, node.viewIdResourceName)
+            ?.let { return it }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            try {
+                findViewIdSurface(child, pkg, visited)
+                    ?.let { return it }
+            } finally {
+                child.recycle()
+            }
+        }
+        return null
     }
 
     /**

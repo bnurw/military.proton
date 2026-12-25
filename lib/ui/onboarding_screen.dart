@@ -166,6 +166,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ..clear()
           ..addAll(draft.blockedWebsites);
         _unlockTask = draft.unlockTask;
+        _reelsDailyLimit = draft.reelsDailyLimit;
+        _socialDailyLimitMinutes = draft.socialDailyLimitMinutes;
         _presetApps
           ..clear()
           ..addAll(draft.blockedApps.where(socialPresetApps.values.contains));
@@ -247,6 +249,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   ScrollPlan _scrollPlan = ScrollPlan.curious;
   final Set<String> _blockedWebsites = <String>{};
   UnlockTask _unlockTask = UnlockTask.math;
+  int _reelsDailyLimit = 20;
+  int _socialDailyLimitMinutes = 60;
   final Set<String> _presetApps = <String>{};
 
   /// Apps picked from the phone list (blocked / gaming), merged into
@@ -945,6 +949,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         scrollPlan: _scrollPlan,
         blockedWebsites: _blockedWebsites,
         unlockTask: _unlockTask,
+        reelsDailyLimit: _reelsDailyLimit,
+        socialDailyLimitMinutes: _socialDailyLimitMinutes,
         notificationBlockWindows: _notificationWindows,
         deepWorkBlocks: _deepWorkBlocks,
         customLockWindows: _customLockWindows,
@@ -2391,6 +2397,52 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           selected: _scrollPlan,
           onTap: (ScrollPlan plan) => _mutate(() => _scrollPlan = plan),
         ),
+        const SizedBox(height: AppSpacing.lg),
+        const Text('Daily reels limit', style: AppType.sectionHeader),
+        const SizedBox(height: AppSpacing.sm),
+        const Text(
+          'Scrolls per day across Facebook, Instagram, YouTube '
+          'and X. After signing it can only go down.',
+          style: AppType.bodySecondary,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        FixedSelectGrid(
+          labels: const <String>[
+            '10 a day',
+            '20 a day',
+            '50 a day',
+            'No limit',
+          ],
+          selected: <bool>[
+            _reelsDailyLimit == 10,
+            _reelsDailyLimit == 20,
+            _reelsDailyLimit == 50,
+            _reelsDailyLimit == 0,
+          ],
+          onTap: (int i) =>
+              _mutate(() => _reelsDailyLimit = const <int>[10, 20, 50, 0][i]),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        const Text('Social time a day', style: AppType.sectionHeader),
+        const SizedBox(height: AppSpacing.sm),
+        const Text(
+          'All blocked social apps together share this time. '
+          'After signing it can only go down.',
+          style: AppType.bodySecondary,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        FixedSelectGrid(
+          labels: const <String>['30 min', '1 hour', '2 hours', 'No limit'],
+          selected: <bool>[
+            _socialDailyLimitMinutes == 30,
+            _socialDailyLimitMinutes == 60,
+            _socialDailyLimitMinutes == 120,
+            _socialDailyLimitMinutes == 0,
+          ],
+          onTap: (int i) => _mutate(
+            () => _socialDailyLimitMinutes = const <int>[30, 60, 120, 0][i],
+          ),
+        ),
       ],
     ];
   }
@@ -2788,6 +2840,29 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ],
       const SizedBox(height: AppSpacing.md),
       SecondaryButton(
+        label: 'Add bedtime lock 10:30 PM - 5:00 AM',
+        onPressed: () {
+          final bool duplicate = _customLockWindows.any(
+            (BlockWindow w) =>
+                w.startMinute == 22 * 60 + 30 && w.endMinute == 5 * 60,
+          );
+          if (duplicate) {
+            _showError('Bedtime lock is already added.');
+            return;
+          }
+          _mutate(
+            () => _customLockWindows.add(
+              BlockWindow(
+                startMinute: 22 * 60 + 30,
+                endMinute: 5 * 60,
+                label: 'Bedtime',
+              ),
+            ),
+          );
+        },
+      ),
+      const SizedBox(height: AppSpacing.md),
+      PlusAddButton(
         label: 'Add my lock time',
         onPressed: () {
           final bool duplicate = _customLockWindows.any(
@@ -3001,6 +3076,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               : (contract.blockedWebsites.toList()..sort()).join(', '),
         ),
         RuleRow(label: 'Unlock task', value: contract.unlockTask.label),
+        RuleRow(
+          label: 'Social time a day',
+          value: contract.socialDailyLimitMinutes == 0
+              ? 'No limit'
+              : '${formatDurationMinutes(contract.socialDailyLimitMinutes)} '
+                    'across blocked social apps',
+        ),
+        RuleRow(
+          label: 'Daily reels limit',
+          value: contract.reelsDailyLimit == 0
+              ? 'No limit'
+              : '${contract.reelsDailyLimit} scrolls a day',
+        ),
         RuleRow(label: 'Gaming apps', value: _appNames(contract.gamingApps)),
         RuleRow(
           label: 'Always-allowed apps',

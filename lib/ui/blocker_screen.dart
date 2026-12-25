@@ -47,6 +47,7 @@ class _BlockerScreenState extends State<BlockerScreen>
   BlockerStatus? _status;
   List<InstalledApp> _apps = const <InstalledApp>[];
   ScrollStats? _scrollStats;
+  bool _internetBlock = false;
   String? _error;
   bool _busy = false;
   final TextEditingController _deleteController = TextEditingController();
@@ -77,6 +78,7 @@ class _BlockerScreenState extends State<BlockerScreen>
       final BlockerStatus status = await widget.platform.getStatus();
       final List<InstalledApp> apps = await widget.platform.getInstalledApps();
       final ScrollStats? stats = await widget.platform.getScrollStats();
+      final bool internetBlock = await widget.platform.getInternetBlock();
       if (!mounted) {
         return;
       }
@@ -84,6 +86,7 @@ class _BlockerScreenState extends State<BlockerScreen>
         _status = status;
         _apps = apps;
         _scrollStats = stats;
+        _internetBlock = internetBlock;
         _error = null;
       });
     } on ContractStoreException catch (error) {
@@ -582,6 +585,55 @@ class _BlockerScreenState extends State<BlockerScreen>
     ];
   }
 
+  List<Widget> _internetChildren(BuildContext pageContext) {
+    return <Widget>[
+      const Text(
+        'Blocked and gaming apps get no internet at all. '
+        'Every other app keeps normal internet. Nothing is '
+        'read or sent anywhere; the traffic simply goes '
+        'nowhere. Android allows one VPN at a time, so this '
+        'replaces any other VPN you run.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      RuleRow(label: 'Internet block', value: _internetBlock ? 'On' : 'Off'),
+      const SizedBox(height: AppSpacing.md),
+      if (!_internetBlock)
+        PrimaryButton(
+          label: 'Turn on internet block',
+          busy: _busy,
+          onPressed: _busy
+              ? null
+              : () async {
+                  setState(() => _busy = true);
+                  final bool started = await widget.platform
+                      .startInternetBlock();
+                  if (!mounted) {
+                    return;
+                  }
+                  setState(() => _busy = false);
+                  if (!started && pageContext.mounted) {
+                    showAppMessage(
+                      pageContext,
+                      'Allow the VPN connection, then come back.',
+                    );
+                  }
+                  await _refresh();
+                },
+        )
+      else
+        SecondaryButton(
+          label: 'Turn off internet block',
+          onPressed: _busy
+              ? null
+              : () async {
+                  await widget.platform.stopInternetBlock();
+                  await _refresh();
+                },
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final BlockerStatus? status = _status;
@@ -672,6 +724,19 @@ class _BlockerScreenState extends State<BlockerScreen>
             title: 'All apps',
             subtitle: 'Every restricted app in one place.',
             children: _allAppsChildren,
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.shield,
+          title: 'Internet block',
+          subtitle: _internetBlock
+              ? 'On. Blocked apps have no internet'
+              : 'Off. Blocked apps can still use internet',
+          onTap: () => _open(
+            icon: CustomIconName.shield,
+            title: 'Internet block',
+            subtitle: 'No internet for blocked apps.',
+            children: _internetChildren,
           ),
         ),
         SettingsRow(
