@@ -5,6 +5,8 @@
 /// its own page.
 library;
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../data/contract_store.dart';
@@ -14,6 +16,7 @@ import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 import 'permission_setup.dart';
+import 'scroll_plan_widgets.dart';
 
 /// Native blocker status and permission controls.
 class BlockerScreen extends StatefulWidget {
@@ -42,6 +45,8 @@ class BlockerScreen extends StatefulWidget {
 class _BlockerScreenState extends State<BlockerScreen>
     with WidgetsBindingObserver {
   BlockerStatus? _status;
+  List<InstalledApp> _apps = const <InstalledApp>[];
+  ScrollStats? _scrollStats;
   String? _error;
   bool _busy = false;
   final TextEditingController _deleteController = TextEditingController();
@@ -70,11 +75,15 @@ class _BlockerScreenState extends State<BlockerScreen>
   Future<void> _refresh() async {
     try {
       final BlockerStatus status = await widget.platform.getStatus();
+      final List<InstalledApp> apps = await widget.platform.getInstalledApps();
+      final ScrollStats? stats = await widget.platform.getScrollStats();
       if (!mounted) {
         return;
       }
       setState(() {
         _status = status;
+        _apps = apps;
+        _scrollStats = stats;
         _error = null;
       });
     } on ContractStoreException catch (error) {
@@ -245,6 +254,198 @@ class _BlockerScreenState extends State<BlockerScreen>
               : '${word[0].toUpperCase()}${word.substring(1)}',
         )
         .join(' ');
+  }
+
+  static const List<String> _feedPackages = <String>[
+    'com.facebook.katana',
+    'com.facebook.lite',
+    'com.instagram.android',
+    'com.instagram.lite',
+    'com.google.android.youtube',
+    'com.google.android.apps.youtube.mango',
+    'com.twitter.android',
+  ];
+  static const Map<String, String> _browsers = <String, String>{
+    'Brave': 'com.brave.browser',
+    'Chrome': 'com.android.chrome',
+  };
+
+  Widget _appIcon(InstalledApp? app, String fallback) {
+    final String? icon = app?.iconBase64;
+    if (icon != null && icon.isNotEmpty) {
+      try {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.memory(
+            base64Decode(icon),
+            width: 36,
+            height: 36,
+            errorBuilder: (_, _, _) => _letterIcon(fallback),
+          ),
+        );
+      } catch (_) {
+        return _letterIcon(fallback);
+      }
+    }
+    return _letterIcon(fallback);
+  }
+
+  Widget _letterIcon(String name) {
+    return Container(
+      width: 36,
+      height: 36,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppColors.hueFor(name),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        name.isEmpty ? '?' : name[0].toUpperCase(),
+        style: const TextStyle(fontWeight: FontWeight.w800),
+      ),
+    );
+  }
+
+  InstalledApp? _installed(String pkg) {
+    for (final InstalledApp a in _apps) {
+      if (a.packageName == pkg) return a;
+    }
+    return null;
+  }
+
+  List<Widget> _doomChildren(BuildContext pageContext) {
+    final DisciplineContract contract = widget.contract;
+    final List<String> feed = _feedPackages
+        .where((String pkg) => _installed(pkg) != null)
+        .toList();
+    return <Widget>[
+      const AnimatedScrollHero(),
+      const SizedBox(height: AppSpacing.lg),
+      ScrollStatsRow(stats: _scrollStats),
+      const SizedBox(height: AppSpacing.lg),
+      Text(
+        'Scroll blocklist, ${feed.length} '
+        '${feed.length == 1 ? 'app' : 'apps'} on this phone. '
+        'Plan: ${contract.scrollPlan.label}. '
+        '${contract.scrollPlan.description} '
+        'Modify the plan in Locked, Blocked apps. '
+        'It can only get stricter.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.md),
+      if (feed.isEmpty)
+        const Text(
+          'No doom-scrolling apps found on this phone.',
+          style: AppType.bodySecondary,
+        ),
+      for (final String pkg in feed)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: <Widget>[
+              _appIcon(_installed(pkg), _installed(pkg)!.label),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Text(
+                  _installed(pkg)!.label,
+                  style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+              Text(
+                contract.blockedApps.contains(pkg)
+                    ? 'Blocked'
+                    : contract.scrollPlan.label,
+                style: AppType.bodySecondary,
+              ),
+            ],
+          ),
+        ),
+    ];
+  }
+
+  List<Widget> _browserChildren(BuildContext pageContext) {
+    final DisciplineContract contract = widget.contract;
+    return <Widget>[
+      const Text(
+        'In-app Shorts and Reels inside browsers follow your '
+        'scroll plan. A page with no clear Shorts signal can '
+        'slip through; blocking the browser covers it fully.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.md),
+      for (final MapEntry<String, String> browser in _browsers.entries)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: <Widget>[
+              _appIcon(_installed(browser.value), browser.key),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      browser.key,
+                      style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    Text(
+                      _installed(browser.value) == null
+                          ? 'Not on this phone'
+                          : 'Block in-app Shorts, '
+                                '${contract.scrollPlan.label} plan',
+                      style: AppType.bodySecondary,
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                _installed(browser.value) == null
+                    ? 'Absent'
+                    : contract.blockedApps.contains(browser.value)
+                    ? 'Blocked'
+                    : 'On',
+                style: AppType.bodySecondary,
+              ),
+            ],
+          ),
+        ),
+    ];
+  }
+
+  List<Widget> _allAppsChildren(BuildContext pageContext) {
+    final DisciplineContract contract = widget.contract;
+    final List<String> sorted = contract.blockedApps.toList()..sort();
+    return <Widget>[
+      Text(
+        '${sorted.length} restricted. Lock or restrict any '
+        'installed app from Locked, Blocked apps. System '
+        'essentials never appear and can never be blocked.',
+        style: AppType.bodySecondary,
+      ),
+      const SizedBox(height: AppSpacing.md),
+      if (sorted.isEmpty)
+        const Text('No apps restricted.', style: AppType.bodySecondary),
+      for (final String pkg in sorted)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: <Widget>[
+              _appIcon(
+                _installed(pkg),
+                _installed(pkg)?.label ?? _appDisplayName(pkg),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Text(
+                  _installed(pkg)?.label ?? _appDisplayName(pkg),
+                  style: AppType.body.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+              const Text('Restricted', style: AppType.bodySecondary),
+            ],
+          ),
+        ),
+    ];
   }
 
   List<Widget> _enforcementChildren(BuildContext pageContext) {
@@ -434,6 +635,43 @@ class _BlockerScreenState extends State<BlockerScreen>
             children: (BuildContext pageContext) => <Widget>[
               PermissionSetup(platform: widget.platform),
             ],
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.eye,
+          title: 'Doom-scrolling apps',
+          subtitle:
+              'Scroll blocklist, ${contract.scrollPlan.label} plan. '
+              'Modify in Locked.',
+          onTap: () => _open(
+            icon: CustomIconName.eye,
+            title: 'Doom-scrolling apps',
+            subtitle: 'Block the scroll. Keep the app.',
+            children: _doomChildren,
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.shield,
+          title: 'Browsers',
+          subtitle: 'Brave and Chrome, in-app Shorts follow your plan',
+          onTap: () => _open(
+            icon: CustomIconName.shield,
+            title: 'Browsers',
+            subtitle: 'Supported browsers on this phone.',
+            children: _browserChildren,
+          ),
+        ),
+        SettingsRow(
+          icon: CustomIconName.calendar,
+          title: 'All apps',
+          subtitle:
+              '${contract.blockedApps.length} restricted. '
+              'Lock or restrict any installed app.',
+          onTap: () => _open(
+            icon: CustomIconName.calendar,
+            title: 'All apps',
+            subtitle: 'Every restricted app in one place.',
+            children: _allAppsChildren,
           ),
         ),
         SettingsRow(

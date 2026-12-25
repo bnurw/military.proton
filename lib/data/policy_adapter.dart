@@ -481,6 +481,9 @@ Map<String, Object?> nativePolicyProjection(
     'gamingDailyLimitMinutes': contract.gamingLimitMinutes,
     'gamingWeeklyLimitMinutes': contract.gamingWeeklyLimitMinutes,
     'blockShortVideo': contract.effectiveBlockShortVideo,
+    'scrollPlan': contract.strictness >= 5
+        ? 'blockAll'
+        : contract.scrollPlan.name,
     'whitelistPackages':
         contract.whitelistApps
             .where((String p) => !isProtectedPackage(p))

@@ -89,9 +89,15 @@ class SectionHeader extends StatelessWidget {
             Tooltip(
               message: text,
               // Plain outline icon, no tile (Imishong Settings style).
-              child: Padding(
-                padding: const EdgeInsets.only(top: 1),
-                child: CustomIcon(icon!, size: 24),
+              child: Container(
+                width: 40,
+                height: 40,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.hueFor(text),
+                  shape: BoxShape.circle,
+                ),
+                child: CustomIcon(icon!, size: 22),
               ),
             ),
             const SizedBox(width: AppSpacing.md),
@@ -180,7 +186,19 @@ class SettingsRow extends StatelessWidget {
           ),
           child: Row(
             children: <Widget>[
-              Tooltip(message: title, child: CustomIcon(icon, size: 24)),
+              Tooltip(
+                message: title,
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppColors.hueFor(title),
+                    shape: BoxShape.circle,
+                  ),
+                  child: CustomIcon(icon, size: 22),
+                ),
+              ),
               const SizedBox(width: AppSpacing.lg),
               Expanded(
                 child: Column(

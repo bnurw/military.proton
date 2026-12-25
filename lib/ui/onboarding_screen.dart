@@ -32,6 +32,7 @@ import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 import 'login_screen.dart';
 import 'permission_setup.dart';
+import 'scroll_plan_widgets.dart';
 
 /// Callback invoked with the built contract when the user signs.
 /// Returns an error message to display, or null on success.
@@ -154,6 +155,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _gamingLimitMinutes = draft.gamingLimitMinutes;
         _gamingWeeklyLimitMinutes = draft.gamingWeeklyLimitMinutes;
         _blockShortVideo = draft.blockShortVideo;
+        _scrollPlan = draft.scrollPlan;
         _presetApps
           ..clear()
           ..addAll(draft.blockedApps.where(socialPresetApps.values.contains));
@@ -231,6 +233,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   int _gamingLimitMinutes = 30;
   int _gamingWeeklyLimitMinutes = 120;
   bool _blockShortVideo = true;
+  ScrollPlan _scrollPlan = ScrollPlan.curious;
   final Set<String> _presetApps = <String>{};
 
   /// Apps picked from the phone list (blocked / gaming), merged into
@@ -926,6 +929,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         whitelistApps: _whitelistApps,
         gamingWeeklyLimitMinutes: _gamingWeeklyLimitMinutes,
         blockShortVideo: _blockShortVideo,
+        scrollPlan: _scrollPlan,
         notificationBlockWindows: _notificationWindows,
         deepWorkBlocks: _deepWorkBlocks,
         customLockWindows: _customLockWindows,
@@ -2277,6 +2281,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           _mutate(() => _blockShortVideo = value);
         },
       ),
+      if (_blockShortVideo) ...<Widget>[
+        const SizedBox(height: AppSpacing.lg),
+        const AnimatedScrollHero(),
+        const SizedBox(height: AppSpacing.lg),
+        const Text('Select plan', style: AppType.sectionHeader),
+        const SizedBox(height: AppSpacing.sm),
+        const Text(
+          'After signing the plan can only get stricter.',
+          style: AppType.bodySecondary,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        ScrollPlanCards(
+          selected: _scrollPlan,
+          onTap: (ScrollPlan plan) => _mutate(() => _scrollPlan = plan),
+        ),
+      ],
     ];
   }
 
@@ -2892,7 +2912,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         RuleRow(
           label: 'Short-video block',
-          value: contract.blockShortVideo ? 'On' : 'Off',
+          value: contract.blockShortVideo
+              ? 'On, ${contract.scrollPlan.label} plan. '
+                    '${contract.scrollPlan.description}'
+              : 'Off',
         ),
         for (final BlockWindow window in _dedupedWindows(contract))
           RuleRow(

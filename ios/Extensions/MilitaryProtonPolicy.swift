@@ -152,6 +152,7 @@ struct MilitaryProtonPolicy: Decodable {
     var gamingDailyLimitMinutes: Int = 0
     var gamingWeeklyLimitMinutes: Int = 0
     var blockShortVideo: Bool = false
+    var scrollPlan: String = "blockAll"
     var lockedWindows: [LockedWindow] = []
     var emergencyContacts: [EmergencyContact] = []
     /// Emergency keys (Nur): 3 for the 90 days, no refill.
@@ -170,7 +171,7 @@ struct MilitaryProtonPolicy: Decodable {
         case blockedPackages
         case gamingPackages, whitelistPackages, blockWindows
         case notificationBlockWindows, gamingDailyLimitMinutes
-        case gamingWeeklyLimitMinutes, blockShortVideo, lockedWindows
+        case gamingWeeklyLimitMinutes, blockShortVideo, scrollPlan, lockedWindows
         case emergencyContacts, serverTimeAnchor
         case keysUsed, keyUseEpochsMs, keyUnlockUntilEpochMs
     }
@@ -207,6 +208,8 @@ struct MilitaryProtonPolicy: Decodable {
             ?? gamingDailyLimitMinutes * 7
         blockShortVideo =
             try c.decodeIfPresent(Bool.self, forKey: .blockShortVideo) ?? false
+        scrollPlan =
+            try c.decodeIfPresent(String.self, forKey: .scrollPlan) ?? "blockAll"
         lockedWindows =
             try c.decodeIfPresent([LockedWindow].self, forKey: .lockedWindows) ?? []
         emergencyContacts =
@@ -537,6 +540,12 @@ struct MilitaryProtonPolicy: Decodable {
         }
         if old.blockShortVideo && !new.blockShortVideo {
             violations.append("short-video block disabled")
+        }
+        func planRank(_ p: String) -> Int {
+            switch p { case "curious": return 0; case "oneReel": return 1; default: return 2 }
+        }
+        if planRank(new.scrollPlan) < planRank(old.scrollPlan) {
+            violations.append("scroll plan weakened")
         }
         if old.contractStartEpochMs > 0
             && new.contractStartEpochMs != old.contractStartEpochMs {

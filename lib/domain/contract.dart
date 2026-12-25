@@ -405,6 +405,33 @@ DateTime contractLocalDate(DateTime utcInstant, int timezoneOffsetMinutes) {
   return DateTime.utc(shifted.year, shifted.month, shifted.day);
 }
 
+/// Scroll plan (Nur, layout idea from reference screenshots):
+/// how Reels/Shorts/feed scrolling is handled. Rank only rises
+/// after signing (tighten-only): curious -> oneReel -> blockAll.
+enum ScrollPlan {
+  curious,
+  oneReel,
+  blockAll;
+
+  String get label => switch (this) {
+    ScrollPlan.curious => 'Curious',
+    ScrollPlan.oneReel => 'One Reel',
+    ScrollPlan.blockAll => 'Block All',
+  };
+  String get description => switch (this) {
+    ScrollPlan.curious =>
+      'Watch reels for 5 minutes, then blocked for 5 minutes.',
+    ScrollPlan.oneReel => 'One reel, then scrolling is blocked.',
+    ScrollPlan.blockAll =>
+      'Kill the loop before it starts. Scrolling is blocked.',
+  };
+  int get rank => index;
+  static ScrollPlan fromWireName(String? name) => ScrollPlan.values.firstWhere(
+    (ScrollPlan p) => p.name == name,
+    orElse: () => ScrollPlan.blockAll,
+  );
+}
+
 /// The signed 90-day discipline contract.
 ///
 /// All fields are final and all collections are unmodifiable copies.
@@ -429,6 +456,7 @@ class DisciplineContract {
     Set<String> whitelistApps = const <String>{},
     int? gamingWeeklyLimitMinutes,
     this.blockShortVideo = false,
+    this.scrollPlan = ScrollPlan.blockAll,
     required List<BlockWindow> notificationBlockWindows,
     required List<DeepWorkBlock> deepWorkBlocks,
     List<BlockWindow> customLockWindows = const <BlockWindow>[],
@@ -601,6 +629,7 @@ class DisciplineContract {
       whitelistApps: _optionalStringList(json, 'whitelistApps').toSet(),
       gamingWeeklyLimitMinutes: _optionalInt(json, 'gamingWeeklyLimitMinutes'),
       blockShortVideo: _optionalBool(json, 'blockShortVideo') ?? false,
+      scrollPlan: ScrollPlan.fromWireName(_optionalString(json, 'scrollPlan')),
       notificationBlockWindows: _requireMapList(
         json,
         'notificationBlockWindows',
@@ -669,6 +698,9 @@ class DisciplineContract {
   /// Whether short-video surfaces (Reels/Shorts) inside hybrid apps are
   /// intercepted. May switch on, never off.
   final bool blockShortVideo;
+
+  /// Scroll plan; rank may only rise after signing.
+  final ScrollPlan scrollPlan;
 
   /// Windows during which notifications are blocked.
   ///
@@ -853,6 +885,7 @@ class DisciplineContract {
     Set<String>? gamingApps,
     int? gamingWeeklyLimitMinutes,
     bool? blockShortVideo,
+    ScrollPlan? scrollPlan,
     List<BlockWindow>? notificationBlockWindows,
     List<BlockWindow>? customLockWindows,
     int? strictness,
@@ -872,6 +905,7 @@ class DisciplineContract {
       gamingWeeklyLimitMinutes:
           gamingWeeklyLimitMinutes ?? this.gamingWeeklyLimitMinutes,
       blockShortVideo: blockShortVideo ?? this.blockShortVideo,
+      scrollPlan: scrollPlan ?? this.scrollPlan,
       notificationBlockWindows:
           notificationBlockWindows ?? this.notificationBlockWindows,
       deepWorkBlocks: deepWorkBlocks,
@@ -907,6 +941,7 @@ class DisciplineContract {
       'whitelistApps': sortedWhitelist,
       'gamingWeeklyLimitMinutes': gamingWeeklyLimitMinutes,
       'blockShortVideo': blockShortVideo,
+      'scrollPlan': scrollPlan.name,
       'notificationBlockWindows': notificationBlockWindows
           .map((BlockWindow window) => window.toJson())
           .toList(),
@@ -945,6 +980,7 @@ class DisciplineContract {
         _setEquals(other.whitelistApps, whitelistApps) &&
         other.gamingWeeklyLimitMinutes == gamingWeeklyLimitMinutes &&
         other.blockShortVideo == blockShortVideo &&
+        other.scrollPlan == scrollPlan &&
         _listEquals(other.notificationBlockWindows, notificationBlockWindows) &&
         _listEquals(other.deepWorkBlocks, deepWorkBlocks) &&
         _listEquals(other.customLockWindows, customLockWindows) &&
@@ -974,6 +1010,7 @@ class DisciplineContract {
       Object.hashAllUnordered(whitelistApps),
       gamingWeeklyLimitMinutes,
       blockShortVideo,
+      scrollPlan,
       Object.hashAll(notificationBlockWindows),
       Object.hashAll(deepWorkBlocks),
       Object.hashAll(customLockWindows),

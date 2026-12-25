@@ -56,6 +56,7 @@ data class Policy(
     val gamingDailyLimitMinutes: Int,
     val gamingWeeklyLimitMinutes: Int,
     val blockShortVideo: Boolean,
+    val scrollPlan: String = "blockAll",
     val emergencyContacts: List<EmergencyContact>,
     val serverTimeAnchor: ServerTimeAnchor? = null,
     /** Custom lock end (epoch ms), 0 = none. Tighten-only. */
@@ -320,6 +321,9 @@ data class Policy(
                     root.optInt("gamingWeeklyLimitMinutes", daily * 7)
                         .coerceIn(0, daily * 7),
                 blockShortVideo = root.optBoolean("blockShortVideo", false),
+                scrollPlan = root.optString("scrollPlan", "blockAll")
+                    .takeIf { it in setOf("curious", "oneReel", "blockAll") }
+                    ?: "blockAll",
                 emergencyContacts = contacts("emergencyContacts"),
                 customLockEndEpochMs = root.optLong("customLockEndEpochMs", 0L),
                 studyModeEndEpochMs = root.optLong("studyModeEndEpochMs", 0L),

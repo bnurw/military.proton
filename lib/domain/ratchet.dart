@@ -62,6 +62,9 @@ enum RatchetViolationCode {
   /// Short-video blocking was switched off.
   shortVideoBlockDisabled,
 
+  /// Scroll plan rank lowered (curious/oneReel/blockAll).
+  scrollPlanWeakened,
+
   /// Notification-block coverage shrank somewhere in the day.
   notificationCoverageReduced,
 
@@ -289,6 +292,14 @@ RatchetResult validateTightening(
     );
   }
 
+  if (candidate.scrollPlan.rank < signed.scrollPlan.rank) {
+    reject(
+      RatchetViolationCode.scrollPlanWeakened,
+      'Scroll plan can only get stricter: '
+      '${signed.scrollPlan.label} -> ${candidate.scrollPlan.label} '
+      'is not allowed.',
+    );
+  }
   if (signed.blockShortVideo && !candidate.blockShortVideo) {
     reject(
       RatchetViolationCode.shortVideoBlockDisabled,

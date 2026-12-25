@@ -201,6 +201,9 @@ abstract final class PolicyMethod {
   /// scroll events, encrypted, free time included.
   static const String getReelsScrolled = 'getReelsScrolled';
 
+  /// Scroll plan stats today: sessions/blocked/scrollSeconds/plan.
+  static const String getScrollStats = 'getScrollStats';
+
   static const String getNotificationInbox = 'getNotificationInbox';
 
   /// Star/unstar one inbox entry. Args `{id: String, kept: bool}`.

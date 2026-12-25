@@ -54,6 +54,32 @@ abstract final class AppColors {
   /// (owner: pure black marking looked too harsh).
   static const Color selectedFill = Color(0xFF23232B);
   static const Color acceptedBlue = Color(0xFF1565C0);
+
+  /// Soft pastel accents (Nur: light, sweet, brain-catching),
+  /// own palette, dark text on top keeps readability.
+  static const Color pastelBlue = Color(0xFFDCE9FF);
+  static const Color pastelPink = Color(0xFFFFE3EC);
+  static const Color pastelLavender = Color(0xFFE9E4FF);
+  static const Color pastelMint = Color(0xFFDFF5E6);
+  static const Color pastelPeach = Color(0xFFFFEBD9);
+  static const Color pastelYellow = Color(0xFFFFF3C4);
+  static const Color pastelSky = Color(0xFFD9F2FF);
+
+  /// Section hues: distinct pastel per section, dark icon/text
+  /// on top (contrast safe). One colour everywhere is not good
+  /// (Nur): combination always better.
+  static const List<Color> sectionHues = <Color>[
+    pastelBlue,
+    pastelPink,
+    pastelMint,
+    pastelLavender,
+    pastelPeach,
+    pastelYellow,
+    pastelSky,
+  ];
+
+  static Color hueFor(String title) =>
+      sectionHues[title.hashCode.abs() % sectionHues.length];
   static const Color success = Color(0xFF1E7A34);
 
   /// Light danger tint for error banners on white.

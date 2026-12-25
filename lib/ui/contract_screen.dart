@@ -26,6 +26,7 @@ import '../foundation/constants.dart';
 import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
+import 'scroll_plan_widgets.dart';
 
 /// Callback that persists/syncs an already ratchet-validated tightening.
 /// Returns an error message to display, or null on success.
@@ -185,6 +186,7 @@ class _ContractScreenState extends State<ContractScreen> {
     Set<String>? gamingApps,
     int? gamingWeeklyLimitMinutes,
     bool? blockShortVideo,
+    ScrollPlan? scrollPlan,
     List<BlockWindow>? notificationBlockWindows,
     List<BlockWindow>? customLockWindows,
     int? strictness,
@@ -197,6 +199,7 @@ class _ContractScreenState extends State<ContractScreen> {
       gamingApps: gamingApps,
       gamingWeeklyLimitMinutes: gamingWeeklyLimitMinutes,
       blockShortVideo: blockShortVideo,
+      scrollPlan: scrollPlan,
       notificationBlockWindows: notificationBlockWindows,
       customLockWindows: customLockWindows,
       strictness: strictness,
@@ -1027,6 +1030,28 @@ class _ContractScreenState extends State<ContractScreen> {
         label: 'Reels / Shorts block',
         value: contract.blockShortVideo ? 'On' : 'Off',
       ),
+      if (contract.blockShortVideo) ...<Widget>[
+        const SizedBox(height: AppSpacing.lg),
+        const AnimatedScrollHero(),
+        const SizedBox(height: AppSpacing.lg),
+        const Text('Scroll plan', style: AppType.sectionHeader),
+        const SizedBox(height: AppSpacing.sm),
+        const Text(
+          'Plan can only get stricter. Locked plans cannot '
+          'come back.',
+          style: AppType.bodySecondary,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        ScrollPlanCards(
+          selected: contract.scrollPlan,
+          minRank: contract.scrollPlan.rank,
+          onTap: (ScrollPlan plan) {
+            if (!busy && plan != contract.scrollPlan) {
+              _submit(pageContext, _candidate(scrollPlan: plan));
+            }
+          },
+        ),
+      ],
       if (!contract.blockShortVideo) ...<Widget>[
         const SizedBox(height: AppSpacing.md),
         SecondaryButton(

@@ -226,6 +226,9 @@ class MainActivity : FlutterActivity() {
                             this, PolicyStore.load(this),
                         )
                     )
+                    "getScrollStats" -> result.success(
+                        ScrollPlanState.stats(this, PolicyStore.load(this))
+                    )
                     "getReelsScrolled" -> result.success(
                         ReelScrollCounter.summary(
                             this, PolicyStore.load(this),

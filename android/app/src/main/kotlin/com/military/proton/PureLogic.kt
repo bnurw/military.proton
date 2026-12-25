@@ -832,6 +832,12 @@ fun policyWeakeningViolations(old: Policy, new: Policy): List<String> {
     if (old.blockShortVideo && !new.blockShortVideo) {
         violations += "short-video block disabled"
     }
+    fun planRank(p: String) = when (p) {
+        "curious" -> 0; "oneReel" -> 1; else -> 2
+    }
+    if (planRank(new.scrollPlan) < planRank(old.scrollPlan)) {
+        violations += "scroll plan weakened"
+    }
     if (old.contractStartEpochMs > 0 &&
         new.contractStartEpochMs != old.contractStartEpochMs
     ) {

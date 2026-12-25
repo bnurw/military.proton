@@ -387,6 +387,29 @@ void main() {
         contains(RatchetViolationCode.shortVideoBlockDisabled),
       );
     });
+    test('scroll plan: stricter allowed, weaker rejected', () {
+      final DisciplineContract curious = signed.copyWith(
+        blockShortVideo: true,
+        scrollPlan: ScrollPlan.curious,
+        version: 2,
+      );
+      expect(
+        isLegalTightening(
+          curious,
+          curious.copyWith(scrollPlan: ScrollPlan.blockAll, version: 3),
+        ),
+        isTrue,
+      );
+      final RatchetResult result = validateTightening(
+        curious.copyWith(scrollPlan: ScrollPlan.oneReel, version: 3),
+        curious.copyWith(version: 4),
+      );
+      expect(result.isRejected, isTrue);
+      expect(
+        result.violations.map((RatchetViolation v) => v.code),
+        contains(RatchetViolationCode.scrollPlanWeakened),
+      );
+    });
   });
 
   group('my lock time overlap warnings', () {

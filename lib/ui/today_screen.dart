@@ -27,6 +27,7 @@ import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
 import 'about_screen.dart';
 import 'notification_inbox_screen.dart';
+import 'scroll_plan_widgets.dart';
 
 /// The daily command center.
 class TodayScreen extends StatefulWidget {
@@ -1157,6 +1158,27 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           last: true,
         ),
       ],
+      const SectionHeader(
+        'Scroll plan',
+        icon: CustomIconName.eye,
+        subtitle: 'Sessions, blocked and scroll time today.',
+      ),
+      if (widget.platform == null)
+        ScrollStatsRow(stats: null)
+      else
+        FutureBuilder<ScrollStats?>(
+          future: widget.platform!.getScrollStats(),
+          builder: (BuildContext context, AsyncSnapshot<ScrollStats?> snap) =>
+              ScrollStatsRow(stats: snap.data),
+        ),
+      Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.sm),
+        child: Text(
+          '${contract.scrollPlan.label}. '
+          '${contract.scrollPlan.description}',
+          style: AppType.bodySecondary,
+        ),
+      ),
       const SectionHeader(
         'Right now',
         icon: CustomIconName.clock,

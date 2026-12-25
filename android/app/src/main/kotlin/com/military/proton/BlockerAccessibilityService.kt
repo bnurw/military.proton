@@ -82,7 +82,23 @@ class BlockerAccessibilityService : AccessibilityService() {
         val policy = PolicyStore.load(this) ?: return
         if (!policy.signed || policy.isExpired(this)) return
         if (policy.keyUnlockActive(this)) return
-        if (pkg !in policy.gamingPackages) return
+        if (pkg !in policy.gamingPackages) {
+            // Curious plan: 5 min allowance ended while inside.
+            if (policy.blockShortVideo &&
+                pkg in FeedScrollGuard.feedPackages &&
+                ScrollPlanState.allowanceExpired(this, policy)
+            ) {
+                ShieldLauncher.launch(
+                    this, pkg,
+                    "Scroll time is up. Blocked for 5 minutes.",
+                )
+            } else if (policy.blockShortVideo &&
+                pkg in FeedScrollGuard.feedPackages
+            ) {
+                scheduleCapCheck()
+            }
+            return
+        }
         if (Whitelist.isWhitelisted(this, policy, pkg)) return
         // Fresh query, bypassing the event cache.
         val caps = UsageStatsHelper.gamingCaps(this, policy)
@@ -186,7 +202,9 @@ class BlockerAccessibilityService : AccessibilityService() {
             return
         }
         foregroundPkg = pkg
-        if (pkg in policy.gamingPackages) {
+        if (pkg in policy.gamingPackages ||
+            (policy.blockShortVideo && pkg in FeedScrollGuard.feedPackages)
+        ) {
             scheduleCapCheck()
         } else {
             stopCapCheck()
@@ -225,7 +243,10 @@ class BlockerAccessibilityService : AccessibilityService() {
                 event.className?.toString(),
                 event.contentDescription?.toString(),
             )
-            if (tapped != null) {
+            if (tapped != null &&
+                ScrollPlanState.onEvent(this, policy, pkg, false) ==
+                    ScrollPlanState.Decision.SHIELD
+            ) {
                 ShieldLauncher.launch(
                     this, pkg, "$tapped is blocked by your contract.",
                 )
@@ -277,17 +298,21 @@ class BlockerAccessibilityService : AccessibilityService() {
                     event.className?.toString(),
                     event.contentDescription?.toString(),
                 )
-                if (surface != null) {
-                    ShieldLauncher.launch(
-                        this, pkg, "$surface is blocked by your contract.",
-                    )
-                } else if (FeedScrollGuard.recordScroll(
+                val feedHit = surface == null &&
+                    FeedScrollGuard.recordScroll(
                         pkg, System.currentTimeMillis(),
                     )
-                ) {
-                    ShieldLauncher.launch(
-                        this, pkg, FeedScrollGuard.reasonFor(pkg),
-                    )
+                if (surface != null || feedHit) {
+                    val decision =
+                        ScrollPlanState.onEvent(this, policy, pkg, true)
+                    if (decision == ScrollPlanState.Decision.SHIELD) {
+                        ShieldLauncher.launch(
+                            this, pkg,
+                            surface?.let {
+                                "$it is blocked by your contract."
+                            } ?: FeedScrollGuard.reasonFor(pkg),
+                        )
+                    }
                 }
             }
             return
@@ -332,6 +357,10 @@ class BlockerAccessibilityService : AccessibilityService() {
                     event.className?.toString(),
                     event.contentDescription?.toString(),
                 ) ?: return
+                if (!study && ScrollPlanState.onEvent(
+                        this, policy, pkg, false,
+                    ) == ScrollPlanState.Decision.ALLOW
+                ) return
                 "$surface is blocked by your contract."
             }
             else -> return

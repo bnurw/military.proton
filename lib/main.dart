@@ -42,6 +42,7 @@ import 'ui/login_screen.dart';
 import 'ui/motivation_screen.dart';
 import 'ui/onboarding_screen.dart';
 import 'ui/progress_screen.dart';
+import 'ui/splash_screen.dart';
 import 'ui/today_screen.dart';
 
 /// Shared audit log (one instance for the whole app).
@@ -111,6 +112,7 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
 
   DisciplineContract? _contract;
   bool _loading = true;
+  bool _splashDone = false;
   int _customLockEndEpochMs = 0;
   int _studyModeEndEpochMs = 0;
   EmergencyKeyState? _emergencyKeys;
@@ -129,6 +131,12 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Brief animated splash on entry (Nur), never a trap:
+    // 1.4s max, then the real screen. Reduced motion still
+    // shows the logo briefly without movement.
+    Future<void>.delayed(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _splashDone = true);
+    });
     unawaited(_load());
   }
 
@@ -1004,10 +1012,8 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator(color: AppColors.accent)),
-      );
+    if (_loading || !_splashDone) {
+      return const SplashScreen();
     }
     final DisciplineContract? contract = _contract;
     if (contract == null && _gate == StartupGate.restoreRequired) {

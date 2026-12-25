@@ -18,6 +18,7 @@ import '../domain/streak.dart';
 import '../foundation/custom_icons.dart';
 import '../foundation/tokens.dart';
 import '../foundation/widgets.dart';
+import 'scroll_plan_widgets.dart';
 import 'analytics_screen.dart';
 
 /// The 90-day matrix screen.
@@ -176,6 +177,21 @@ class ProgressScreen extends StatelessWidget {
   }
 
   Widget _reelsScrolledPage() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        FutureBuilder<ScrollStats?>(
+          future: platform.getScrollStats(),
+          builder: (BuildContext context, AsyncSnapshot<ScrollStats?> snap) =>
+              ScrollStatsRow(stats: snap.data),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        _reelsScrolledList(),
+      ],
+    );
+  }
+
+  Widget _reelsScrolledList() {
     return FutureBuilder<List<ReelsScrolled>>(
       future: platform.getReelsScrolled(),
       builder: (BuildContext context, AsyncSnapshot<List<ReelsScrolled>> snap) {

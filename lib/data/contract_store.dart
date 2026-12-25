@@ -759,6 +759,26 @@ class ReelsScrolled {
   final int week;
 }
 
+/// Scroll plan stats today (Nur): sessions, blocked, scroll time.
+class ScrollStats {
+  const ScrollStats({
+    required this.sessions,
+    required this.blocked,
+    required this.scrollSeconds,
+    required this.plan,
+  });
+  final int sessions;
+  final int blocked;
+  final int scrollSeconds;
+  final String plan;
+  String get scrollTimeLabel {
+    final int m = scrollSeconds ~/ 60;
+    final int s = scrollSeconds % 60;
+    return '${m.toString().padLeft(2, '0')}:'
+        '${s.toString().padLeft(2, '0')}';
+  }
+}
+
 /// One suppressed notification kept for free-time review.
 class NotificationInboxEntry {
   /// Creates an inbox entry.
@@ -1065,6 +1085,24 @@ class BlockerPlatform {
       ];
     } on ContractStoreException {
       return const <ReelsScrolled>[];
+    }
+  }
+
+  /// Scroll plan stats today. Null on iOS / failure.
+  Future<ScrollStats?> getScrollStats() async {
+    try {
+      final Map<Object?, Object?>? raw = await _invoke<Map<Object?, Object?>>(
+        PolicyMethod.getScrollStats,
+      );
+      if (raw == null) return null;
+      return ScrollStats(
+        sessions: (raw['sessions'] as num?)?.toInt() ?? 0,
+        blocked: (raw['blocked'] as num?)?.toInt() ?? 0,
+        scrollSeconds: (raw['scrollSeconds'] as num?)?.toInt() ?? 0,
+        plan: raw['plan'] as String? ?? 'blockAll',
+      );
+    } on ContractStoreException {
+      return null;
     }
   }
 
